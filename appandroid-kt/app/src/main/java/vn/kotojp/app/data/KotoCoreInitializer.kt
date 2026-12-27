@@ -4,6 +4,7 @@ import android.content.Context
 import uniffi.kotojp_core.KotoJpCore
 import uniffi.kotojp_core.dictPackVersion
 import uniffi.kotojp_core.grammarPackVersion
+import uniffi.kotojp_core.readingPackVersion
 import uniffi.kotojp_core.vocabDatasetVersion
 import java.io.File
 
@@ -62,6 +63,7 @@ object KotoCoreInitializer {
         isCancelled: () -> Boolean = { false }
     ): KotoJpCore {
         val appContext = context.applicationContext
+        DiagnosticLogger.init(appContext)
         ensureNativeLoaded()
         synchronized(initLock) {
             migrateLegacyDbIfNeeded(appContext)
@@ -95,6 +97,17 @@ object KotoCoreInitializer {
                     opened.importGrammarPackGzip(grammarGz)
                     opened.setSetting("grammar_pack_version", grammarVer)
                 }
+
+                val readingVer = readingPackVersion()
+                if (opened.readingCount() == 0 || opened.getSetting("reading_pack_version") != readingVer) {
+                    val readingGz = appContext.assets.open("reading_n5_n1.json.gz").use { it.readBytes() }
+                    opened.importReadingPackGzip(readingGz)
+                    opened.setSetting("reading_pack_version", readingVer)
+                }
+                DiagnosticLogger.log(
+                    "Init",
+                    "DB ready: vocab=${opened.vocabCount()}, dict=${opened.dictCount()}, kanji=${opened.kanjiCount()}, grammar=${opened.grammarCount()}, reading=${opened.readingCount()}"
+                )
             } catch (t: Throwable) {
                 runCatching { opened.close() }
                 throw t

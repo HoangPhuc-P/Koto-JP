@@ -5,6 +5,7 @@ pub mod error;
 pub mod fsrs;
 pub mod japanese;
 pub mod kana;
+pub mod kanji_draw;
 pub mod models;
 pub mod romaji;
 pub mod sync;
@@ -12,20 +13,24 @@ pub mod sync;
 use crate::db::Database;
 use crate::error::KotoJpError;
 use crate::models::{
-    BackupImportResult, ConjugationRow, DailyStat, DashboardStats, DictEntry, GrammarEntry,
-    KanaItem, KanjiInfo, LessonSummary, MaturityStats, QuickLookupResult, QuizQuestion,
-    ReviewRating, RubySegment, SchedulePreview, SrsCardRecord, VocabEntry,
+    BackupImportResult, CloudSyncOutcome, ConjugationRow, DailyPlanStatus, DailyStat,
+    DashboardStats, DictEntry, ExamQuestion, ExamResult, ExamSession, GrammarCardEntry,
+    GrammarEntry, KanaItem, KanjiInfo, LessonSummary, MaturityStats, PlacementResult,
+    QuickLookupResult, QuizQuestion, ReadingPassageDetail, ReadingPassageSummary, ReviewRating,
+    RubySegment, SchedulePreview, SrsCardRecord, StrokeEvaluation, StrokePoint, VocabEntry,
 };
 use std::sync::{Arc, Mutex};
 
 uniffi::setup_scaffolding!();
 
 /// Single canonical dataset version shared by Windows, macOS, Android, and iOS.
-pub const VOCAB_DATASET_VERSION: &str = "2026-12-27-v4.1.0-n5-n1-themed-gz";
+pub const VOCAB_DATASET_VERSION: &str = "2026-12-27-v4.2.0-n5-n1-clean-gz";
 /// Offline extended Vietnamese dictionary + Jōyō KanjiVG pack version.
-pub const DICT_PACK_VERSION: &str = "2026-12-27-jmdict-vi-23k-kvg-v41";
+pub const DICT_PACK_VERSION: &str = "2026-12-27-jmdict-vi-23k-kvg-v42";
 /// Offline Vietnamese JLPT N5–N1 grammar pack version.
-pub const GRAMMAR_PACK_VERSION: &str = "2026-12-27-grammar-vi-150-v41";
+pub const GRAMMAR_PACK_VERSION: &str = "2026-12-27-grammar-vi-450-v42";
+/// Offline Vietnamese JLPT N5–N1 reading comprehension (Dokkai) pack version.
+pub const READING_PACK_VERSION: &str = "2026-12-27-reading-vi-50-v42";
 
 #[uniffi::export]
 pub fn vocab_dataset_version() -> String {
@@ -40,6 +45,58 @@ pub fn dict_pack_version() -> String {
 #[uniffi::export]
 pub fn grammar_pack_version() -> String {
     GRAMMAR_PACK_VERSION.to_string()
+}
+
+#[uniffi::export]
+pub fn reading_pack_version() -> String {
+    READING_PACK_VERSION.to_string()
+}
+
+#[uniffi::export]
+pub fn third_party_licenses_text() -> String {
+    r#"KotoJP v4.2.0 — Ghi nhận bản quyền & Giấy phép nguồn mở (Third-Party Licenses)
+
+1. Thuật toán & Giao diện
+- FSRS v5 (Free Spaced Repetition Scheduler) — Giấy phép MIT.
+- Be Vietnam Pro & Noto Sans JP — Giấy phép SIL Open Font License 1.1 (OFL-1.1).
+- Lucide Icons — Giấy phép ISC.
+
+2. Dữ liệu tiếng Nhật & Từ điển nguồn mở
+- JMdict & KANJIDIC2 (EDRDG — Electronic Dictionary Research and Development Group) — Giấy phép CC-BY-SA 4.0.
+- KanjiVG (Ulrich Apel — Dữ liệu nét vẽ SVG chuẩn 109×109) — Giấy phép CC-BY-SA 3.0.
+- Kanjium (Dữ liệu trọng âm Pitch Accent) — Giấy phép CC-BY-SA 4.0.
+- Tatoeba (Kho câu ví dụ song ngữ) — Giấy phép CC BY 2.0 FR.
+- elzup / meiiie / KanjiDictVN — Giấy phép MIT.
+- orme-jp — Giấy phép CC-BY-SA 4.0.
+
+3. Ghi chú nguồn nghĩa tiếng Việt & Chế độ thuần nguồn mở
+- Gói từ điển mở rộng mặc định (23.000 mục từ) có kết hợp bổ sung nghĩa tiếng Việt từ cộng đồng JDict và JaViDic để nâng cao độ phủ tra cứu ngoại tuyến cho người Việt.
+- Nhà phát triển hoặc tổ chức muốn tạo bản dựng chỉ sử dụng các nguồn có giấy phép mở chuẩn (MIT / CC-BY-SA / CC-BY) có thể chạy script đóng gói với cờ `--strict-open-license` (loại bỏ hoàn toàn JDict/JaViDic).
+- Bộ bài đọc hiểu Dokkai (50 bài N5–N1) và 450 mẫu ngữ pháp tiếng Việt được biên soạn gốc cho KotoJP."#
+        .to_string()
+}
+
+#[uniffi::export]
+pub fn privacy_policy_vi_text() -> String {
+    r#"Chính sách quyền riêng tư — KotoJP (100% Ngoại tuyến / Offline-First)
+
+1. Không thu thập dữ liệu & Không theo dõi
+- KotoJP KHÔNG thu thập dữ liệu phân tích (0 telemetry), KHÔNG chèn quảng cáo (0 ads) và KHÔNG yêu cầu đăng ký tài khoản hay lưu dữ liệu lên máy chủ trung gian.
+
+2. Lưu trữ cục bộ trên thiết bị của bạn
+- Toàn bộ từ vựng, tiến độ ôn tập FSRS (từ vựng & ngữ pháp), bài đọc hiểu, ghi chú cá nhân và lịch sử tra cứu chỉ được lưu trong cơ sở dữ liệu SQLite ngay trên thiết bị của bạn.
+
+3. Phát âm giọng nói (TTS)
+- KotoJP ưu tiên sử dụng bộ tổng hợp giọng nói (TTS) ngoại tuyến có sẵn trên hệ điều hành.
+- Tùy chọn giọng đọc trực tuyến dự phòng luôn TẮT mặc định và chỉ hoạt động khi bạn chủ động bật trong Cài đặt.
+
+4. Đồng bộ LAN QR nội bộ
+- Khi bạn chủ động quét mã QR để đồng bộ giữa hai thiết bị trong cùng mạng Wi-Fi/LAN, dữ liệu được truyền trực tiếp qua kết nối mã hóa TLS kết hợp AES-256-GCM mà không đi qua máy chủ bên thứ ba.
+
+5. Sao lưu & Đồng bộ 2 chiều qua thư mục Cloud (tùy chọn)
+- Bạn có thể chọn lưu tệp sao lưu 2 chiều vào thư mục đồng bộ sẵn có của mình (Google Drive, OneDrive, iCloud Drive hoặc thư mục cục bộ).
+- Tùy chọn mã hóa bằng mật khẩu (định dạng `.kotojp.enc`, AES-256-GCM) giúp bảo vệ hoàn toàn tệp sao lưu ngay cả khi lưu trên bộ nhớ đám mây."#
+        .to_string()
 }
 
 #[uniffi::export]
@@ -63,6 +120,14 @@ pub fn list_kana_chart(script: String) -> Vec<KanaItem> {
 }
 
 #[uniffi::export]
+pub fn evaluate_kanji_stroke(
+    expected_svg_path: String,
+    user_points: Vec<StrokePoint>,
+) -> StrokeEvaluation {
+    kanji_draw::evaluate_kanji_stroke(&expected_svg_path, &user_points)
+}
+
+#[uniffi::export]
 pub fn encrypt_sync_payload(json: String, key_b64: String) -> Result<Vec<u8>, KotoJpError> {
     let key = sync::decode_sync_key(&key_b64)?;
     sync::encrypt_sync_payload(&json, &key)
@@ -77,6 +142,7 @@ pub fn decrypt_sync_payload(blob: Vec<u8>, key_b64: String) -> Result<String, Ko
 #[derive(uniffi::Object)]
 pub struct KotoJpCore {
     db: Arc<Mutex<Database>>,
+    read_db: Option<Arc<Mutex<Database>>>,
 }
 
 #[uniffi::export]
@@ -84,8 +150,14 @@ impl KotoJpCore {
     #[uniffi::constructor]
     pub fn open(db_path: String) -> Result<Self, KotoJpError> {
         let db = Database::open(&db_path)?;
+        let read_db = if db_path == ":memory:" || db_path.trim().is_empty() {
+            None
+        } else {
+            Some(Arc::new(Mutex::new(Database::open_read_only(&db_path)?)))
+        };
         Ok(Self {
             db: Arc::new(Mutex::new(db)),
+            read_db,
         })
     }
 
@@ -102,7 +174,7 @@ impl KotoJpCore {
     }
 
     pub fn vocab_count(&self) -> Result<i32, KotoJpError> {
-        self.db_lock()?.vocab_count()
+        self.read_lock()?.vocab_count()
     }
 
     pub fn search_vocab(
@@ -112,7 +184,7 @@ impl KotoJpCore {
         status_filter: i32,
         limit: i32,
     ) -> Result<Vec<VocabEntry>, KotoJpError> {
-        self.db_lock()?
+        self.read_lock()?
             .search_vocab(&query, lesson_filter, status_filter, limit)
     }
 
@@ -125,7 +197,7 @@ impl KotoJpCore {
     }
 
     pub fn preview_card_schedule(&self, vocab_id: String) -> Result<SchedulePreview, KotoJpError> {
-        self.db_lock()?.preview_card_schedule(&vocab_id, None)
+        self.read_lock()?.preview_card_schedule(&vocab_id, None)
     }
 
     pub fn submit_review(
@@ -169,7 +241,7 @@ impl KotoJpCore {
         new_limit: i32,
         total_limit: i32,
     ) -> Result<Vec<VocabEntry>, KotoJpError> {
-        self.db_lock()?
+        self.read_lock()?
             .get_due_cards(lesson_filter, new_limit, total_limit, None)
     }
 
@@ -180,7 +252,7 @@ impl KotoJpCore {
         new_limit: i32,
         total_limit: i32,
     ) -> Result<Vec<VocabEntry>, KotoJpError> {
-        self.db_lock()?.get_due_cards_by_level(
+        self.read_lock()?.get_due_cards_by_level(
             &jlpt_level,
             lesson_filter,
             new_limit,
@@ -194,20 +266,24 @@ impl KotoJpCore {
         lesson: i32,
         limit: i32,
     ) -> Result<Vec<VocabEntry>, KotoJpError> {
-        self.db_lock()?
+        self.read_lock()?
             .get_lesson_practice_cards(lesson, limit, None)
     }
 
     pub fn get_lesson_summaries(&self) -> Result<Vec<LessonSummary>, KotoJpError> {
-        self.db_lock()?.get_lesson_summaries(None)
+        self.read_lock()?.get_lesson_summaries(None)
     }
 
     pub fn get_leech_words(&self, limit: i32) -> Result<Vec<VocabEntry>, KotoJpError> {
-        self.db_lock()?.get_leech_words(limit)
+        self.read_lock()?.get_leech_words(limit)
     }
 
     pub fn get_dashboard_stats(&self) -> Result<DashboardStats, KotoJpError> {
-        self.db_lock()?.get_dashboard_stats(None)
+        self.read_lock()?.get_dashboard_stats(None)
+    }
+
+    pub fn get_daily_plan_status(&self) -> Result<DailyPlanStatus, KotoJpError> {
+        self.read_lock()?.get_daily_plan_status(None)
     }
 
     pub fn generate_quiz(
@@ -216,7 +292,7 @@ impl KotoJpCore {
         mode: String,
         count: i32,
     ) -> Result<Vec<QuizQuestion>, KotoJpError> {
-        self.db_lock()?.generate_quiz(lesson_filter, &mode, count)
+        self.read_lock()?.generate_quiz(lesson_filter, &mode, count)
     }
 
     pub fn generate_quiz_by_level(
@@ -226,12 +302,12 @@ impl KotoJpCore {
         mode: String,
         count: i32,
     ) -> Result<Vec<QuizQuestion>, KotoJpError> {
-        self.db_lock()?
+        self.read_lock()?
             .generate_quiz_by_level(&jlpt_level, lesson_filter, &mode, count)
     }
 
     pub fn get_setting(&self, key: String) -> Result<Option<String>, KotoJpError> {
-        self.db_lock()?.get_setting(&key)
+        self.read_lock()?.get_setting(&key)
     }
 
     pub fn set_setting(&self, key: String, value: String) -> Result<(), KotoJpError> {
@@ -244,6 +320,15 @@ impl KotoJpCore {
 
     pub fn import_backup_json(&self, json_str: String) -> Result<BackupImportResult, KotoJpError> {
         self.db_lock()?.import_backup_json(&json_str)
+    }
+
+    pub fn merge_cloud_backup_and_export(
+        &self,
+        existing_content: Option<String>,
+        passphrase: Option<String>,
+    ) -> Result<CloudSyncOutcome, KotoJpError> {
+        self.db_lock()?
+            .merge_cloud_backup_and_export(existing_content.as_deref(), passphrase.as_deref())
     }
 
     pub fn import_dictionary_pack_gzip(&self, gz_bytes: Vec<u8>) -> Result<i32, KotoJpError> {
@@ -259,7 +344,7 @@ impl KotoJpCore {
     }
 
     pub fn grammar_count(&self) -> Result<i32, KotoJpError> {
-        self.db_lock()?.grammar_count()
+        self.read_lock()?.grammar_count()
     }
 
     pub fn search_grammar(
@@ -268,7 +353,8 @@ impl KotoJpCore {
         level_filter: String,
         limit: i32,
     ) -> Result<Vec<GrammarEntry>, KotoJpError> {
-        self.db_lock()?.search_grammar(&query, &level_filter, limit)
+        self.read_lock()?
+            .search_grammar(&query, &level_filter, limit)
     }
 
     pub fn toggle_grammar_mastered(&self, grammar_id: String) -> Result<bool, KotoJpError> {
@@ -276,7 +362,39 @@ impl KotoJpCore {
     }
 
     pub fn list_mastered_grammar_ids(&self) -> Result<Vec<String>, KotoJpError> {
-        self.db_lock()?.list_mastered_grammar_ids()
+        self.read_lock()?.list_mastered_grammar_ids()
+    }
+
+    pub fn get_due_grammar_cards(
+        &self,
+        jlpt_level: String,
+        new_limit: i32,
+        total_limit: i32,
+    ) -> Result<Vec<GrammarCardEntry>, KotoJpError> {
+        self.read_lock()?
+            .get_due_grammar_cards(&jlpt_level, new_limit, total_limit, None)
+    }
+
+    pub fn preview_grammar_schedule(
+        &self,
+        grammar_id: String,
+    ) -> Result<SchedulePreview, KotoJpError> {
+        self.read_lock()?
+            .preview_grammar_schedule(&grammar_id, None)
+    }
+
+    pub fn submit_grammar_review(
+        &self,
+        grammar_id: String,
+        rating: ReviewRating,
+        duration_ms: i64,
+    ) -> Result<SrsCardRecord, KotoJpError> {
+        self.db_lock()?
+            .submit_grammar_review(&grammar_id, rating, duration_ms, None)
+    }
+
+    pub fn grammar_due_count(&self, jlpt_level: String) -> Result<i32, KotoJpError> {
+        self.read_lock()?.grammar_due_count(&jlpt_level, None)
     }
 
     pub fn generate_grammar_quiz(
@@ -284,23 +402,96 @@ impl KotoJpCore {
         jlpt_level: String,
         count: i32,
     ) -> Result<Vec<QuizQuestion>, KotoJpError> {
-        self.db_lock()?.generate_grammar_quiz(&jlpt_level, count)
+        self.read_lock()?.generate_grammar_quiz(&jlpt_level, count)
+    }
+
+    pub fn generate_grammar_quiz_by_mode(
+        &self,
+        jlpt_level: String,
+        mode: String,
+        count: i32,
+    ) -> Result<Vec<QuizQuestion>, KotoJpError> {
+        self.read_lock()?
+            .generate_grammar_quiz_by_mode(&jlpt_level, &mode, count)
+    }
+
+    pub fn import_reading_pack_gzip(&self, gz_bytes: Vec<u8>) -> Result<i32, KotoJpError> {
+        self.db_lock()?.import_reading_pack_gzip(&gz_bytes)
+    }
+
+    pub fn reading_count(&self) -> Result<i32, KotoJpError> {
+        self.read_lock()?.reading_count()
+    }
+
+    pub fn list_reading_passages(
+        &self,
+        jlpt_level: String,
+        limit: i32,
+    ) -> Result<Vec<ReadingPassageSummary>, KotoJpError> {
+        self.read_lock()?.list_reading_passages(&jlpt_level, limit)
+    }
+
+    pub fn get_reading_passage(
+        &self,
+        reading_id: String,
+    ) -> Result<Option<ReadingPassageDetail>, KotoJpError> {
+        self.read_lock()?.get_reading_passage(&reading_id)
+    }
+
+    pub fn submit_reading_result(
+        &self,
+        reading_id: String,
+        score: i32,
+        total: i32,
+    ) -> Result<(), KotoJpError> {
+        self.db_lock()?
+            .submit_reading_result(&reading_id, score, total, None)
+    }
+
+    pub fn generate_jlpt_mock_exam(
+        &self,
+        jlpt_level: String,
+        preset: String,
+    ) -> Result<ExamSession, KotoJpError> {
+        self.read_lock()?
+            .generate_jlpt_mock_exam(&jlpt_level, &preset)
+    }
+
+    pub fn evaluate_jlpt_mock_exam(
+        &self,
+        level: String,
+        questions: Vec<ExamQuestion>,
+        selected_indices: Vec<i32>,
+    ) -> ExamResult {
+        db::evaluate_jlpt_mock_exam(&level, &questions, &selected_indices)
+    }
+
+    pub fn generate_placement_test(&self) -> Result<Vec<ExamQuestion>, KotoJpError> {
+        self.read_lock()?.generate_placement_test()
+    }
+
+    pub fn evaluate_placement_test(
+        &self,
+        questions: Vec<ExamQuestion>,
+        selected_indices: Vec<i32>,
+    ) -> PlacementResult {
+        db::evaluate_placement_test(&questions, &selected_indices)
     }
 
     pub fn dict_count(&self) -> Result<i32, KotoJpError> {
-        self.db_lock()?.dict_count()
+        self.read_lock()?.dict_count()
     }
 
     pub fn kanji_count(&self) -> Result<i32, KotoJpError> {
-        self.db_lock()?.kanji_count()
+        self.read_lock()?.kanji_count()
     }
 
     pub fn custom_vocab_count(&self) -> Result<i32, KotoJpError> {
-        self.db_lock()?.custom_vocab_count()
+        self.read_lock()?.custom_vocab_count()
     }
 
     pub fn get_vocab_by_id(&self, vocab_id: String) -> Result<Option<VocabEntry>, KotoJpError> {
-        self.db_lock()?.get_vocab_by_id(&vocab_id)
+        self.read_lock()?.get_vocab_by_id(&vocab_id)
     }
 
     pub fn quick_lookup(
@@ -310,7 +501,7 @@ impl KotoJpCore {
         limit: i32,
         offset: i32,
     ) -> Result<QuickLookupResult, KotoJpError> {
-        self.db_lock()?
+        self.read_lock()?
             .quick_lookup(&query, source_filter, limit, offset)
     }
 
@@ -322,7 +513,7 @@ impl KotoJpCore {
         limit: i32,
         offset: i32,
     ) -> Result<QuickLookupResult, KotoJpError> {
-        self.db_lock()?
+        self.read_lock()?
             .quick_lookup_filtered(&query, source_filter, lesson_filter, limit, offset)
     }
 
@@ -335,7 +526,7 @@ impl KotoJpCore {
         limit: i32,
         offset: i32,
     ) -> Result<QuickLookupResult, KotoJpError> {
-        self.db_lock()?.quick_lookup_with_level(
+        self.read_lock()?.quick_lookup_with_level(
             &query,
             source_filter,
             lesson_filter,
@@ -346,11 +537,11 @@ impl KotoJpCore {
     }
 
     pub fn get_dict_entry_by_id(&self, id: String) -> Result<Option<DictEntry>, KotoJpError> {
-        self.db_lock()?.get_dict_entry_by_id(&id)
+        self.read_lock()?.get_dict_entry_by_id(&id)
     }
 
     pub fn lookup_kanji_breakdown(&self, text: String) -> Result<Vec<KanjiInfo>, KotoJpError> {
-        self.db_lock()?.lookup_kanji_breakdown(&text)
+        self.read_lock()?.lookup_kanji_breakdown(&text)
     }
 
     pub fn find_kanji_compounds(
@@ -358,7 +549,7 @@ impl KotoJpCore {
         kanji_ch: String,
         limit: i32,
     ) -> Result<Vec<DictEntry>, KotoJpError> {
-        self.db_lock()?.find_kanji_compounds(&kanji_ch, limit)
+        self.read_lock()?.find_kanji_compounds(&kanji_ch, limit)
     }
 
     pub fn mine_dict_entry_to_srs(&self, dict_id: String) -> Result<VocabEntry, KotoJpError> {
@@ -366,11 +557,11 @@ impl KotoJpCore {
     }
 
     pub fn get_custom_vocab_cards(&self, limit: i32) -> Result<Vec<VocabEntry>, KotoJpError> {
-        self.db_lock()?.get_custom_vocab_cards(limit)
+        self.read_lock()?.get_custom_vocab_cards(limit)
     }
 
     pub fn get_user_note(&self, vocab_id: String) -> Result<String, KotoJpError> {
-        self.db_lock()?.get_user_note(&vocab_id)
+        self.read_lock()?.get_user_note(&vocab_id)
     }
 
     pub fn set_user_note(&self, vocab_id: String, note: String) -> Result<(), KotoJpError> {
@@ -382,7 +573,7 @@ impl KotoJpCore {
     }
 
     pub fn get_search_history(&self, limit: i32) -> Result<Vec<String>, KotoJpError> {
-        self.db_lock()?.get_search_history(limit)
+        self.read_lock()?.get_search_history(limit)
     }
 
     pub fn clear_search_history(&self) -> Result<(), KotoJpError> {
@@ -390,11 +581,11 @@ impl KotoJpCore {
     }
 
     pub fn get_review_forecast(&self, days: i32) -> Result<Vec<DailyStat>, KotoJpError> {
-        self.db_lock()?.get_review_forecast(days)
+        self.read_lock()?.get_review_forecast(days)
     }
 
     pub fn get_card_maturity_stats(&self) -> Result<MaturityStats, KotoJpError> {
-        self.db_lock()?.get_card_maturity_stats()
+        self.read_lock()?.get_card_maturity_stats()
     }
 
     pub fn export_anki_tsv(
@@ -402,7 +593,8 @@ impl KotoJpCore {
         jlpt_level: String,
         lesson_filter: i32,
     ) -> Result<String, KotoJpError> {
-        self.db_lock()?.export_anki_tsv(&jlpt_level, lesson_filter)
+        self.read_lock()?
+            .export_anki_tsv(&jlpt_level, lesson_filter)
     }
 }
 
@@ -411,5 +603,15 @@ impl KotoJpCore {
         self.db.lock().map_err(|_| KotoJpError::Database {
             msg: "Không thể truy cập dữ liệu học tập lúc này.".into(),
         })
+    }
+
+    fn read_lock(&self) -> Result<std::sync::MutexGuard<'_, Database>, KotoJpError> {
+        self.read_db
+            .as_ref()
+            .unwrap_or(&self.db)
+            .lock()
+            .map_err(|_| KotoJpError::Database {
+                msg: "Không thể truy cập dữ liệu học tập lúc này.".into(),
+            })
     }
 }

@@ -24,9 +24,15 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import uniffi.kotojp_core.ConjugationRow
 import uniffi.kotojp_core.DictEntry
+import uniffi.kotojp_core.ExamQuestion
+import uniffi.kotojp_core.ExamResult
+import uniffi.kotojp_core.ExamSession
+import uniffi.kotojp_core.GrammarCardEntry
 import uniffi.kotojp_core.GrammarEntry
 import uniffi.kotojp_core.KanjiInfo
+import uniffi.kotojp_core.PlacementResult
 import uniffi.kotojp_core.QuizQuestion
+import uniffi.kotojp_core.ReadingPassageDetail
 import uniffi.kotojp_core.ReviewRating
 import uniffi.kotojp_core.RubySegment
 import uniffi.kotojp_core.SchedulePreview
@@ -36,6 +42,7 @@ import uniffi.kotojp_core.parseFurigana
 import uniffi.kotojp_core.romajiToKana
 import vn.kotojp.app.data.AutoBackupManager
 import vn.kotojp.app.data.CoreKotoRepository
+import vn.kotojp.app.data.DiagnosticLogger
 import vn.kotojp.app.data.KotoCoreInitializer
 import vn.kotojp.app.data.KotoRepository
 import vn.kotojp.app.state.FlashcardSessionState
@@ -81,6 +88,8 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
     private var lastLevelFilter = ""
     @Volatile
     private var lastAutoBackupAtMs = 0L
+    @Volatile
+    private var cloudSyncPassphrase: String? = null
     private var autoBackupJob: Job? = null
 
     private val _ui = MutableStateFlow(UiState())
@@ -90,7 +99,9 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
         this.ioDispatcher = Dispatchers.IO
         this.savedStateHandle = savedStateHandle
         this.skipPlatformInit = false
-        ApkInstaller.cleanupUpdateCache(app)
+        if (BuildConfig.ENABLE_SELF_UPDATER) {
+            ApkInstaller.cleanupUpdateCache(app)
+        }
         tts = TextToSpeech(app, this)
         initCore()
     }
@@ -229,6 +240,8 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
         val reminderHour = r.getSetting("reminder_hour")?.toIntOrNull()?.takeIf { it in 0..23 } ?: SrsReminderWorker.DEFAULT_HOUR
         val reminderMinute = r.getSetting("reminder_minute")?.toIntOrNull()?.takeIf { it in 0..59 } ?: SrsReminderWorker.DEFAULT_MINUTE
         val autoBackupTreeUri = r.getSetting("auto_backup_tree_uri").orEmpty()
+        val cloudSyncEncrypted = r.getSetting("cloud_sync_encrypted") == "true"
+        val advancedSrsExpanded = r.getSetting("advanced_srs_expanded") == "true"
         val fsrsRetention = r.getSetting("fsrs_retention")?.toDoubleOrNull()?.takeIf { it in 0.75..0.97 } ?: 0.90
         val newCardsPerDay = r.getSetting("new_cards_per_day")?.toIntOrNull()?.takeIf { it > 0 } ?: 20
         val autoSpeakOnFlip = r.getSetting("auto_speak_on_flip") != "false"
@@ -249,9 +262,12 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
         lastLevelFilter = savedDictLevelFilter
 
         val stats = r.getDashboardStats()
+        val dailyPlan = r.getDailyPlanStatus()
         val lessons = r.getLessonSummaries()
-        val grammarEntries = r.searchGrammar("", "", 200)
+        val grammarEntries = r.searchGrammar("", "", 500)
         val masteredGrammarIds = r.listMasteredGrammarIds().toSet()
+        val grammarDueCount = r.grammarDueCount("")
+        val readingPassages = r.listReadingPassages("", 100)
         val kanaHiragana = r.listKanaChart("hiragana")
         val kanaKatakana = r.listKanaChart("katakana")
         val customCount = r.customVocabCount()
@@ -292,13 +308,18 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
                 reminderHour = reminderHour,
                 reminderMinute = reminderMinute,
                 autoBackupTreeUri = autoBackupTreeUri,
+                cloudSyncEncrypted = cloudSyncEncrypted,
+                advancedSrsExpanded = advancedSrsExpanded,
                 fsrsRetention = fsrsRetention,
                 newCardsPerDay = newCardsPerDay,
                 autoSpeakOnFlip = autoSpeakOnFlip,
                 stats = stats,
+                dailyPlan = dailyPlan,
                 lessons = lessons,
                 grammarEntries = grammarEntries,
                 masteredGrammarIds = masteredGrammarIds,
+                grammarDueCount = grammarDueCount,
+                readingPassages = readingPassages,
                 kanaHiragana = kanaHiragana,
                 kanaKatakana = kanaKatakana,
                 customVocabCount = customCount,
@@ -321,7 +342,12 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
             val app = getApplication<Application>()
             if (remindersEnabled) SrsReminderWorker.scheduleDaily(app, reminderHour, reminderMinute, replace = false)
             else SrsReminderWorker.cancelDaily(app)
-            maybeCheckForUpdatePassively(r)
+            if (autoBackupTreeUri.isNotBlank() && (!cloudSyncEncrypted || !cloudSyncPassphrase.isNullOrBlank())) {
+                triggerAutoBackup(r, force = true, silentIfEncrypted = true)
+            }
+            if (BuildConfig.ENABLE_SELF_UPDATER) {
+                maybeCheckForUpdatePassively(r)
+            }
         }
     }
 
@@ -342,12 +368,16 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
     }
 
     fun speak(text: String, slow: Boolean = false) {
+        speakWithRate(text, if (slow) 0.7f else 0.95f)
+    }
+
+    fun speakWithRate(text: String, rate: Float) {
         if (text.isBlank()) return
         if (!ttsReady) {
             _ui.update { it.copy(ttsMissingVoice = true, ttsNoticeDismissed = false) }
             return
         }
-        tts?.setSpeechRate(if (slow) 0.7f else 0.95f)
+        tts?.setSpeechRate(rate.coerceIn(0.6f, 1.3f))
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "koto_${System.currentTimeMillis()}")
     }
 
@@ -444,7 +474,7 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
         _ui.update {
             it.copy(
                 autoBackupTreeUri = treeUriStr,
-                autoBackupStatus = if (treeUriStr.isBlank()) "" else "Đang lưu bản sao lưu tự động đầu tiên..."
+                autoBackupStatus = if (treeUriStr.isBlank()) "" else "Đang đồng bộ 2 chiều lần đầu..."
             )
         }
         val r = repo ?: return
@@ -459,7 +489,44 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
         }
     }
 
-    private fun triggerAutoBackup(r: KotoRepository, force: Boolean = false) {
+    fun setCloudSyncPassphrase(passphrase: String) {
+        val clean = passphrase.trim().takeIf { it.isNotEmpty() }
+        cloudSyncPassphrase = clean
+        val encrypted = clean != null
+        _ui.update { it.copy(cloudSyncEncrypted = encrypted) }
+        val r = repo ?: return
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                r.setSetting("cloud_sync_encrypted", if (encrypted) "true" else "false")
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { reportError("setCloudSyncPassphrase", null, e) }
+        }
+    }
+
+    fun syncCloudBackupNow(passphraseOverride: String? = null) {
+        if (passphraseOverride != null) {
+            cloudSyncPassphrase = passphraseOverride.trim().takeIf { it.isNotEmpty() }
+            val enc = cloudSyncPassphrase != null
+            _ui.update { it.copy(cloudSyncEncrypted = enc) }
+            repo?.let { r ->
+                viewModelScope.launch(ioDispatcher) {
+                    runCatching { r.setSetting("cloud_sync_encrypted", if (enc) "true" else "false") }
+                }
+            }
+        }
+        val r = repo ?: return
+        if (_ui.value.autoBackupTreeUri.isBlank()) {
+            _ui.update { it.copy(autoBackupStatus = "Hãy chọn thư mục đồng bộ trước.") }
+            return
+        }
+        triggerAutoBackup(r, force = true, silentIfEncrypted = false)
+    }
+
+    private fun triggerAutoBackup(
+        r: KotoRepository,
+        force: Boolean = false,
+        silentIfEncrypted: Boolean = false
+    ) {
         if (skipPlatformInit) return
         val treeUri = _ui.value.autoBackupTreeUri
         if (treeUri.isBlank()) return
@@ -468,19 +535,47 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
         if (autoBackupJob?.isActive == true && !force) return
         autoBackupJob?.cancel()
         autoBackupJob = viewModelScope.launch(ioDispatcher) {
+            _ui.update { it.copy(cloudSyncRunning = true) }
             try {
-                val json = r.exportBackupJson()
-                val res = AutoBackupManager.writeBackupToTree(getApplication(), treeUri, json)
+                val res = AutoBackupManager.syncBackupWithTree(
+                    context = getApplication(),
+                    treeUriStr = treeUri,
+                    repository = r,
+                    passphrase = cloudSyncPassphrase
+                )
                 if (res.isSuccess) {
+                    val outcome = res.getOrNull()
                     lastAutoBackupAtMs = System.currentTimeMillis()
                     val folder = AutoBackupManager.friendlyFolderName(treeUri)
-                    _ui.update { it.copy(autoBackupStatus = "Đã tự động lưu vào $folder") }
+                    val modeTag = if (!cloudSyncPassphrase.isNullOrBlank()) "mã hóa .enc" else "2 chiều"
+                    val detail = if (outcome != null && outcome.hadRemote) {
+                        "Đã đồng bộ ($modeTag) với $folder · gộp ${outcome.cardsUpdated} thẻ, ${outcome.grammarMerged} ngữ pháp, ${outcome.readingMerged} bài đọc"
+                    } else {
+                        "Đã sao lưu ($modeTag) vào $folder"
+                    }
+                    DiagnosticLogger.log("CloudSync", "ok hadRemote=${outcome?.hadRemote} cards=${outcome?.cardsUpdated}")
+                    reloadSyncedSettingsAndUndo(r)
+                    refreshStatsOnly(r)
+                    _ui.update { it.copy(autoBackupStatus = detail, cloudSyncRunning = false) }
                 } else {
-                    _ui.update { it.copy(autoBackupStatus = "Không thể ghi vào thư mục sao lưu. Hãy chọn lại thư mục.") }
+                    val msg = res.exceptionOrNull()?.message ?: "Không thể đồng bộ thư mục sao lưu."
+                    DiagnosticLogger.log("CloudSync", "failed: $msg")
+                    _ui.update {
+                        it.copy(
+                            autoBackupStatus = if (silentIfEncrypted && msg.contains("mã hóa")) {
+                                "Thư mục có bản sao lưu mã hóa — mở Thống kê để nhập mật khẩu đồng bộ."
+                            } else {
+                                msg
+                            },
+                            cloudSyncRunning = false
+                        )
+                    }
                 }
             } catch (e: CancellationException) {
+                _ui.update { it.copy(cloudSyncRunning = false) }
                 throw e
             } catch (e: Exception) {
+                _ui.update { it.copy(cloudSyncRunning = false) }
                 reportError("triggerAutoBackup", null, e)
             }
         }
@@ -496,7 +591,11 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
         val fsrsRetention = r.getSetting("fsrs_retention")?.toDoubleOrNull()?.takeIf { it in 0.75..0.97 } ?: 0.90
         val newCardsPerDay = r.getSetting("new_cards_per_day")?.toIntOrNull()?.takeIf { it > 0 } ?: 20
         val autoSpeakOnFlip = r.getSetting("auto_speak_on_flip") != "false"
+        val advancedSrsExpanded = r.getSetting("advanced_srs_expanded") == "true"
+        val cloudSyncEncrypted = r.getSetting("cloud_sync_encrypted") == "true"
         val masteredGrammar = r.listMasteredGrammarIds().toSet()
+        val grammarDue = r.grammarDueCount("")
+        val readingPassages = r.listReadingPassages("", 100)
         val canUndo = r.canUndoReview()
         _ui.update {
             it.copy(
@@ -509,7 +608,11 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
                 fsrsRetention = fsrsRetention,
                 newCardsPerDay = newCardsPerDay,
                 autoSpeakOnFlip = autoSpeakOnFlip,
+                advancedSrsExpanded = advancedSrsExpanded,
+                cloudSyncEncrypted = cloudSyncEncrypted,
                 masteredGrammarIds = masteredGrammar,
+                grammarDueCount = grammarDue,
+                readingPassages = readingPassages,
                 canUndoReview = canUndo
             )
         }
@@ -517,21 +620,27 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
 
     private fun refreshStatsAndSearch(r: KotoRepository) {
         val stats = r.getDashboardStats()
+        val dailyPlan = r.getDailyPlanStatus()
         val lessons = r.getLessonSummaries()
         val leeches = r.getLeechWords(30)
         val customCount = r.customVocabCount()
         val forecast = r.getReviewForecast(14)
         val maturity = r.getCardMaturityStats()
+        val grammarDue = r.grammarDueCount("")
+        val readingPassages = r.listReadingPassages("", 100)
         val dictRes = r.quickLookupWithLevel(lastQuery, lastSourceFilter, lastLessonFilter, lastLevelFilter, 100, 0)
         val history = r.getSearchHistory(10)
         _ui.update {
             it.copy(
                 stats = stats,
+                dailyPlan = dailyPlan,
                 lessons = lessons,
                 customVocabCount = customCount,
                 forecast14d = forecast,
                 maturity = maturity,
                 leechWords = leeches,
+                grammarDueCount = grammarDue,
+                readingPassages = readingPassages,
                 activeDictSourceFilter = lastSourceFilter,
                 activeDictLessonFilter = lastLessonFilter,
                 activeDictLevelFilter = lastLevelFilter,
@@ -544,20 +653,37 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
 
     private fun refreshStatsOnly(r: KotoRepository) {
         val stats = r.getDashboardStats()
+        val dailyPlan = r.getDailyPlanStatus()
         val lessons = r.getLessonSummaries()
         val leeches = r.getLeechWords(30)
         val customCount = r.customVocabCount()
         val forecast = r.getReviewForecast(14)
         val maturity = r.getCardMaturityStats()
+        val grammarDue = r.grammarDueCount("")
+        val readingPassages = r.listReadingPassages("", 100)
         _ui.update {
             it.copy(
                 stats = stats,
+                dailyPlan = dailyPlan,
                 lessons = lessons,
                 customVocabCount = customCount,
                 forecast14d = forecast,
                 maturity = maturity,
-                leechWords = leeches
+                leechWords = leeches,
+                grammarDueCount = grammarDue,
+                readingPassages = readingPassages
             )
+        }
+    }
+
+    fun toggleAdvancedSrsExpanded() {
+        val next = !_ui.value.advancedSrsExpanded
+        _ui.update { it.copy(advancedSrsExpanded = next) }
+        val r = repo ?: return
+        viewModelScope.launch(ioDispatcher) {
+            try { r.setSetting("advanced_srs_expanded", if (next) "true" else "false") }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { reportError("toggleAdvancedSrsExpanded", null, e) }
         }
     }
 
@@ -666,8 +792,9 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
         grammarSearchJob = viewModelScope.launch(ioDispatcher) {
             if (query.isNotEmpty()) delay(100)
             try {
-                val items = r.searchGrammar(query, levelFilter, 200)
-                _ui.update { it.copy(grammarEntries = items) }
+                val items = r.searchGrammar(query, levelFilter, 500)
+                val due = r.grammarDueCount(levelFilter)
+                _ui.update { it.copy(grammarEntries = items, grammarDueCount = due) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -694,10 +821,143 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
         }
     }
 
-    suspend fun generateGrammarQuiz(levelFilter: String, count: Int = 10): List<QuizQuestion> =
+    suspend fun generateGrammarQuiz(
+        levelFilter: String,
+        count: Int = 10,
+        mode: String = "meaning"
+    ): List<QuizQuestion> = withContext(ioDispatcher) {
+        repo?.generateGrammarQuizByMode(levelFilter, mode, count) ?: emptyList()
+    }
+
+    suspend fun getDueGrammarCards(
+        jlptLevel: String,
+        newLimit: Int = 15,
+        totalLimit: Int = 30
+    ): List<GrammarCardEntry> = withContext(ioDispatcher) {
+        repo?.getDueGrammarCards(jlptLevel, newLimit, totalLimit) ?: emptyList()
+    }
+
+    suspend fun previewGrammarSchedule(grammarId: String): SchedulePreview? =
         withContext(ioDispatcher) {
-            repo?.generateGrammarQuiz(levelFilter, count) ?: emptyList()
+            repo?.previewGrammarSchedule(grammarId)
         }
+
+    fun submitGrammarReview(grammarId: String, rating: ReviewRating, durationMs: Long) {
+        val r = repo ?: return
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                r.submitGrammarReview(grammarId, rating, durationMs.coerceIn(0L, 120_000L))
+                val mastered = r.listMasteredGrammarIds().toSet()
+                val due = r.grammarDueCount("")
+                _ui.update { it.copy(masteredGrammarIds = mastered, grammarDueCount = due) }
+                refreshStatsOnly(r)
+                updateWidgetSafe()
+                triggerAutoBackup(r)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reportError("submitGrammarReview", "Không thể lưu kết quả ôn ngữ pháp.", e)
+            }
+        }
+    }
+
+    fun loadReadingPassages(jlptLevel: String = "") {
+        val r = repo ?: return
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                val list = r.listReadingPassages(jlptLevel, 100)
+                _ui.update { it.copy(readingPassages = list) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reportError("loadReadingPassages", "Không thể tải danh sách bài đọc.", e)
+            }
+        }
+    }
+
+    suspend fun getReadingPassage(readingId: String): ReadingPassageDetail? =
+        withContext(ioDispatcher) {
+            repo?.getReadingPassage(readingId)
+        }
+
+    fun submitReadingResult(readingId: String, score: Int, total: Int) {
+        val r = repo ?: return
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                r.submitReadingResult(readingId, score, total)
+                val updated = r.listReadingPassages("", 100)
+                _ui.update { it.copy(readingPassages = updated) }
+                refreshStatsOnly(r)
+                triggerAutoBackup(r)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reportError("submitReadingResult", "Không thể lưu kết quả đọc hiểu.", e)
+            }
+        }
+    }
+
+    suspend fun generatePlacementTest(): List<ExamQuestion> = withContext(ioDispatcher) {
+        repo?.generatePlacementTest() ?: emptyList()
+    }
+
+    suspend fun evaluatePlacementTest(
+        questions: List<ExamQuestion>,
+        selectedIndices: List<Int>
+    ): PlacementResult? = withContext(ioDispatcher) {
+        repo?.evaluatePlacementTest(questions, selectedIndices)
+    }
+
+    suspend fun generateJlptMockExam(jlptLevel: String, preset: String): ExamSession? =
+        withContext(ioDispatcher) {
+            repo?.generateJlptMockExam(jlptLevel, preset)
+        }
+
+    suspend fun evaluateJlptMockExam(
+        level: String,
+        questions: List<ExamQuestion>,
+        selectedIndices: List<Int>
+    ): ExamResult? = withContext(ioDispatcher) {
+        repo?.evaluateJlptMockExam(level, questions, selectedIndices)
+    }
+
+    fun addWrongVocabToSrs(vocabIds: List<String>) {
+        val r = repo ?: return
+        if (vocabIds.isEmpty()) return
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                var added = 0
+                vocabIds.distinct().forEach { vid ->
+                    val exists = r.getVocabById(vid)
+                    if (exists != null) {
+                        r.submitReview(vid, ReviewRating.AGAIN, 1_500L)
+                        added += 1
+                    }
+                }
+                refreshStatsOnly(r)
+                updateWidgetSafe()
+                if (added > 0) {
+                    _ui.update { it.copy(snackbarMessage = "Đã thêm $added từ sai vào hàng đợi ôn SRS!") }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reportError("addWrongVocabToSrs", "Không thể thêm từ vào SRS.", e)
+            }
+        }
+    }
+
+    fun buildDiagnosticLogExport(): String {
+        val st = _ui.value
+        val summary = buildString {
+            appendLine("App: KotoJP Android v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) flavor=${BuildConfig.FLAVOR}")
+            appendLine("SelfUpdater: ${BuildConfig.ENABLE_SELF_UPDATER}")
+            appendLine("TargetLevel: ${st.targetJlptLevel} | DailyGoal: ${st.dailyGoal}")
+            appendLine("Vocab: ${st.stats?.totalVocab ?: 0} | GrammarDue: ${st.grammarDueCount} | Reading: ${st.readingPassages.size}")
+            appendLine("CloudSyncConfigured: ${st.autoBackupTreeUri.isNotBlank()} | EncryptedFlag: ${st.cloudSyncEncrypted}")
+        }
+        return DiagnosticLogger.exportText(summary)
+    }
 
     suspend fun exportAnkiTsv(jlptLevel: String = "", lessonFilter: Int = -1): String? =
         withContext(ioDispatcher) {
@@ -1088,6 +1348,7 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
     }
 
     private fun maybeCheckForUpdatePassively(r: KotoRepository) {
+        if (!BuildConfig.ENABLE_SELF_UPDATER) return
         val now = System.currentTimeMillis()
         val lastCheck = r.getSetting("last_update_check_at")?.toLongOrNull() ?: 0L
         if (now - lastCheck < DAILY_UPDATE_CHECK_INTERVAL_MS) return
@@ -1109,6 +1370,10 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
     }
 
     fun checkForUpdate() {
+        if (!BuildConfig.ENABLE_SELF_UPDATER) {
+            _ui.update { it.copy(updateState = UpdateUiState.Idle) }
+            return
+        }
         val cur = _ui.value.updateState
         if (cur is UpdateUiState.Checking || cur is UpdateUiState.Downloading || cur is UpdateUiState.Verifying) {
             return
@@ -1140,6 +1405,7 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
     }
 
     fun downloadAndVerifyUpdate(onReadyToInstall: (File) -> Unit) {
+        if (!BuildConfig.ENABLE_SELF_UPDATER) return
         val cur = _ui.value.updateState
         if (cur is UpdateUiState.Downloading || cur is UpdateUiState.Verifying) return
         val available = (cur as? UpdateUiState.Available)?.update ?: return

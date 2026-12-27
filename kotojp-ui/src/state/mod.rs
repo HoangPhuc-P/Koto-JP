@@ -6,9 +6,11 @@ use crate::platform::{LanSyncSessionInfo, PlatformBridge};
 use crate::theme::ThemeMode;
 use kotojp_core::KotoJpCore;
 use kotojp_core::models::{
-    ConjugationRow, DailyStat, DashboardStats, DeinflectionMatch, DictEntry, GrammarEntry,
-    KanaItem, KanjiInfo, LessonSummary, MaturityStats, QuizQuestion, RubySegment, SchedulePreview,
-    VocabEntry,
+    ConjugationRow, DailyPlanStatus, DailyStat, DashboardStats, DeinflectionMatch, DictEntry,
+    ExamQuestion, ExamResult, ExamSession, GrammarCardEntry, GrammarEntry, KanaItem, KanjiInfo,
+    LessonSummary, MaturityStats, PlacementResult, QuizQuestion, ReadingPassageDetail,
+    ReadingPassageSummary, ReviewRating, RubySegment, SchedulePreview, StrokeEvaluation,
+    StrokePoint, VocabEntry,
 };
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -47,6 +49,7 @@ impl AppTab {
 pub enum CoursesSubTab {
     Vocab,
     Grammar,
+    Reading,
     Kana,
 }
 
@@ -74,6 +77,7 @@ pub enum PracticeSubMode {
     Flashcard,
     Quiz,
     Typing,
+    MockExam,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,8 +144,10 @@ pub struct KotoUiState {
     pub audio_online_fallback: bool,
     pub auto_backup_dir: String,
     pub global_hotkey_enabled: bool,
+    pub advanced_srs_expanded: bool,
 
     pub stats: DashboardStats,
+    pub daily_plan: DailyPlanStatus,
     pub lessons: Vec<LessonSummary>,
     pub courses_sub_tab: CoursesSubTab,
     pub courses_level_filter: Option<&'static str>,
@@ -149,11 +155,28 @@ pub struct KotoUiState {
     pub grammar_search_query: String,
     pub grammar_search_seq: u64,
     pub mastered_grammar_ids: HashSet<String>,
+    pub grammar_due_count: i32,
+    pub grammar_quiz_mode: String, // "meaning" | "fill_blank"
     pub grammar_quiz_active: bool,
     pub grammar_quiz_questions: Vec<QuizQuestion>,
     pub grammar_quiz_index: usize,
     pub grammar_quiz_score: usize,
     pub grammar_quiz_chosen_idx: Option<usize>,
+    pub grammar_srs_active: bool,
+    pub grammar_srs_queue: Vec<GrammarCardEntry>,
+    pub grammar_srs_index: usize,
+    pub grammar_srs_flipped: bool,
+    pub grammar_srs_preview: Option<SchedulePreview>,
+    pub grammar_srs_shown_at: Instant,
+    pub grammar_srs_correct: usize,
+    pub grammar_srs_total: usize,
+    pub reading_summaries: Vec<ReadingPassageSummary>,
+    pub active_reading: Option<ReadingPassageDetail>,
+    pub reading_show_furigana: bool,
+    pub reading_show_translation: bool,
+    pub reading_answers: Vec<Option<usize>>,
+    pub reading_submitted: bool,
+    pub reading_last_score: Option<(i32, i32)>,
     pub kana_script: String,
     pub kana_items: Vec<KanaItem>,
     pub kana_quiz_active: bool,
@@ -179,6 +202,13 @@ pub struct KotoUiState {
     pub active_kanji_detail: Option<KanjiInfo>,
     pub active_kanji_stroke_step: Option<usize>,
     pub active_kanji_compounds: Vec<DictEntry>,
+    pub kanji_draw_mode: bool,
+    pub kanji_draw_stroke_idx: usize,
+    pub kanji_draw_active: bool,
+    pub kanji_draw_current_points: Vec<StrokePoint>,
+    pub kanji_draw_completed_strokes: Vec<Vec<StrokePoint>>,
+    pub kanji_draw_feedback: Option<StrokeEvaluation>,
+    pub kanji_draw_show_hint: bool,
     pub selected_conjugations: Vec<ConjugationRow>,
     pub show_conjugations: bool,
     pub selected_user_note: String,
@@ -193,7 +223,7 @@ pub struct KotoUiState {
     // Practice tab
     pub practice_mode: PracticeSubMode,
     pub practice_level_filter: String, // ""=All, "N5".."N1"
-    pub fc_lesson_filter: i32,         // -1=All, 0=Mined, 1..237=Lesson
+    pub fc_lesson_filter: i32,         // -1=All, 0=Mined, 1..238=Lesson
     pub fc_lesson_picker_open: bool,
     pub fc_queue: Vec<VocabEntry>,
     pub fc_index: usize,
@@ -213,6 +243,9 @@ pub struct KotoUiState {
     pub typing_is_correct: bool,
 
     pub quiz_mode: String, // "meaning" | "reading" | "listening" | "fill_blank"
+    pub quiz_audio_rate: f32,
+    pub quiz_audio_loop: bool,
+    pub quiz_hide_text: bool,
     pub quiz_lesson_filter: i32,
     pub quiz_lesson_picker_open: bool,
     pub quiz_questions: Vec<QuizQuestion>,
@@ -221,11 +254,41 @@ pub struct KotoUiState {
     pub quiz_chosen_idx: Option<usize>,
     pub quiz_question_shown_at: Instant,
 
+    // JLPT Mock Exam state
+    pub exam_level: String,
+    pub exam_preset: String, // "quick" | "standard"
+    pub exam_session: Option<ExamSession>,
+    pub exam_index: usize,
+    pub exam_answers: Vec<i32>,
+    pub exam_started_at: Option<Instant>,
+    pub exam_result: Option<ExamResult>,
+    pub exam_mined_count: usize,
+
+    // Placement Test modal
+    pub placement_open: bool,
+    pub placement_questions: Vec<ExamQuestion>,
+    pub placement_index: usize,
+    pub placement_answers: Vec<i32>,
+    pub placement_result: Option<PlacementResult>,
+
+    // Legal / Licenses / Privacy modal
+    pub legal_modal_open: bool,
+    pub diagnostic_export_status: String,
+
     // Stats, Backup, LAN QR Sync & Update
     pub leeches: Vec<VocabEntry>,
     pub tts_notice: Option<String>,
     pub backup_status: String,
     pub backup_is_error: bool,
+    pub cloud_sync_encrypt: bool,
+    pub cloud_sync_passphrase: String,
+    pub cloud_sync_summary: String,
+    pub audio_prefetch_active: bool,
+    pub audio_prefetch_done: usize,
+    pub audio_prefetch_total: usize,
+    pub audio_prefetch_message: String,
+    pub audio_cache_bytes: u64,
+    pub audio_cache_files: usize,
     pub lan_sync_session: Option<LanSyncSessionInfo>,
     pub lan_sync_status: String,
     pub lan_sync_is_error: bool,
@@ -334,6 +397,13 @@ impl KotoUiState {
             .map(|v| v != "false")
             .unwrap_or(true);
 
+        let advanced_srs_expanded = core
+            .get_setting("advanced_srs_expanded".into())
+            .ok()
+            .flatten()
+            .map(|v| v == "true")
+            .unwrap_or(false);
+
         let stats = core.get_dashboard_stats().unwrap_or(DashboardStats {
             total_vocab: 0,
             total_lessons: 0,
@@ -348,9 +418,24 @@ impl KotoUiState {
             heatmap_30d: vec![],
         });
 
+        let daily_plan = core.get_daily_plan_status().unwrap_or(DailyPlanStatus {
+            reviewed_today: stats.reviewed_today,
+            daily_goal,
+            grammar_due: 0,
+            grammar_reviewed_today: 0,
+            reading_done_today: 0,
+            streak_days: stats.streak_days,
+            streak_freezes: 0,
+            freeze_used_recently: false,
+        });
+
         let lessons = core.get_lesson_summaries().unwrap_or_default();
         let grammar_entries = core
             .search_grammar(String::new(), String::new(), 200)
+            .unwrap_or_default();
+        let grammar_due_count = core.grammar_due_count(String::new()).unwrap_or(0);
+        let reading_summaries = core
+            .list_reading_passages(String::new(), 100)
             .unwrap_or_default();
         let mastered_grammar_ids: HashSet<String> = core
             .list_mastered_grammar_ids()
@@ -385,6 +470,12 @@ impl KotoUiState {
             } else {
                 String::new()
             };
+        let initial_exam_level =
+            if matches!(target_jlpt_level.as_str(), "N5" | "N4" | "N3" | "N2" | "N1") {
+                target_jlpt_level.clone()
+            } else {
+                "N5".into()
+            };
 
         let mut st = Self {
             core,
@@ -400,7 +491,9 @@ impl KotoUiState {
             audio_online_fallback,
             auto_backup_dir,
             global_hotkey_enabled,
+            advanced_srs_expanded,
             stats,
+            daily_plan,
             lessons,
             courses_sub_tab: CoursesSubTab::Vocab,
             courses_level_filter: None,
@@ -408,11 +501,28 @@ impl KotoUiState {
             grammar_search_query: String::new(),
             grammar_search_seq: 0,
             mastered_grammar_ids,
+            grammar_due_count,
+            grammar_quiz_mode: "meaning".into(),
             grammar_quiz_active: false,
             grammar_quiz_questions: vec![],
             grammar_quiz_index: 0,
             grammar_quiz_score: 0,
             grammar_quiz_chosen_idx: None,
+            grammar_srs_active: false,
+            grammar_srs_queue: vec![],
+            grammar_srs_index: 0,
+            grammar_srs_flipped: false,
+            grammar_srs_preview: None,
+            grammar_srs_shown_at: Instant::now(),
+            grammar_srs_correct: 0,
+            grammar_srs_total: 0,
+            reading_summaries,
+            active_reading: None,
+            reading_show_furigana: true,
+            reading_show_translation: false,
+            reading_answers: vec![],
+            reading_submitted: false,
+            reading_last_score: None,
             kana_script,
             kana_items,
             kana_quiz_active: false,
@@ -436,6 +546,13 @@ impl KotoUiState {
             active_kanji_detail: None,
             active_kanji_stroke_step: None,
             active_kanji_compounds: vec![],
+            kanji_draw_mode: false,
+            kanji_draw_stroke_idx: 0,
+            kanji_draw_active: false,
+            kanji_draw_current_points: vec![],
+            kanji_draw_completed_strokes: vec![],
+            kanji_draw_feedback: None,
+            kanji_draw_show_hint: false,
             selected_conjugations: vec![],
             show_conjugations: false,
             selected_user_note: String::new(),
@@ -465,6 +582,9 @@ impl KotoUiState {
             typing_submitted: false,
             typing_is_correct: false,
             quiz_mode: "meaning".into(),
+            quiz_audio_rate: 1.0,
+            quiz_audio_loop: false,
+            quiz_hide_text: false,
             quiz_lesson_filter: -1,
             quiz_lesson_picker_open: false,
             quiz_questions: vec![],
@@ -472,10 +592,34 @@ impl KotoUiState {
             quiz_score: 0,
             quiz_chosen_idx: None,
             quiz_question_shown_at: Instant::now(),
+            exam_level: initial_exam_level,
+            exam_preset: "quick".into(),
+            exam_session: None,
+            exam_index: 0,
+            exam_answers: vec![],
+            exam_started_at: None,
+            exam_result: None,
+            exam_mined_count: 0,
+            placement_open: false,
+            placement_questions: vec![],
+            placement_index: 0,
+            placement_answers: vec![],
+            placement_result: None,
+            legal_modal_open: false,
+            diagnostic_export_status: String::new(),
             leeches,
             tts_notice: None,
             backup_status: String::new(),
             backup_is_error: false,
+            cloud_sync_encrypt: false,
+            cloud_sync_passphrase: String::new(),
+            cloud_sync_summary: String::new(),
+            audio_prefetch_active: false,
+            audio_prefetch_done: 0,
+            audio_prefetch_total: 0,
+            audio_prefetch_message: String::new(),
+            audio_cache_bytes: 0,
+            audio_cache_files: 0,
             lan_sync_session: None,
             lan_sync_status: String::new(),
             lan_sync_is_error: false,
@@ -654,15 +798,130 @@ impl KotoUiState {
     }
 
     pub fn start_grammar_quiz(&mut self) {
+        let mode = self.grammar_quiz_mode.clone();
+        self.start_grammar_quiz_by_mode(&mode);
+    }
+
+    pub fn start_grammar_quiz_by_mode(&mut self, mode: &str) {
         let lvl = self.courses_level_filter.unwrap_or("ALL");
+        self.grammar_quiz_mode = if mode == "fill_blank" {
+            "fill_blank".into()
+        } else {
+            "meaning".into()
+        };
         self.grammar_quiz_questions = self
             .core
-            .generate_grammar_quiz(lvl.to_string(), 10)
+            .generate_grammar_quiz_by_mode(lvl.to_string(), self.grammar_quiz_mode.clone(), 10)
             .unwrap_or_default();
         self.grammar_quiz_index = 0;
         self.grammar_quiz_score = 0;
         self.grammar_quiz_chosen_idx = None;
+        self.grammar_srs_active = false;
         self.grammar_quiz_active = true;
+    }
+
+    pub fn start_grammar_srs(&mut self) {
+        let lvl = self.courses_level_filter.unwrap_or("");
+        self.grammar_srs_queue = self
+            .core
+            .get_due_grammar_cards(lvl.to_string(), 15, 30)
+            .unwrap_or_default();
+        self.grammar_srs_index = 0;
+        self.grammar_srs_flipped = false;
+        self.grammar_srs_correct = 0;
+        self.grammar_srs_total = 0;
+        self.grammar_srs_shown_at = Instant::now();
+        self.grammar_quiz_active = false;
+        self.grammar_srs_active = true;
+        self.refresh_grammar_srs_preview();
+    }
+
+    pub fn refresh_grammar_srs_preview(&mut self) {
+        self.grammar_srs_preview = self
+            .grammar_srs_queue
+            .get(self.grammar_srs_index)
+            .and_then(|c| self.core.preview_grammar_schedule(c.entry.id.clone()).ok());
+    }
+
+    pub fn submit_grammar_srs_rating(&mut self, rating: ReviewRating) {
+        let Some(card) = self.grammar_srs_queue.get(self.grammar_srs_index).cloned() else {
+            return;
+        };
+        let duration_ms = self.grammar_srs_shown_at.elapsed().as_millis().min(120_000) as i64;
+        if self
+            .core
+            .submit_grammar_review(card.entry.id, rating, duration_ms)
+            .is_ok()
+        {
+            self.grammar_srs_total += 1;
+            if rating != ReviewRating::Again {
+                self.grammar_srs_correct += 1;
+            }
+            self.grammar_srs_index += 1;
+            self.grammar_srs_flipped = false;
+            self.grammar_srs_shown_at = Instant::now();
+            self.refresh_grammar_srs_preview();
+            self.refresh_stats();
+        }
+    }
+
+    pub fn close_grammar_srs(&mut self) {
+        self.grammar_srs_active = false;
+        self.grammar_srs_flipped = false;
+        self.reload_grammar();
+    }
+
+    pub fn start_placement_test(&mut self) {
+        let qs = self.core.generate_placement_test().unwrap_or_default();
+        let len = qs.len();
+        self.placement_questions = qs;
+        self.placement_index = 0;
+        self.placement_answers = vec![-1; len];
+        self.placement_result = None;
+        self.placement_open = true;
+    }
+
+    pub fn answer_placement_question(&mut self, option_idx: usize) {
+        if self.placement_result.is_some() {
+            return;
+        }
+        if let Some(slot) = self.placement_answers.get_mut(self.placement_index) {
+            *slot = option_idx as i32;
+        }
+    }
+
+    pub fn finish_placement_test(&mut self) {
+        if self.placement_questions.is_empty() {
+            return;
+        }
+        let res = self.core.evaluate_placement_test(
+            self.placement_questions.clone(),
+            self.placement_answers.clone(),
+        );
+        self.set_target_jlpt_level(&res.recommended_level);
+        self.onboarding_done = true;
+        let _ = self
+            .core
+            .set_setting("onboarding_done".into(), "true".into());
+        self.placement_result = Some(res);
+        self.refresh_stats();
+    }
+
+    pub fn close_placement_test(&mut self) {
+        self.placement_open = false;
+    }
+
+    pub fn toggle_advanced_srs_expanded(&mut self) {
+        self.advanced_srs_expanded = !self.advanced_srs_expanded;
+        let _ = self.core.set_setting(
+            "advanced_srs_expanded".into(),
+            if self.advanced_srs_expanded {
+                "true"
+            } else {
+                "false"
+            }
+            .into(),
+        );
     }
 
     pub fn answer_grammar_quiz(&mut self, idx: usize) {
@@ -764,7 +1023,27 @@ impl KotoUiState {
             .flatten()
             .map(|v| v == "true")
             .unwrap_or(false);
+        self.advanced_srs_expanded = self
+            .core
+            .get_setting("advanced_srs_expanded".into())
+            .ok()
+            .flatten()
+            .map(|v| v == "true")
+            .unwrap_or(false);
         self.reload_mastered_grammar();
+        self.refresh_daily_plan();
+    }
+
+    pub fn refresh_daily_plan(&mut self) {
+        if let Ok(dp) = self.core.get_daily_plan_status() {
+            self.daily_plan = dp;
+        }
+        if let Ok(gd) = self
+            .core
+            .grammar_due_count(self.courses_level_filter.unwrap_or("").to_string())
+        {
+            self.grammar_due_count = gd;
+        }
     }
 
     pub fn refresh_stats(&mut self) {
@@ -786,6 +1065,7 @@ impl KotoUiState {
         if let Ok(m) = self.core.get_card_maturity_stats() {
             self.maturity = m;
         }
+        self.refresh_daily_plan();
     }
 
     pub fn set_fsrs_retention(&mut self, retention: f64) {

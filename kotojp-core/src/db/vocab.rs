@@ -1,6 +1,6 @@
 use super::{
     append_filters, escape_like, map_vocab_row, normalize_jlpt_filter, now_unix_ms, now_unix_sec,
-    Database,
+    BulkImportGuard, Database,
 };
 use crate::error::KotoJpError;
 use crate::japanese::{katakana_to_hiragana, normalize_romaji, strip_vietnamese_diacritics};
@@ -52,6 +52,7 @@ impl Database {
         let items: Vec<RawVocab> = serde_json::from_str(clean)?;
         let incoming_ids: HashSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
 
+        let _bulk_guard = BulkImportGuard::new(&self.conn);
         let tx = self.conn.unchecked_transaction()?;
         {
             // Remove canonical vocab entries (lesson > 0) no longer present, preserving custom mined words (lesson = 0)

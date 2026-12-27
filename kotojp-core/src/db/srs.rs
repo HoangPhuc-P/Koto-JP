@@ -5,8 +5,8 @@ use super::{
 use crate::error::KotoJpError;
 use crate::fsrs;
 use crate::models::{
-    DailyStat, DashboardStats, MaturityStats, ReviewRating, SchedulePreview, SrsCardRecord,
-    VocabEntry,
+    DailyPlanStatus, DailyStat, DashboardStats, MaturityStats, ReviewRating, SchedulePreview,
+    SrsCardRecord, VocabEntry,
 };
 use rusqlite::types::Value;
 use rusqlite::{params, params_from_iter, OptionalExtension};
@@ -449,9 +449,18 @@ impl Database {
         let mut day_counts: HashMap<String, i32> = HashMap::new();
         {
             let mut stmt = self.conn.prepare(
-                "SELECT date(reviewed_at, 'unixepoch', 'localtime') AS d, COUNT(*)
-                 FROM review_logs
-                 WHERE reviewed_at > 0
+                "SELECT d, SUM(c) FROM (
+                    SELECT date(reviewed_at, 'unixepoch', 'localtime') AS d, COUNT(*) AS c
+                    FROM review_logs
+                    WHERE reviewed_at > 0
+                    GROUP BY d
+                    UNION ALL
+                    SELECT date(reviewed_at, 'unixepoch', 'localtime') AS d, COUNT(*) AS c
+                    FROM grammar_review_logs
+                    WHERE reviewed_at > 0
+                    GROUP BY d
+                 )
+                 WHERE d IS NOT NULL
                  GROUP BY d",
             )?;
             let rows = stmt.query_map([], |r| {
@@ -493,32 +502,14 @@ impl Database {
             }
         }
 
-        let mut streak = 0i32;
-        if let Some(today_day) = parse_ymd_to_days(&today_str) {
-            let mut active_days: Vec<i64> = day_counts
-                .iter()
-                .filter(|(_, &c)| c > 0)
-                .filter_map(|(d, _)| parse_ymd_to_days(d))
-                .collect();
-            active_days.sort_unstable_by(|a, b| b.cmp(a));
-            if let Some(&latest) = active_days.first() {
-                if latest == today_day || latest == today_day - 1 {
-                    streak = 1;
-                    let mut prev = latest;
-                    for &cur in active_days.iter().skip(1) {
-                        if prev - cur == 1 {
-                            streak += 1;
-                            prev = cur;
-                        } else if cur < prev {
-                            break;
-                        }
-                    }
-                }
-            }
-        }
+        let (streak, _freezes, _freeze_used_recently) =
+            compute_streak_with_freezes(&day_counts, &today_str);
 
         let (total_logs, pass_logs): (i64, i64) = self.conn.query_row(
-            "SELECT COUNT(*), COALESCE(SUM(CASE WHEN rating >= 2 THEN 1 ELSE 0 END), 0) FROM review_logs",
+            "SELECT
+                (SELECT COUNT(*) FROM review_logs) + (SELECT COUNT(*) FROM grammar_review_logs),
+                COALESCE((SELECT SUM(CASE WHEN rating >= 2 THEN 1 ELSE 0 END) FROM review_logs), 0)
+                + COALESCE((SELECT SUM(CASE WHEN rating >= 2 THEN 1 ELSE 0 END) FROM grammar_review_logs), 0)",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
@@ -540,6 +531,81 @@ impl Database {
             streak_days: streak,
             retention_rate,
             heatmap_30d,
+        })
+    }
+
+    pub fn get_daily_plan_status(
+        &self,
+        now_sec: Option<i64>,
+    ) -> Result<DailyPlanStatus, KotoJpError> {
+        let now = now_sec.unwrap_or_else(now_unix_sec);
+        let today_str: String = self.conn.query_row(
+            "SELECT date(?1, 'unixepoch', 'localtime')",
+            params![now],
+            |r| r.get(0),
+        )?;
+
+        let daily_goal: i32 = self
+            .get_setting("daily_goal")?
+            .and_then(|s| s.trim().parse::<i32>().ok())
+            .filter(|&n| (1..=5000).contains(&n))
+            .unwrap_or(20);
+
+        let mut day_counts: HashMap<String, i32> = HashMap::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT d, SUM(c) FROM (
+                    SELECT date(reviewed_at, 'unixepoch', 'localtime') AS d, COUNT(*) AS c
+                    FROM review_logs
+                    WHERE reviewed_at > 0
+                    GROUP BY d
+                    UNION ALL
+                    SELECT date(reviewed_at, 'unixepoch', 'localtime') AS d, COUNT(*) AS c
+                    FROM grammar_review_logs
+                    WHERE reviewed_at > 0
+                    GROUP BY d
+                 )
+                 WHERE d IS NOT NULL
+                 GROUP BY d",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok((r.get::<_, Option<String>>(0)?, r.get::<_, i32>(1)?))
+            })?;
+            for r in rows {
+                let (d_opt, c) = r?;
+                if let Some(d) = d_opt {
+                    day_counts.insert(d, c);
+                }
+            }
+        }
+
+        let reviewed_today = *day_counts.get(&today_str).unwrap_or(&0);
+        let grammar_reviewed_today: i32 = self.conn.query_row(
+            "SELECT COUNT(*) FROM grammar_review_logs
+             WHERE reviewed_at > 0 AND date(reviewed_at, 'unixepoch', 'localtime') = ?1",
+            params![today_str],
+            |r| r.get(0),
+        )?;
+        let grammar_due = self.grammar_due_count("", Some(now))?;
+        let reading_done_today: i32 = self.conn.query_row(
+            "SELECT COUNT(*) FROM reading_progress
+             WHERE completed_at > 0 AND date(completed_at, 'unixepoch', 'localtime') = ?1",
+            params![today_str],
+            |r| r.get(0),
+        )?;
+
+        let (streak_days, streak_freezes, freeze_used_recently) =
+            compute_streak_with_freezes(&day_counts, &today_str);
+
+        Ok(DailyPlanStatus {
+            reviewed_today,
+            daily_goal,
+            grammar_due,
+            grammar_reviewed_today,
+            reading_done_today,
+            streak_days,
+            streak_freezes,
+            freeze_used_recently,
         })
     }
 
@@ -626,4 +692,76 @@ impl Database {
             mature_count: mature_c,
         })
     }
+}
+
+/// Compute `(streak_days, streak_freezes, freeze_used_recently)` deterministically from active days.
+/// - Earns 1 Streak Freeze shield per 7 active streak days (capped at 3).
+/// - A single 1-day gap (`gap == 2`) consumes 1 shield instead of breaking the streak.
+/// - Also protects a 1-day gap right before today (`today_day - latest == 2`) if a shield is available.
+fn compute_streak_with_freezes(
+    day_counts: &HashMap<String, i32>,
+    today_str: &str,
+) -> (i32, i32, bool) {
+    let Some(today_day) = parse_ymd_to_days(today_str) else {
+        return (0, 0, false);
+    };
+    let mut active_days: Vec<i64> = day_counts
+        .iter()
+        .filter(|(_, &c)| c > 0)
+        .filter_map(|(d, _)| parse_ymd_to_days(d))
+        .filter(|&d| d <= today_day)
+        .collect();
+    if active_days.is_empty() {
+        return (0, 0, false);
+    }
+    active_days.sort_unstable();
+    active_days.dedup();
+
+    let mut streak = 1i32;
+    let mut toward_shield = 1i32;
+    let mut freezes = 0i32;
+    let mut last_freeze_day: Option<i64> = None;
+
+    for win in active_days.windows(2) {
+        let prev = win[0];
+        let cur = win[1];
+        let gap = cur - prev;
+        if gap == 1 {
+            streak += 1;
+            toward_shield += 1;
+            if toward_shield >= 7 {
+                freezes = (freezes + 1).min(3);
+                toward_shield = 0;
+            }
+        } else if gap == 2 && freezes > 0 {
+            freezes -= 1;
+            last_freeze_day = Some(prev + 1);
+            streak += 1;
+            toward_shield += 1;
+            if toward_shield >= 7 {
+                freezes = (freezes + 1).min(3);
+                toward_shield = 0;
+            }
+        } else {
+            streak = 1;
+            toward_shield = 1;
+        }
+    }
+
+    let latest = *active_days.last().unwrap_or(&0);
+    let tail_gap = today_day - latest;
+    if tail_gap == 0 || tail_gap == 1 {
+        // Streak is live
+    } else if tail_gap == 2 && freezes > 0 {
+        // Yesterday missed, protected by a freeze shield
+        freezes -= 1;
+        last_freeze_day = Some(today_day - 1);
+    } else {
+        streak = 0;
+    }
+
+    let freeze_used_recently = last_freeze_day
+        .map(|fd| (today_day - fd) <= 7)
+        .unwrap_or(false);
+    (streak, freezes, freeze_used_recently)
 }

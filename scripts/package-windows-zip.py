@@ -32,8 +32,8 @@ copies or substantial portions of the Software.
 def default_version() -> str:
     cfg = REPO_ROOT / "release.config.json"
     if cfg.is_file():
-        return str(json.loads(cfg.read_text(encoding="utf-8")).get("version", "4.1.0"))
-    return "4.1.0"
+        return str(json.loads(cfg.read_text(encoding="utf-8")).get("version", "4.2.0"))
+    return "4.2.0"
 
 
 def build_quick_guide(version: str) -> str:
@@ -50,31 +50,32 @@ def build_quick_guide(version: str) -> str:
    - (Co them bo cai dat KotoJP-windows-x64-setup.exe va goi winget.)
 
 2. 5 MAN HINH HOC TAP TOI GIAN (OFFLINE 100%)
-   - Hom nay:   Chon trinh do muc tieu (Chua biet chu / N5-N1 / Tat ca) &
-                nhip hoc ngay; nut On ngay / Bat dau hoc va 3 bai de xuat.
-   - Tra cuu:   23.000 tu N5-N1 (100% nghia tieng Viet, 8.788 vi du JP+VI)
-                + 2.136 Kanji Joyo (100% Han Viet chuan hoa, net KanjiVG).
-                Tim bang Kanji, Kana, Romaji, Han Viet, tieng Viet khong dau,
-                tieng Anh, Gairaigo; loc theo cap do JLPT; tu tach the,
+   - Hom nay:   Placement Test 2 phut, chon trinh do (Chua biet chu / N5-N1),
+                lo trinh 3 buoc ngay, Streak Freeze & 3 bai de xuat.
+   - Tra cuu:   23.000 tu N5-N1 (100% nghia tieng Viet, 17.698 vi du JP+VI)
+                + 2.136 Kanji Joyo (100% Han Viet chuan hoa, tap viet KanjiVG
+                cham diem truc tiep). Tim bang Kanji, Kana, Romaji, Han Viet,
+                tieng Viet khong dau, tieng Anh, Gairaigo; tu tach the,
                 Pitch Accent, chia 10 the, + Them vao the on.
                 Phim tat: Ctrl+K (trong app) hoac Ctrl+Shift+J (toan he thong).
    - Luyen tap: The ghi nho thong minh (Hoan tac, ghi chu ca nhan, tu doc),
-                Trac nghiem 4 che do, Go dap an (live Romaji -> Hiragana),
-                bo loc JLPT & chon bai hoc theo nhom N5-N1 / Tu cua toi.
-   - Khoa hoc:  237 bai tu vung N5-N1 (7.115 tu, Hán Viet chuan hoa)
-                + 150 mau ngu phap N5-N1 (tim kiem, danh dau da thuoc,
-                trac nghiem ngu phap) + Bang chu cai (Hiragana/Katakana)
-                + bo "Tu cua toi".
+                Trac nghiem 4 che do (Nghe hieu 0.75x/1.0x, an/hien chu),
+                Go dap an (live Romaji -> Hiragana) & Thi thu JLPT 4 phan.
+   - Khoa hoc:  238 bai tu vung N5-N1 (7.115 tu, Han Viet chuan hoa)
+                + 450 mau ngu phap N5-N1 (SRS FSRS v5, quiz dien cau)
+                + 50 bai doc hieu Dokkai (112 cau hoi, Furigana & dich nghia)
+                + Bang chu cai (Hiragana/Katakana) + bo "Tu cua toi".
    - Thong ke:  Bieu do 30 ngay, Du bao 14 ngay, Muc do thanh thao, Tu hay quen,
-                Cai dat giong doc (co tuy chon phat am du phong qua mang),
+                Am thanh rodio + OneCore + bo dem offline 100 MB,
                 Dong bo nhanh QR Code (Wi-Fi noi bo, ma hoa an toan),
-                Sao luu Cloud tu dong (OneDrive/Google Drive/iCloud),
-                Xuat the sang Anki TSV (.tsv), Sao luu (.kotojp) & Cap nhat.
+                Dong bo 2 chieu Cloud (OneDrive/Google Drive/iCloud, .kotojp.enc),
+                Xuat the sang Anki (.tsv), Giay phep & Quyen rieng tu, Cap nhat.
 
-3. DONG BO NHANH WI-FI (QR CODE), ANKI TSV & SAO LUU CLOUD
+3. DONG BO NHANH WI-FI (QR CODE), ANKI TSV & DONG BO 2 CHIEU CLOUD
    - Tai tab Thong ke -> "Dong bo nhanh (QR Code)" -> Tao ma QR tren may tinh,
      sau do mo KotoJP Android / iOS -> quet ma QR de gop tien do 2 chieu.
-   - Chon thu muc OneDrive / Google Drive de tu dong sao luu kotojp-auto-backup.kotojp.
+   - Chon thu muc OneDrive / Google Drive de dong bo 2 chieu (doc -> gop LWW
+     -> ghi nguyen tu, tuy chon mat khau ma hoa .kotojp.enc).
    - Bam "Xuat the sang Anki (.tsv)" de chuyen bo the hoc sang Anki bat cu luc nao.
 
 4. CAP NHAT PHIEN BAN MOI

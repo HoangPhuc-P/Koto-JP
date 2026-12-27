@@ -1,5 +1,6 @@
 package vn.kotojp.app.state
 
+import uniffi.kotojp_core.DailyPlanStatus
 import uniffi.kotojp_core.DailyStat
 import uniffi.kotojp_core.DashboardStats
 import uniffi.kotojp_core.DeinflectionMatch
@@ -8,7 +9,9 @@ import uniffi.kotojp_core.GrammarEntry
 import uniffi.kotojp_core.KanaItem
 import uniffi.kotojp_core.LessonSummary
 import uniffi.kotojp_core.MaturityStats
+import uniffi.kotojp_core.ReadingPassageSummary
 import uniffi.kotojp_core.VocabEntry
+import vn.kotojp.app.BuildConfig
 import vn.kotojp.app.update.UpdateUiState
 
 data class FlashcardSessionState(
@@ -33,13 +36,19 @@ data class UiState(
     val reminderMinute: Int = 0,
     val autoBackupTreeUri: String = "",
     val autoBackupStatus: String = "",
+    val cloudSyncEncrypted: Boolean = false,
+    val cloudSyncRunning: Boolean = false,
+    val advancedSrsExpanded: Boolean = false,
     val fsrsRetention: Double = 0.90,
     val newCardsPerDay: Int = 20,
     val autoSpeakOnFlip: Boolean = true,
     val stats: DashboardStats? = null,
+    val dailyPlan: DailyPlanStatus? = null,
     val lessons: List<LessonSummary> = emptyList(),
     val grammarEntries: List<GrammarEntry> = emptyList(),
     val masteredGrammarIds: Set<String> = emptySet(),
+    val grammarDueCount: Int = 0,
+    val readingPassages: List<ReadingPassageSummary> = emptyList(),
     val kanaHiragana: List<KanaItem> = emptyList(),
     val kanaKatakana: List<KanaItem> = emptyList(),
     val customVocabCount: Int = 0,
@@ -64,5 +73,6 @@ data class UiState(
     val backupIsError: Boolean = false,
     val lanSyncRunning: Boolean = false,
     val snackbarMessage: String? = null,
+    val selfUpdaterEnabled: Boolean = BuildConfig.ENABLE_SELF_UPDATER,
     val updateState: UpdateUiState = UpdateUiState.Idle
 )

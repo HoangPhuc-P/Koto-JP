@@ -25,16 +25,26 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,9 +52,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import uniffi.kotojp_core.ExamQuestion
+import uniffi.kotojp_core.PlacementResult
 import vn.kotojp.app.R
 import vn.kotojp.app.state.UiState
 import vn.kotojp.app.ui.theme.IndigoButtonDark
@@ -112,9 +126,15 @@ fun HomeScreen(
     onStudyLesson: (Int) -> Unit,
     modifier: Modifier = Modifier,
     onSetTargetLevel: (String) -> Unit = {},
-    onOpenKanaChart: () -> Unit = {}
+    onOpenKanaChart: () -> Unit = {},
+    onOpenGrammarTab: () -> Unit = {},
+    onOpenReadingTab: () -> Unit = {},
+    onGeneratePlacementTest: suspend () -> List<ExamQuestion> = { emptyList() },
+    onEvaluatePlacementTest: suspend (List<ExamQuestion>, List<Int>) -> PlacementResult? = { _, _ -> null },
+    onApplyPlacementLevel: (String) -> Unit = onSetTargetLevel
 ) {
     val stats = state.stats ?: return
+    var showPlacementSheet by remember { mutableStateOf(false) }
     val dailyGoal = state.dailyGoal.coerceAtLeast(1)
     val goalProgress = (stats.reviewedToday.toFloat() / dailyGoal).coerceIn(0f, 1f)
     val kotoColors = LocalKotoColors.current
@@ -334,7 +354,13 @@ fun HomeScreen(
             }
         }
 
-        // 3 Clean KPI Cards (removed duplicated "Cần ôn" card & moved Heatmap exclusively to Stats)
+        // 3 Clean KPI Cards + Streak Freeze shield badge
+        val freezes = state.dailyPlan?.streakFreezes ?: 0
+        val freezeNote = when {
+            state.dailyPlan?.freezeUsedRecently == true -> "Đã dùng khiên bảo vệ"
+            freezes > 0 -> "Khiên bảo vệ: $freezes/3"
+            else -> "Hôm nay: ${stats.reviewedToday}"
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -342,9 +368,9 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             StatMiniCard(
-                title = "Chuỗi học",
-                value = "${stats.streakDays} ngày",
-                sub = "Hôm nay: ${stats.reviewedToday}",
+                title = if (freezes > 0) "Chuỗi học 🛡$freezes" else "Chuỗi học",
+                value = "${state.dailyPlan?.streakDays ?: stats.streakDays} ngày",
+                sub = freezeNote,
                 modifier = Modifier.weight(1f).fillMaxHeight()
             )
             StatMiniCard(
@@ -359,6 +385,44 @@ fun HomeScreen(
                 sub = if (stats.retentionRate > 0.0) "Dựa trên lượt ôn" else "Chưa ôn",
                 modifier = Modifier.weight(1f).fillMaxHeight()
             )
+        }
+
+        // 3-Step Daily Checklist + Placement Test button
+        state.dailyPlan?.let { plan ->
+            val vocabDone = plan.reviewedToday >= plan.dailyGoal.coerceAtLeast(1)
+            val grammarDone = plan.grammarReviewedToday > 0 || plan.grammarDue == 0
+            val readingDone = plan.readingDoneToday > 0
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = kotoCardBorder(),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Lộ trình 3 bước hôm nay", fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                        val stepsDone = listOf(vocabDone, grammarDone, readingDone).count { it }
+                        Text("$stepsDone/3", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = kotoColors.accentText)
+                    }
+                    ChecklistRow("1. Từ vựng SRS (${plan.reviewedToday}/${plan.dailyGoal})", vocabDone, onStartQuickReview)
+                    ChecklistRow("2. Ngữ pháp SRS (đến hạn: ${plan.grammarDue})", grammarDone, onOpenGrammarTab)
+                    ChecklistRow("3. Đọc hiểu Dokkai (hôm nay: ${plan.readingDoneToday})", readingDone, onOpenReadingTab)
+                }
+            }
+        }
+
+        OutlinedButton(
+            onClick = { showPlacementSheet = true },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(painterResource(R.drawable.ic_ui_target), contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Kiểm tra trình độ (2 phút)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
         }
 
         // Compact Leech Nudge Banner (only shown when leechCount > 0)
@@ -466,6 +530,173 @@ fun HomeScreen(
             }
         }
         Spacer(Modifier.height(4.dp))
+    }
+
+    if (showPlacementSheet) {
+        PlacementTestSheet(
+            onGenerate = onGeneratePlacementTest,
+            onEvaluate = onEvaluatePlacementTest,
+            onApplyLevel = { level ->
+                onApplyPlacementLevel(level)
+                showPlacementSheet = false
+            },
+            onDismiss = { showPlacementSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun ChecklistRow(label: String, done: Boolean, onClick: () -> Unit) {
+    val kotoColors = LocalKotoColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Icon(
+                painterResource(if (done) R.drawable.ic_ui_check else R.drawable.ic_ui_chevron_right),
+                contentDescription = null,
+                tint = if (done) kotoColors.goodColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                label,
+                fontSize = 13.sp,
+                fontWeight = if (done) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (done) kotoColors.goodColor else MaterialTheme.colorScheme.onSurface
+            )
+        }
+        TextButton(onClick = onClick) {
+            Text(if (done) "Xem" else "Làm ngay", fontSize = 12.sp)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlacementTestSheet(
+    onGenerate: suspend () -> List<ExamQuestion>,
+    onEvaluate: suspend (List<ExamQuestion>, List<Int>) -> PlacementResult?,
+    onApplyLevel: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var loading by remember { mutableStateOf(true) }
+    var questions by remember { mutableStateOf<List<ExamQuestion>>(emptyList()) }
+    var answers by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var idx by remember { mutableIntStateOf(0) }
+    var result by remember { mutableStateOf<PlacementResult?>(null) }
+    val scope = rememberCoroutineScope()
+    val kotoColors = LocalKotoColors.current
+
+    LaunchedEffect(Unit) {
+        loading = true
+        val qs = onGenerate()
+        questions = qs
+        answers = List(qs.size) { -1 }
+        loading = false
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Kiểm tra trình độ nhanh (10 câu)", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+            when {
+                loading -> Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center
+                ) { CircularProgressIndicator() }
+
+                result != null -> {
+                    val res = result
+                    if (res != null) {
+                        Text(
+                            "Trình độ gợi ý: ${res.recommendedLevel}",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = kotoColors.accentText
+                        )
+                        Text(
+                            "Điểm: ${res.score}/${res.total} · Nên bắt đầu từ Bài ${res.firstLessonHint}",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(res.summaryVi, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Đóng") }
+                            Button(
+                                onClick = { onApplyLevel(res.recommendedLevel) },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Áp dụng ${res.recommendedLevel}") }
+                        }
+                    }
+                }
+
+                questions.isEmpty() -> {
+                    Text("Chưa thể tạo bài kiểm tra trình độ.", textAlign = TextAlign.Center)
+                    Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Đóng") }
+                }
+
+                else -> {
+                    val q = questions[idx]
+                    val chosen = answers.getOrElse(idx) { -1 }
+                    LinearProgressIndicator(
+                        progress = { (idx + 1).toFloat() / questions.size.coerceAtLeast(1).toFloat() },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp))
+                    )
+                    Text("Câu ${idx + 1}/${questions.size}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(q.prompt, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    q.options.forEachIndexed { oIdx, opt ->
+                        OutlinedButton(
+                            onClick = {
+                                answers = answers.toMutableList().apply {
+                                    if (idx in indices) this[idx] = oIdx
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (chosen == oIdx) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+                            )
+                        ) {
+                            Text(opt, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Start)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { if (idx > 0) idx -= 1 },
+                            enabled = idx > 0,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Trước") }
+                        Button(
+                            onClick = {
+                                if (idx + 1 < questions.size) {
+                                    idx += 1
+                                } else {
+                                    scope.launch { result = onEvaluate(questions, answers) }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (idx + 1 < questions.size) "Tiếp" else "Xem kết quả")
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
     }
 }
 

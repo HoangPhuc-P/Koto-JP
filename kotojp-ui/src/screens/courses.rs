@@ -11,6 +11,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::input::Input;
+use kotojp_core::models::ReviewRating;
 
 pub fn render_courses(
     app: &mut KotoAppView,
@@ -70,6 +71,23 @@ pub fn render_courses(
         )
         .child(
             koto_chip(
+                "courses-tab-reading",
+                Some(icons::EDIT),
+                format!(
+                    "Đọc hiểu (Dokkai · {})",
+                    app.state.core.reading_count().unwrap_or(0)
+                ),
+                active_tab == CoursesSubTab::Reading,
+                theme,
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.state.courses_sub_tab = CoursesSubTab::Reading;
+                this.state.reload_reading_list();
+                cx.notify();
+            })),
+        )
+        .child(
+            koto_chip(
                 "courses-tab-kana",
                 Some(icons::KANJI),
                 "Bảng chữ cái",
@@ -109,6 +127,7 @@ pub fn render_courses(
                 cx.listener(move |this, _, _, cx| {
                     this.state.courses_level_filter = lvl;
                     this.state.reload_grammar();
+                    this.state.reload_reading_list();
                     cx.notify();
                 }),
             ),
@@ -116,9 +135,14 @@ pub fn render_courses(
     }
     root = root.child(header);
 
+    if active_tab == CoursesSubTab::Reading {
+        return render_reading_tab(app, root, theme, content_w, cx);
+    }
+
     if active_tab == CoursesSubTab::Grammar {
         let total_grammar = app.state.core.grammar_count().unwrap_or(0).max(0) as usize;
         let mastered_count = app.state.mastered_grammar_ids.len();
+        let due_grammar = app.state.grammar_due_count;
         let mastery_pct = if total_grammar > 0 {
             (mastered_count as f32 / total_grammar as f32).clamp(0.0_f32, 1.0_f32)
         } else {
@@ -145,58 +169,171 @@ pub fn render_courses(
                                 .child(Input::new(&app.grammar_search_input).cleanable(true)),
                         )
                         .child(
-                            koto_button(
-                                "grammar-quiz-start",
-                                Some(icons::QUIZ),
-                                if app.state.grammar_quiz_active {
-                                    "Đóng trắc nghiệm"
-                                } else {
-                                    "Luyện trắc nghiệm Ngữ pháp"
-                                },
-                                if app.state.grammar_quiz_active {
-                                    ButtonVariant::Secondary
-                                } else {
-                                    ButtonVariant::Primary
-                                },
-                                36.0,
-                                theme,
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if this.state.grammar_quiz_active {
-                                    this.state.close_grammar_quiz();
-                                } else {
-                                    this.state.start_grammar_quiz();
-                                }
-                                cx.notify();
-                            })),
+                            div()
+                                .flex()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(koto_badge(
+                                    None,
+                                    format!("{due_grammar} đến hạn SRS"),
+                                    if due_grammar > 0 {
+                                        theme.accent_soft
+                                    } else {
+                                        theme.surface_var
+                                    },
+                                    if due_grammar > 0 {
+                                        theme.on_accent_soft
+                                    } else {
+                                        theme.text_muted
+                                    },
+                                    None,
+                                ))
+                                .child(
+                                    koto_button(
+                                        "grammar-srs-start",
+                                        Some(icons::LAYERS),
+                                        if app.state.grammar_srs_active {
+                                            "Đóng SRS Ngữ pháp"
+                                        } else {
+                                            "Ôn Ngữ pháp (SRS)"
+                                        },
+                                        if app.state.grammar_srs_active {
+                                            ButtonVariant::Secondary
+                                        } else {
+                                            ButtonVariant::Accent
+                                        },
+                                        36.0,
+                                        theme,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            if this.state.grammar_srs_active {
+                                                this.state.close_grammar_srs();
+                                            } else {
+                                                this.state.start_grammar_srs();
+                                            }
+                                            cx.notify();
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    koto_button(
+                                        "grammar-quiz-start",
+                                        Some(icons::QUIZ),
+                                        if app.state.grammar_quiz_active {
+                                            "Đóng trắc nghiệm"
+                                        } else {
+                                            "Luyện trắc nghiệm"
+                                        },
+                                        if app.state.grammar_quiz_active {
+                                            ButtonVariant::Secondary
+                                        } else {
+                                            ButtonVariant::Primary
+                                        },
+                                        36.0,
+                                        theme,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            if this.state.grammar_quiz_active {
+                                                this.state.close_grammar_quiz();
+                                            } else {
+                                                this.state.start_grammar_quiz();
+                                            }
+                                            cx.notify();
+                                        },
+                                    )),
+                                ),
                         ),
                 )
                 .child(
                     div()
                         .flex()
-                        .flex_col()
-                        .gap(px(4.0))
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.0))
                         .child(
                             div()
-                                .font_family(FONT_UI_FAMILY)
-                                .text_size(px(12.5))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_color(theme.text_secondary)
-                                .child(format!(
-                                    "Tiến độ Ngữ pháp: {}/{} mẫu đã thuộc ({:.0}%)",
-                                    mastered_count,
-                                    total_grammar,
-                                    mastery_pct * 100.0
+                                .flex_1()
+                                .min_w(px(200.0))
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.0))
+                                .child(
+                                    div()
+                                        .font_family(FONT_UI_FAMILY)
+                                        .text_size(px(12.5))
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(theme.text_secondary)
+                                        .child(format!(
+                                            "Tiến độ Ngữ pháp: {}/{} mẫu đã thuộc ({:.0}%)",
+                                            mastered_count,
+                                            total_grammar,
+                                            mastery_pct * 100.0
+                                        )),
+                                )
+                                .child(koto_progress_bar(
+                                    mastery_pct,
+                                    7.0,
+                                    theme.surface_var,
+                                    theme.good,
                                 )),
                         )
-                        .child(koto_progress_bar(
-                            mastery_pct,
-                            7.0,
-                            theme.surface_var,
-                            theme.good,
-                        )),
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .flex_wrap()
+                                .gap(px(6.0))
+                                .child(
+                                    koto_chip(
+                                        "gr-qmode-meaning",
+                                        None,
+                                        "Chọn nghĩa",
+                                        app.state.grammar_quiz_mode != "fill_blank",
+                                        theme,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.state.grammar_quiz_mode = "meaning".into();
+                                            if this.state.grammar_quiz_active {
+                                                this.state.start_grammar_quiz_by_mode("meaning");
+                                            }
+                                            cx.notify();
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    koto_chip(
+                                        "gr-qmode-fill",
+                                        None,
+                                        "Điền vào câu",
+                                        app.state.grammar_quiz_mode == "fill_blank",
+                                        theme,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.state.grammar_quiz_mode = "fill_blank".into();
+                                            if this.state.grammar_quiz_active {
+                                                this.state.start_grammar_quiz_by_mode("fill_blank");
+                                            }
+                                            cx.notify();
+                                        },
+                                    )),
+                                ),
+                        ),
                 ),
         );
+
+        if app.state.grammar_srs_active {
+            return root
+                .child(render_grammar_srs_panel(app, theme, cx))
+                .into_any_element();
+        }
 
         if app.state.grammar_quiz_active {
             return root
@@ -588,6 +725,728 @@ pub fn render_courses(
         grid = grid.child(row);
     }
 
+    root.child(grid).into_any_element()
+}
+
+fn render_grammar_srs_panel(
+    app: &KotoAppView,
+    theme: &KotoTheme,
+    cx: &mut Context<KotoAppView>,
+) -> AnyElement {
+    let total = app.state.grammar_srs_queue.len();
+    let Some(card) = app
+        .state
+        .grammar_srs_queue
+        .get(app.state.grammar_srs_index)
+        .cloned()
+    else {
+        return div()
+            .w_full()
+            .flex()
+            .justify_center()
+            .child(
+                koto_card(theme)
+                    .w_full()
+                    .max_w(px(640.0))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(12.0))
+                    .py(px(28.0))
+                    .child(
+                        div()
+                            .font_family(FONT_UI_FAMILY)
+                            .text_size(px(22.0))
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_color(theme.good)
+                            .child(if total == 0 {
+                                "Đã ôn hết thẻ Ngữ pháp đến hạn!"
+                            } else {
+                                "Hoàn thành phiên ôn Ngữ pháp SRS!"
+                            }),
+                    )
+                    .child(
+                        div()
+                            .font_family(FONT_UI_FAMILY)
+                            .text_size(px(14.0))
+                            .text_color(theme.text_secondary)
+                            .child(format!(
+                                "Kết quả phiên này: {}/{} mẫu nhớ tốt",
+                                app.state.grammar_srs_correct, app.state.grammar_srs_total
+                            )),
+                    )
+                    .child(
+                        koto_button(
+                            "gr-srs-done-close",
+                            None,
+                            "Quay lại danh sách Ngữ pháp",
+                            ButtonVariant::Primary,
+                            36.0,
+                            theme,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.state.close_grammar_srs();
+                            cx.notify();
+                        })),
+                    ),
+            )
+            .into_any_element();
+    };
+
+    let (lbg, lfg) = theme.level_colors(&card.entry.level);
+    let flipped = app.state.grammar_srs_flipped;
+    let preview = app.state.grammar_srs_preview.clone();
+    let ex1 = card.entry.example_jp.clone();
+
+    let mut fc = koto_card(theme)
+        .w_full()
+        .max_w(px(680.0))
+        .flex()
+        .flex_col()
+        .gap(px(14.0))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .child(koto_badge(None, card.entry.level.clone(), lbg, lfg, None))
+                .child(koto_badge(
+                    None,
+                    format!(
+                        "Thẻ {}/{} · FSRS v5",
+                        app.state.grammar_srs_index + 1,
+                        total
+                    ),
+                    theme.primary_soft,
+                    theme.on_primary_soft,
+                    None,
+                )),
+        )
+        .child(
+            div()
+                .py(px(16.0))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .font_family(FONT_JP_FAMILY)
+                        .text_size(px(32.0))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_color(theme.text_primary)
+                        .child(card.entry.pattern.clone()),
+                )
+                .child(
+                    div()
+                        .font_family(FONT_UI_FAMILY)
+                        .text_size(px(13.0))
+                        .text_color(theme.text_muted)
+                        .child(card.entry.romaji.clone()),
+                ),
+        );
+
+    if !flipped {
+        fc = fc.child(
+            div().flex().justify_center().child(
+                koto_button(
+                    "gr-srs-flip",
+                    Some(icons::LAYERS),
+                    "Xem nghĩa & cách dùng",
+                    ButtonVariant::Primary,
+                    40.0,
+                    theme,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.state.grammar_srs_flipped = true;
+                    cx.notify();
+                })),
+            ),
+        );
+    } else {
+        fc = fc
+            .child(
+                koto_soft_card(theme.surface_var, theme.border)
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .child(
+                        div()
+                            .font_family(FONT_UI_FAMILY)
+                            .text_size(px(17.0))
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_color(theme.primary)
+                            .child(card.entry.meaning_vi.clone()),
+                    )
+                    .child(
+                        div()
+                            .font_family(FONT_UI_FAMILY)
+                            .text_size(px(12.5))
+                            .text_color(theme.text_secondary)
+                            .child(format!("Cấu trúc: {}", card.entry.formation)),
+                    )
+                    .child(
+                        div()
+                            .font_family(FONT_UI_FAMILY)
+                            .text_size(px(12.5))
+                            .text_color(theme.text_secondary)
+                            .child(card.entry.explanation_vi.clone()),
+                    )
+                    .child(
+                        div()
+                            .pt(px(4.0))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.0))
+                                    .child(
+                                        div()
+                                            .font_family(FONT_JP_FAMILY)
+                                            .text_size(px(14.0))
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(theme.text_primary)
+                                            .child(card.entry.example_jp.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .font_family(FONT_UI_FAMILY)
+                                            .text_size(px(12.0))
+                                            .text_color(theme.text_muted)
+                                            .child(card.entry.example_vi.clone()),
+                                    ),
+                            )
+                            .child(
+                                koto_button(
+                                    "gr-srs-speak",
+                                    Some(icons::SPEAKER),
+                                    "",
+                                    ButtonVariant::Secondary,
+                                    28.0,
+                                    theme,
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, _| {
+                                        this.platform.speak_japanese(&ex1, 1.0);
+                                    },
+                                )),
+                            ),
+                    ),
+            )
+            .child(
+                div().flex().flex_row().flex_wrap().gap(px(8.0)).children(
+                    [
+                        (
+                            ReviewRating::Again,
+                            "Quên",
+                            preview
+                                .as_ref()
+                                .map(|p| p.again_label.clone())
+                                .unwrap_or_else(|| "10p".into()),
+                            theme.again_bg,
+                            theme.again_fg,
+                        ),
+                        (
+                            ReviewRating::Hard,
+                            "Khó",
+                            preview
+                                .as_ref()
+                                .map(|p| p.hard_label.clone())
+                                .unwrap_or_else(|| "1n".into()),
+                            theme.hard_bg,
+                            theme.hard_fg,
+                        ),
+                        (
+                            ReviewRating::Good,
+                            "Tốt",
+                            preview
+                                .as_ref()
+                                .map(|p| p.good_label.clone())
+                                .unwrap_or_else(|| "3n".into()),
+                            theme.good_bg,
+                            theme.good_fg,
+                        ),
+                        (
+                            ReviewRating::Easy,
+                            "Dễ",
+                            preview
+                                .as_ref()
+                                .map(|p| p.easy_label.clone())
+                                .unwrap_or_else(|| "7n".into()),
+                            theme.easy_bg,
+                            theme.easy_fg,
+                        ),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(idx, (rating, lbl, interval, bg, fg))| {
+                        div()
+                            .id(("gr-srs-rate", idx))
+                            .flex_1()
+                            .min_w(px(100.0))
+                            .py(px(10.0))
+                            .px(px(12.0))
+                            .rounded(px(12.0))
+                            .bg(bg)
+                            .border_1()
+                            .border_color(fg)
+                            .cursor_pointer()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(px(2.0))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.state.submit_grammar_srs_rating(rating);
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .font_family(FONT_UI_FAMILY)
+                                    .text_size(px(13.5))
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_color(fg)
+                                    .child(lbl),
+                            )
+                            .child(
+                                div()
+                                    .font_family(FONT_UI_FAMILY)
+                                    .text_size(px(11.5))
+                                    .text_color(fg)
+                                    .child(interval),
+                            )
+                    }),
+                ),
+            );
+    }
+
+    div()
+        .w_full()
+        .flex()
+        .justify_center()
+        .child(fc)
+        .into_any_element()
+}
+
+fn render_reading_tab(
+    app: &KotoAppView,
+    root: gpui::Div,
+    theme: &KotoTheme,
+    content_w: f32,
+    cx: &mut Context<KotoAppView>,
+) -> AnyElement {
+    if let Some(detail) = app.state.active_reading.clone() {
+        let (lbg, lfg) = theme.level_colors(&detail.level);
+        let show_furi = app.state.reading_show_furigana;
+        let show_vi = app.state.reading_show_translation;
+        let submitted = app.state.reading_submitted;
+        let passage_text = if show_furi && !detail.passage_furigana.trim().is_empty() {
+            detail.passage_furigana.clone()
+        } else {
+            detail.passage_jp.clone()
+        };
+        let speak_txt = detail.passage_jp.clone();
+
+        let header = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(
+                        koto_button(
+                            "reading-back",
+                            None,
+                            "← Danh sách bài",
+                            ButtonVariant::Secondary,
+                            32.0,
+                            theme,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.state.close_reading_passage();
+                            cx.notify();
+                        })),
+                    )
+                    .child(koto_badge(None, detail.level.clone(), lbg, lfg, None)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(6.0))
+                    .child(
+                        koto_chip(
+                            "reading-toggle-furi",
+                            None,
+                            if show_furi {
+                                "Furigana: Bật"
+                            } else {
+                                "Furigana: Tắt"
+                            },
+                            show_furi,
+                            theme,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.state.reading_show_furigana = !this.state.reading_show_furigana;
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        koto_chip(
+                            "reading-toggle-vi",
+                            None,
+                            if show_vi {
+                                "Ẩn dịch tiếng Việt"
+                            } else {
+                                "Hiện dịch tiếng Việt"
+                            },
+                            show_vi,
+                            theme,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.state.reading_show_translation =
+                                !this.state.reading_show_translation;
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        koto_button(
+                            "reading-speak",
+                            Some(icons::SPEAKER),
+                            "Nghe bài đọc",
+                            ButtonVariant::Secondary,
+                            32.0,
+                            theme,
+                        )
+                        .on_click(cx.listener(move |this, _, _, _| {
+                            this.platform.speak_japanese(&speak_txt, 0.95);
+                        })),
+                    ),
+            );
+
+        let mut card = koto_card(theme)
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(header)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .font_family(FONT_JP_FAMILY)
+                            .text_size(px(22.0))
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_color(theme.text_primary)
+                            .child(detail.title_jp.clone()),
+                    )
+                    .child(
+                        div()
+                            .font_family(FONT_UI_FAMILY)
+                            .text_size(px(13.5))
+                            .text_color(theme.text_secondary)
+                            .child(detail.title_vi.clone()),
+                    ),
+            )
+            .child(
+                koto_soft_card(theme.surface_var, theme.border).child(
+                    div()
+                        .font_family(FONT_JP_FAMILY)
+                        .text_size(px(16.0))
+                        .line_height(px(27.0))
+                        .text_color(theme.text_primary)
+                        .child(passage_text),
+                ),
+            );
+
+        if show_vi && !detail.translation_vi.trim().is_empty() {
+            card = card.child(
+                koto_soft_card(theme.primary_soft, theme.primary).child(
+                    div()
+                        .font_family(FONT_UI_FAMILY)
+                        .text_size(px(13.5))
+                        .line_height(px(21.0))
+                        .text_color(theme.on_primary_soft)
+                        .child(detail.translation_vi.clone()),
+                ),
+            );
+        }
+
+        if !detail.key_vocab.is_empty() {
+            let mut kv_row = div().flex().flex_row().flex_wrap().gap(px(6.0));
+            for (ki, word) in detail.key_vocab.iter().enumerate() {
+                let w = word.clone();
+                kv_row = kv_row.child(
+                    koto_chip(
+                        ("reading-kv", ki),
+                        Some(icons::SEARCH),
+                        word.clone(),
+                        false,
+                        theme,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.state.open_quick_lookup(Some(w.clone()));
+                        cx.notify();
+                    })),
+                );
+            }
+            card = card.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .child(
+                        div()
+                            .font_family(FONT_UI_FAMILY)
+                            .text_size(px(12.5))
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_color(theme.text_secondary)
+                            .child("Từ vựng trọng tâm (bấm để tra nhanh):"),
+                    )
+                    .child(kv_row),
+            );
+        }
+
+        for (qi, q) in detail.questions.iter().enumerate() {
+            let picked = app.state.reading_answers.get(qi).copied().flatten();
+            let mut q_box = koto_soft_card(theme.surface_var, theme.border)
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .font_family(FONT_JP_FAMILY)
+                        .text_size(px(15.0))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_color(theme.text_primary)
+                        .child(format!("Câu {}: {}", qi + 1, q.question_jp)),
+                );
+            if !q.question_vi.is_empty() {
+                q_box = q_box.child(
+                    div()
+                        .font_family(FONT_UI_FAMILY)
+                        .text_size(px(12.5))
+                        .text_color(theme.text_secondary)
+                        .child(q.question_vi.clone()),
+                );
+            }
+            let mut opts = div().flex().flex_col().gap(px(6.0));
+            for (oi, opt) in q.options.iter().enumerate() {
+                let (bg, fg, bcol) = if submitted {
+                    if oi as i32 == q.correct_index {
+                        (theme.good_bg, theme.good_fg, theme.good)
+                    } else if picked == Some(oi) {
+                        (theme.again_bg, theme.again_fg, theme.again)
+                    } else {
+                        (theme.surface, theme.text_muted, theme.border)
+                    }
+                } else if picked == Some(oi) {
+                    (theme.primary_soft, theme.on_primary_soft, theme.primary)
+                } else {
+                    (theme.surface, theme.text_primary, theme.border_strong)
+                };
+                opts = opts.child(
+                    div()
+                        .id(("reading-q-opt", qi * 16 + oi))
+                        .px(px(12.0))
+                        .py(px(8.0))
+                        .rounded(px(10.0))
+                        .bg(bg)
+                        .border_1()
+                        .border_color(bcol)
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.state.answer_reading_question(qi, oi);
+                            cx.notify();
+                        }))
+                        .font_family(FONT_UI_FAMILY)
+                        .text_size(px(13.5))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(fg)
+                        .child(opt.clone()),
+                );
+            }
+            q_box = q_box.child(opts);
+            if submitted && !q.explanation_vi.trim().is_empty() {
+                q_box = q_box.child(
+                    div()
+                        .font_family(FONT_UI_FAMILY)
+                        .text_size(px(12.5))
+                        .text_color(theme.text_secondary)
+                        .child(format!("Giải thích: {}", q.explanation_vi)),
+                );
+            }
+            card = card.child(q_box);
+        }
+
+        if let Some((sc, tot)) = app.state.reading_last_score {
+            card = card.child(
+                koto_soft_card(theme.good_bg, theme.good).child(
+                    div()
+                        .font_family(FONT_UI_FAMILY)
+                        .text_size(px(14.5))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_color(theme.good_fg)
+                        .child(format!("Đã chấm bài: đúng {sc}/{tot} câu!")),
+                ),
+            );
+        } else {
+            card = card.child(
+                div().flex().flex_row().child(
+                    koto_button(
+                        "reading-submit",
+                        Some(icons::CHECK),
+                        "Chấm điểm bài đọc",
+                        ButtonVariant::Primary,
+                        36.0,
+                        theme,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.state.submit_reading_answers();
+                        cx.notify();
+                    })),
+                ),
+            );
+        }
+
+        return root.child(card).into_any_element();
+    }
+
+    let list = app.state.reading_summaries.clone();
+    if list.is_empty() {
+        return root
+            .child(
+                koto_card(theme).child(
+                    div()
+                        .py(px(28.0))
+                        .flex()
+                        .justify_center()
+                        .font_family(FONT_UI_FAMILY)
+                        .text_size(px(14.0))
+                        .text_color(theme.text_muted)
+                        .child("Chưa có bài đọc hiểu cho cấp độ này."),
+                ),
+            )
+            .into_any_element();
+    }
+
+    let cols = if content_w >= 820.0 { 2 } else { 1 };
+    let mut grid = div().flex().flex_col().gap(px(12.0)).w_full();
+    for (ci, chunk) in list.chunks(cols).enumerate() {
+        let mut row = div().flex().flex_row().gap(px(12.0)).w_full();
+        for (ri, r) in chunk.iter().enumerate() {
+            let idx = ci * cols + ri;
+            let rid = r.id.clone();
+            let (lbg, lfg) = theme.level_colors(&r.level);
+            let status_badge = if r.completed {
+                koto_badge(
+                    Some(icons::CHECK),
+                    format!("Hoàn thành · {}/{}", r.best_score, r.total_questions),
+                    theme.good_bg,
+                    theme.good_fg,
+                    None,
+                )
+            } else if r.attempts > 0 {
+                koto_badge(
+                    None,
+                    format!("Cao nhất: {}/{}", r.best_score, r.total_questions),
+                    theme.primary_soft,
+                    theme.on_primary_soft,
+                    None,
+                )
+            } else {
+                koto_badge(
+                    None,
+                    format!("{} câu hỏi", r.question_count),
+                    theme.surface_var,
+                    theme.text_muted,
+                    None,
+                )
+            };
+            row = row.child(
+                koto_card(theme)
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(6.0))
+                            .child(koto_badge(None, r.level.clone(), lbg, lfg, None))
+                            .child(status_badge),
+                    )
+                    .child(
+                        div()
+                            .font_family(FONT_JP_FAMILY)
+                            .text_size(px(17.0))
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_color(theme.text_primary)
+                            .child(r.title_jp.clone()),
+                    )
+                    .child(
+                        div()
+                            .font_family(FONT_UI_FAMILY)
+                            .text_size(px(13.0))
+                            .text_color(theme.text_secondary)
+                            .child(r.title_vi.clone()),
+                    )
+                    .child(
+                        div().flex().flex_row().child(
+                            koto_button(
+                                ("reading-open", idx),
+                                Some(icons::PLAY),
+                                if r.completed {
+                                    "Đọc lại"
+                                } else {
+                                    "Đọc bài"
+                                },
+                                if r.completed {
+                                    ButtonVariant::Secondary
+                                } else {
+                                    ButtonVariant::Primary
+                                },
+                                32.0,
+                                theme,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.state.open_reading_passage(&rid);
+                                    cx.notify();
+                                },
+                            )),
+                        ),
+                    ),
+            );
+        }
+        for _ in 0..(cols.saturating_sub(chunk.len())) {
+            row = row.child(div().flex_1().min_w(px(0.0)));
+        }
+        grid = grid.child(row);
+    }
     root.child(grid).into_any_element()
 }
 

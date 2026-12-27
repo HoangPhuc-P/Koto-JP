@@ -1,6 +1,12 @@
 use crate::assets::FONT_UI_FAMILY;
 use crate::theme::KotoTheme;
-use gpui::{AnyElement, IntoElement, ParentElement, PathBuilder, Styled, canvas, div, point, px};
+use gpui::{
+    AnyElement, Bounds, IntoElement, ParentElement, PathBuilder, Pixels, Styled, canvas, div,
+    point, px,
+};
+use kotojp_core::models::StrokePoint;
+use std::cell::Cell;
+use std::rc::Rc;
 
 #[derive(Clone, Debug, PartialEq)]
 enum PathCmd {
@@ -436,6 +442,173 @@ pub fn render_kanji_stroke_diagram(
                     theme.on_primary_soft
                 })
                 .child(format!("{}", i + 1)),
+        );
+    }
+
+    container.into_any_element()
+}
+
+pub fn map_pixel_to_kanjivg(
+    pos: gpui::Point<Pixels>,
+    bounds: Bounds<Pixels>,
+    pad: f32,
+    size_px: f32,
+) -> StrokePoint {
+    let bx = f32::from(bounds.origin.x);
+    let by = f32::from(bounds.origin.y);
+    let inner = (size_px - pad * 2.0).max(20.0);
+    let x = ((f32::from(pos.x) - bx - pad) / inner * 109.0).clamp(0.0, 109.0);
+    let y = ((f32::from(pos.y) - by - pad) / inner * 109.0).clamp(0.0, 109.0);
+    StrokePoint { x, y }
+}
+
+pub struct KanjiDrawCanvasProps<'a> {
+    pub stroke_paths: &'a str,
+    pub current_stroke_idx: usize,
+    pub completed_user_strokes: &'a [Vec<StrokePoint>],
+    pub active_user_points: &'a [StrokePoint],
+    pub show_hint: bool,
+    pub size_px: f32,
+    pub bounds_slot: Rc<Cell<Bounds<Pixels>>>,
+}
+
+pub fn render_kanji_draw_canvas(props: KanjiDrawCanvasProps<'_>, theme: &KotoTheme) -> AnyElement {
+    let KanjiDrawCanvasProps {
+        stroke_paths,
+        current_stroke_idx,
+        completed_user_strokes,
+        active_user_points,
+        show_hint,
+        size_px,
+        bounds_slot,
+    } = props;
+    let parsed: Vec<ParsedStroke> = stroke_paths
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .filter_map(parse_svg_path)
+        .collect();
+    let pad = 8.0_f32;
+    let inner = (size_px - pad * 2.0).max(20.0);
+    let scale = inner / 109.0;
+
+    let guide_color = theme.border;
+    let hint_color = theme.primary;
+    let done_color = theme.good;
+    let active_ink = theme.accent;
+    let done_user: Vec<Vec<StrokePoint>> = completed_user_strokes.to_vec();
+    let cur_user: Vec<StrokePoint> = active_user_points.to_vec();
+    let parsed_for_paint = parsed.clone();
+    let bounds_for_paint = bounds_slot;
+
+    let stroke_canvas = canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            bounds_for_paint.set(bounds);
+            let ox = f32::from(bounds.origin.x) + pad;
+            let oy = f32::from(bounds.origin.y) + pad;
+            let w = f32::from(bounds.size.width);
+            let h = f32::from(bounds.size.height);
+            let bx = f32::from(bounds.origin.x);
+            let by = f32::from(bounds.origin.y);
+
+            // Calligraphy crosshairs
+            let mut cross = PathBuilder::stroke(px(1.0));
+            cross.move_to(point(px(bx + w * 0.5), px(by + 4.0)));
+            cross.line_to(point(px(bx + w * 0.5), px(by + h - 4.0)));
+            cross.move_to(point(px(bx + 4.0), px(by + h * 0.5)));
+            cross.line_to(point(px(bx + w - 4.0), px(by + h * 0.5)));
+            if let Ok(cp) = cross.build() {
+                window.paint_path(cp, guide_color);
+            }
+
+            // Faint ghost template of all KanjiVG strokes
+            for (i, stroke) in parsed_for_paint.iter().enumerate() {
+                let col = if show_hint && i == current_stroke_idx {
+                    hint_color
+                } else {
+                    guide_color
+                };
+                let width = if show_hint && i == current_stroke_idx {
+                    4.2
+                } else {
+                    2.6
+                };
+                if let Some(p) = build_stroke_path(stroke, ox, oy, scale, width) {
+                    window.paint_path(p, col);
+                }
+            }
+
+            // Accepted user strokes
+            for pts in &done_user {
+                if pts.len() >= 2 {
+                    let mut pb = PathBuilder::stroke(px(4.2));
+                    pb.move_to(point(px(ox + pts[0].x * scale), px(oy + pts[0].y * scale)));
+                    for pt in pts.iter().skip(1) {
+                        pb.line_to(point(px(ox + pt.x * scale), px(oy + pt.y * scale)));
+                    }
+                    if let Ok(p) = pb.build() {
+                        window.paint_path(p, done_color);
+                    }
+                }
+            }
+
+            // Live user ink trail
+            if cur_user.len() >= 2 {
+                let mut pb = PathBuilder::stroke(px(4.6));
+                pb.move_to(point(
+                    px(ox + cur_user[0].x * scale),
+                    px(oy + cur_user[0].y * scale),
+                ));
+                for pt in cur_user.iter().skip(1) {
+                    pb.line_to(point(px(ox + pt.x * scale), px(oy + pt.y * scale)));
+                }
+                if let Ok(p) = pb.build() {
+                    window.paint_path(p, active_ink);
+                }
+            }
+        },
+    )
+    .size_full();
+
+    let mut container = div()
+        .relative()
+        .w(px(size_px))
+        .h(px(size_px))
+        .flex_shrink_0()
+        .rounded(px(12.0))
+        .bg(theme.surface)
+        .border_2()
+        .border_color(if show_hint {
+            theme.primary
+        } else {
+            theme.border_strong
+        })
+        .overflow_hidden()
+        .child(stroke_canvas);
+
+    // Start marker dot for the expected current stroke
+    if let Some(target) = parsed.get(current_stroke_idx) {
+        let nx = (pad + target.start.0 * scale - 7.0).clamp(1.0, size_px - 16.0);
+        let ny = (pad + target.start.1 * scale - 7.0).clamp(1.0, size_px - 16.0);
+        container = container.child(
+            div()
+                .absolute()
+                .left(px(nx))
+                .top(px(ny))
+                .size(px(15.0))
+                .rounded_full()
+                .bg(theme.primary_soft)
+                .border_1()
+                .border_color(theme.primary)
+                .flex()
+                .items_center()
+                .justify_center()
+                .font_family(FONT_UI_FAMILY)
+                .text_size(px(9.0))
+                .font_weight(gpui::FontWeight::BOLD)
+                .text_color(theme.on_primary_soft)
+                .child(format!("{}", current_stroke_idx + 1)),
         );
     }
 

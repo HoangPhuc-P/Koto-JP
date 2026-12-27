@@ -7,6 +7,8 @@ struct CoursesView: View {
     @State private var selectedLessonSheet: LessonSheetSelection?
     @State private var expandedGrammarId: String?
     @State private var showGrammarQuiz = false
+    @State private var showGrammarSrs = false
+    @State private var selectedReadingId: ReadingSelection?
     @State private var selectedKana: KanaItem?
     @State private var showKanaQuiz = false
 
@@ -35,6 +37,8 @@ struct CoursesView: View {
                     vocabCourseView(palette: palette)
                 case .grammar:
                     grammarCourseView(palette: palette)
+                case .reading:
+                    readingCourseView(palette: palette)
                 case .kana:
                     kanaCourseView(palette: palette)
                 }
@@ -47,6 +51,14 @@ struct CoursesView: View {
             }
             .sheet(isPresented: $showGrammarQuiz) {
                 GrammarQuizSheetView(level: vm.grammarLevelFilter)
+                    .environmentObject(vm)
+            }
+            .sheet(isPresented: $showGrammarSrs) {
+                GrammarSrsSheetView(level: vm.grammarLevelFilter)
+                    .environmentObject(vm)
+            }
+            .sheet(item: $selectedReadingId) { sel in
+                ReadingDetailSheetView(readingId: sel.id)
                     .environmentObject(vm)
             }
             .sheet(isPresented: $showKanaQuiz) {
@@ -250,8 +262,34 @@ struct CoursesView: View {
                         Label("Quiz", systemImage: "questionmark.circle.fill")
                             .font(.caption.weight(.bold))
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
+                }
+                .padding(.horizontal, 16)
+
+                HStack(spacing: 8) {
+                    Button {
+                        showGrammarSrs = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "rectangle.stack.fill")
+                            Text("Ôn Ngữ pháp (SRS)")
+                                .fontWeight(.bold)
+                            if vm.grammarDueCount > 0 {
+                                Text("\(vm.grammarDueCount)")
+                                    .font(.caption2.weight(.bold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(palette.onPrimary.opacity(0.22), in: Capsule())
+                            }
+                        }
+                        .font(.caption)
+                        .foregroundStyle(palette.onPrimary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(palette.primaryButton, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 16)
 
@@ -404,7 +442,96 @@ struct CoursesView: View {
         .background(palette.background, in: RoundedRectangle(cornerRadius: 10))
     }
 
-    // MARK: - Segment 3: Kana Chart (Hiragana / Katakana + Mini-Quiz)
+    // MARK: - Segment 3: Reading Comprehension (Dokkai - 50 Passages)
+
+    @ViewBuilder
+    private func readingCourseView(palette: KotoPalette) -> some View {
+        VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(grammarLevelTabs, id: \.self) { lvl in
+                        let active = vm.readingLevelFilter == lvl
+                        Button {
+                            vm.readingLevelFilter = lvl
+                            Task { await vm.loadReadingPassages() }
+                        } label: {
+                            Text(lvl == "ALL" ? "Tất cả (\(vm.readingTotalCount))" : lvl)
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(active ? palette.onPrimary : palette.textSecondary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(active ? palette.primaryButton : palette.surfaceVariant, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+            }
+            .background(palette.surface)
+
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    if vm.readingPassages.isEmpty {
+                        Text("Chưa có bài đọc hiểu ở cấp độ này.")
+                            .font(.footnote)
+                            .foregroundStyle(palette.textMuted)
+                            .padding(.top, 32)
+                    } else {
+                        ForEach(vm.readingPassages) { item in
+                            Button {
+                                selectedReadingId = ReadingSelection(id: item.id)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        JlptBadge(level: item.level)
+                                        Text("\(item.questionCount) câu hỏi")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(palette.textMuted)
+                                        Spacer()
+                                        if item.completed {
+                                            Label("\(item.bestScore)/\(item.totalQuestions)", systemImage: "checkmark.circle.fill")
+                                                .font(.caption2.weight(.bold))
+                                                .foregroundStyle(palette.good.color)
+                                        }
+                                    }
+                                    Text(item.titleJp)
+                                        .font(.headline)
+                                        .foregroundStyle(palette.textPrimary)
+                                        .multilineTextAlignment(.leading)
+                                    Text(item.titleVi)
+                                        .font(.subheadline)
+                                        .foregroundStyle(palette.textSecondary)
+                                        .multilineTextAlignment(.leading)
+                                    HStack {
+                                        if item.attempts > 0 {
+                                            Text("Đã làm \(item.attempts) lần")
+                                                .font(.caption2)
+                                                .foregroundStyle(palette.textMuted)
+                                        }
+                                        Spacer()
+                                        Text("Đọc & làm bài →")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(palette.primary)
+                                    }
+                                }
+                                .kotoCard(palette, cornerRadius: 14, padding: 14)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(16)
+            }
+        }
+        .task {
+            if vm.readingPassages.isEmpty {
+                await vm.loadReadingPassages()
+            }
+        }
+    }
+
+    // MARK: - Segment 4: Kana Chart (Hiragana / Katakana + Mini-Quiz)
 
     @ViewBuilder
     private func kanaCourseView(palette: KotoPalette) -> some View {
@@ -534,6 +661,10 @@ private struct LessonSheetSelection: Identifiable {
     let title: String
     let level: String
     var id: Int32 { lesson }
+}
+
+private struct ReadingSelection: Identifiable {
+    let id: String
 }
 
 private struct LessonWordsSheetView: View {
@@ -668,6 +799,7 @@ private struct GrammarQuizSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
+    @State private var quizMode: GrammarQuizModeOption = .meaning
     @State private var questions: [QuizQuestion] = []
     @State private var index = 0
     @State private var selected: Int?
@@ -678,6 +810,21 @@ private struct GrammarQuizSheetView: View {
 
         NavigationStack {
             VStack(spacing: 16) {
+                Picker("Chế độ Quiz", selection: $quizMode) {
+                    ForEach(GrammarQuizModeOption.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: quizMode) { _ in
+                    Task {
+                        questions = await vm.generateGrammarQuizQuestions(level: level, mode: quizMode)
+                        index = 0
+                        selected = nil
+                        correctCount = 0
+                    }
+                }
+
                 if index < questions.count {
                     let q = questions[index]
                     HStack {
@@ -754,7 +901,7 @@ private struct GrammarQuizSheetView: View {
                         .foregroundStyle(palette.textPrimary)
                     Button("Làm bộ đề mới") {
                         Task {
-                            questions = await vm.generateGrammarQuizQuestions(level: level)
+                            questions = await vm.generateGrammarQuizQuestions(level: level, mode: quizMode)
                             index = 0
                             selected = nil
                             correctCount = 0
@@ -774,7 +921,426 @@ private struct GrammarQuizSheetView: View {
                 }
             }
             .task {
-                questions = await vm.generateGrammarQuizQuestions(level: level)
+                questions = await vm.generateGrammarQuizQuestions(level: level, mode: quizMode)
+            }
+        }
+    }
+}
+
+private struct GrammarSrsSheetView: View {
+    let level: String
+
+    @EnvironmentObject private var vm: KotoViewModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var deck: [GrammarCardEntry] = []
+    @State private var index = 0
+    @State private var isFlipped = false
+    @State private var preview: SchedulePreview?
+    @State private var reviewed = 0
+    @State private var cardShownAt = Date()
+    @State private var loading = true
+
+    var body: some View {
+        let palette = KotoPalette.forScheme(colorScheme)
+
+        NavigationStack {
+            VStack(spacing: 16) {
+                if loading {
+                    Spacer()
+                    ProgressView("Đang tải thẻ ngữ pháp...")
+                    Spacer()
+                } else if index < deck.count {
+                    let card = deck[index]
+                    let entry = card.entry
+
+                    HStack {
+                        Text("Mẫu \(index + 1) / \(deck.count)")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(palette.textMuted)
+                        Spacer()
+                        JlptBadge(level: entry.level)
+                    }
+
+                    VStack(spacing: 12) {
+                        Text(entry.pattern)
+                            .font(.title.bold())
+                            .foregroundStyle(palette.textPrimary)
+                            .multilineTextAlignment(.center)
+                        if !entry.blankPromptJp.isEmpty && !isFlipped {
+                            Text(entry.blankPromptJp)
+                                .font(.subheadline)
+                                .foregroundStyle(palette.textSecondary)
+                                .multilineTextAlignment(.center)
+                        }
+
+                        if isFlipped {
+                            Divider()
+                            Text(entry.meaningVi)
+                                .font(.headline)
+                                .foregroundStyle(palette.primary)
+                                .multilineTextAlignment(.center)
+                            if !entry.formation.isEmpty {
+                                Text(entry.formation)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(palette.textSecondary)
+                            }
+                            if !entry.explanationVi.isEmpty {
+                                Text(entry.explanationVi)
+                                    .font(.footnote)
+                                    .foregroundStyle(palette.textMuted)
+                                    .multilineTextAlignment(.center)
+                            }
+                            if !entry.exampleJp.isEmpty {
+                                VStack(spacing: 3) {
+                                    Text(entry.exampleJp)
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(palette.textPrimary)
+                                    if !entry.exampleVi.isEmpty {
+                                        Text(entry.exampleVi)
+                                            .font(.caption)
+                                            .foregroundStyle(palette.textMuted)
+                                    }
+                                }
+                                .padding(10)
+                                .frame(maxWidth: .infinity)
+                                .background(palette.background, in: RoundedRectangle(cornerRadius: 10))
+                            }
+                        } else {
+                            Text("Chạm \"Xem đáp án\" để lật thẻ ngữ pháp")
+                                .font(.footnote)
+                                .foregroundStyle(palette.textMuted)
+                                .padding(.top, 8)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 240)
+                    .kotoCard(palette, cornerRadius: 18, padding: 20)
+
+                    if !isFlipped {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) { isFlipped = true }
+                            if vm.settings.autoSpeakOnFlip && !entry.exampleJp.isEmpty {
+                                vm.tts.speak(entry.exampleJp, slow: false)
+                            }
+                        } label: {
+                            Text("Xem đáp án")
+                                .font(.headline)
+                                .foregroundStyle(palette.onPrimary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 13)
+                                .background(palette.primaryButton, in: RoundedRectangle(cornerRadius: 14))
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        HStack(spacing: 8) {
+                            grammarRateButton("Quên", preview?.againLabel ?? "Học lại", palette.again, .again, entry.id)
+                            grammarRateButton("Khó", preview?.hardLabel ?? "1 ngày", palette.hard, .hard, entry.id)
+                            grammarRateButton("Tốt", preview?.goodLabel ?? "3 ngày", palette.good, .good, entry.id)
+                            grammarRateButton("Dễ", preview?.easyLabel ?? "7 ngày", palette.easy, .easy, entry.id)
+                        }
+                    }
+                    Spacer()
+                } else {
+                    Spacer()
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 50))
+                        .foregroundStyle(palette.good.color)
+                    Text(reviewed > 0 ? "Hoàn thành! Đã ôn \(reviewed) mẫu ngữ pháp" : "Không có mẫu ngữ pháp đến hạn.")
+                        .font(.headline)
+                        .foregroundStyle(palette.textPrimary)
+                        .multilineTextAlignment(.center)
+                    Button("Tải lại") {
+                        Task { await loadDeck() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Spacer()
+                }
+            }
+            .padding(16)
+            .background(palette.background.ignoresSafeArea())
+            .navigationTitle("Ôn Ngữ pháp (FSRS v5)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Đóng") { dismiss() }
+                }
+            }
+            .task { await loadDeck() }
+        }
+    }
+
+    @ViewBuilder
+    private func grammarRateButton(
+        _ title: String,
+        _ interval: String,
+        _ colors: KotoRatingColors,
+        _ rating: ReviewRating,
+        _ grammarId: String
+    ) -> some View {
+        Button {
+            Task {
+                let elapsed = max(200, Int64(Date().timeIntervalSince(cardShownAt) * 1000))
+                await vm.submitGrammarReview(grammarId: grammarId, rating: rating, durationMs: elapsed)
+                reviewed += 1
+                if rating == .again && deck.count > 1 {
+                    let reinsert = min(deck.count, index + 3)
+                    deck.insert(deck[index], at: reinsert)
+                }
+                index += 1
+                isFlipped = false
+                cardShownAt = Date()
+                await refreshPreview()
+            }
+        } label: {
+            VStack(spacing: 3) {
+                Text(title).font(.subheadline.bold())
+                Text(interval).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
+            }
+            .foregroundStyle(colors.onContainer)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 11)
+            .background(colors.container, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(colors.color.opacity(0.45), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func loadDeck() async {
+        loading = true
+        deck = await vm.loadDueGrammarCards(level: level)
+        index = 0
+        isFlipped = false
+        reviewed = 0
+        cardShownAt = Date()
+        await refreshPreview()
+        loading = false
+    }
+
+    private func refreshPreview() async {
+        guard index < deck.count else {
+            preview = nil
+            return
+        }
+        preview = await vm.previewGrammarSchedule(grammarId: deck[index].entry.id)
+    }
+}
+
+private struct ReadingDetailSheetView: View {
+    let readingId: String
+
+    @EnvironmentObject private var vm: KotoViewModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var detail: ReadingPassageDetail?
+    @State private var loading = true
+    @State private var showFurigana = true
+    @State private var showTranslation = false
+    @State private var answers: [Int: Int] = [:]
+    @State private var submitted = false
+
+    var body: some View {
+        let palette = KotoPalette.forScheme(colorScheme)
+
+        NavigationStack {
+            Group {
+                if loading {
+                    ProgressView("Đang tải bài đọc...")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let d = detail {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            HStack {
+                                JlptBadge(level: d.level)
+                                Spacer()
+                                Toggle("Furigana", isOn: $showFurigana)
+                                    .toggleStyle(.button)
+                                    .controlSize(.small)
+                                Toggle("Dịch nghĩa", isOn: $showTranslation)
+                                    .toggleStyle(.button)
+                                    .controlSize(.small)
+                            }
+
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(d.titleJp)
+                                    .font(.title3.bold())
+                                    .foregroundStyle(palette.textPrimary)
+                                Text(d.titleVi)
+                                    .font(.subheadline)
+                                    .foregroundStyle(palette.textMuted)
+                            }
+
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(showFurigana && !d.passageFurigana.isEmpty ? d.passageFurigana : d.passageJp)
+                                    .font(.body)
+                                    .lineSpacing(6)
+                                    .foregroundStyle(palette.textPrimary)
+
+                                HStack {
+                                    Button {
+                                        vm.tts.speak(d.passageJp, slow: false, rateMultiplier: vm.audioSpeed)
+                                    } label: {
+                                        Label("Nghe bài đọc", systemImage: "speaker.wave.2.fill")
+                                            .font(.caption.weight(.semibold))
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+
+                                    Spacer()
+                                }
+
+                                if showTranslation && !d.translationVi.isEmpty {
+                                    Divider()
+                                    Text(d.translationVi)
+                                        .font(.footnote)
+                                        .foregroundStyle(palette.textSecondary)
+                                }
+                            }
+                            .kotoCard(palette)
+
+                            if !d.keyVocab.isEmpty {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("Từ vựng trọng tâm")
+                                        .font(.subheadline.weight(.bold))
+                                        .foregroundStyle(palette.textPrimary)
+                                    WrappingFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
+                                        ForEach(d.keyVocab, id: \.self) { word in
+                                            Button {
+                                                vm.quickLookupQuery = word
+                                                vm.quickLookupSheetPresented = true
+                                            } label: {
+                                                Text(word)
+                                                    .font(.caption.weight(.semibold))
+                                                    .foregroundStyle(palette.onPrimaryContainer)
+                                                    .padding(.horizontal, 10)
+                                                    .padding(.vertical, 6)
+                                                    .background(palette.primaryContainer, in: Capsule())
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                }
+                            }
+
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("Câu hỏi đọc hiểu (\(d.questions.count))")
+                                    .font(.headline)
+                                    .foregroundStyle(palette.textPrimary)
+
+                                ForEach(Array(d.questions.enumerated()), id: \.offset) { qIdx, q in
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Text("\(qIdx + 1). \(q.questionJp)")
+                                            .font(.subheadline.weight(.bold))
+                                            .foregroundStyle(palette.textPrimary)
+                                        if !q.questionVi.isEmpty {
+                                            Text(q.questionVi)
+                                                .font(.caption)
+                                                .foregroundStyle(palette.textMuted)
+                                        }
+                                        ForEach(Array(q.options.enumerated()), id: \.offset) { oIdx, opt in
+                                            let isChosen = answers[qIdx] == oIdx
+                                            let isCorrect = Int32(oIdx) == q.correctIndex
+                                            let bg: Color = {
+                                                if submitted {
+                                                    if isCorrect { return palette.good.container }
+                                                    if isChosen { return palette.again.container }
+                                                }
+                                                return isChosen ? palette.primaryContainer : palette.background
+                                            }()
+                                            Button {
+                                                guard !submitted else { return }
+                                                answers[qIdx] = oIdx
+                                            } label: {
+                                                HStack {
+                                                    Text(opt)
+                                                        .font(.footnote.weight(.medium))
+                                                        .foregroundStyle(palette.textPrimary)
+                                                        .multilineTextAlignment(.leading)
+                                                    Spacer()
+                                                    if submitted && isCorrect {
+                                                        Image(systemName: "checkmark.circle.fill")
+                                                            .foregroundStyle(palette.good.color)
+                                                    } else if submitted && isChosen && !isCorrect {
+                                                        Image(systemName: "xmark.circle.fill")
+                                                            .foregroundStyle(palette.again.color)
+                                                    }
+                                                }
+                                                .padding(10)
+                                                .background(bg, in: RoundedRectangle(cornerRadius: 10))
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                        if submitted && !q.explanationVi.isEmpty {
+                                            Text("Giải thích: \(q.explanationVi)")
+                                                .font(.caption)
+                                                .foregroundStyle(palette.textSecondary)
+                                                .padding(.top, 2)
+                                        }
+                                    }
+                                    .kotoCard(palette, cornerRadius: 14, padding: 12)
+                                }
+
+                                if !submitted {
+                                    Button {
+                                        submitted = true
+                                        let score = d.questions.enumerated().reduce(0) { acc, pair in
+                                            acc + (Int32(answers[pair.offset] ?? -1) == pair.element.correctIndex ? 1 : 0)
+                                        }
+                                        Task {
+                                            await vm.submitReadingScore(
+                                                readingId: d.id,
+                                                score: Int32(score),
+                                                total: Int32(d.questions.count)
+                                            )
+                                        }
+                                    } label: {
+                                        Text("Chấm điểm")
+                                            .font(.headline)
+                                            .foregroundStyle(palette.onPrimary)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 12)
+                                            .background(palette.primaryButton, in: RoundedRectangle(cornerRadius: 12))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(answers.count < d.questions.count)
+                                } else {
+                                    let score = d.questions.enumerated().reduce(0) { acc, pair in
+                                        acc + (Int32(answers[pair.offset] ?? -1) == pair.element.correctIndex ? 1 : 0)
+                                    }
+                                    HStack {
+                                        Text("Kết quả: \(score)/\(d.questions.count)")
+                                            .font(.headline.bold())
+                                            .foregroundStyle(palette.good.color)
+                                        Spacer()
+                                        Button("Làm lại") {
+                                            answers = [:]
+                                            submitted = false
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(16)
+                    }
+                    .background(palette.background.ignoresSafeArea())
+                } else {
+                    Text("Không tìm thấy bài đọc hiểu.")
+                        .foregroundStyle(palette.textMuted)
+                }
+            }
+            .navigationTitle("Đọc hiểu Dokkai")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Đóng") { dismiss() }
+                }
+            }
+            .task {
+                detail = await vm.fetchReadingPassageDetail(id: readingId)
+                loading = false
             }
         }
     }

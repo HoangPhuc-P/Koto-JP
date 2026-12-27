@@ -17,20 +17,31 @@ import org.junit.Before
 import org.junit.Test
 import uniffi.kotojp_core.BackupImportResult
 import uniffi.kotojp_core.CardState
+import uniffi.kotojp_core.CloudSyncOutcome
+import uniffi.kotojp_core.DailyPlanStatus
 import uniffi.kotojp_core.DailyStat
 import uniffi.kotojp_core.DashboardStats
 import uniffi.kotojp_core.DictEntry
+import uniffi.kotojp_core.ExamQuestion
+import uniffi.kotojp_core.ExamResult
+import uniffi.kotojp_core.ExamSectionScore
+import uniffi.kotojp_core.ExamSession
+import uniffi.kotojp_core.GrammarCardEntry
 import uniffi.kotojp_core.GrammarEntry
 import uniffi.kotojp_core.KanaItem
 import uniffi.kotojp_core.KanjiInfo
 import uniffi.kotojp_core.LessonSummary
 import uniffi.kotojp_core.MaturityStats
+import uniffi.kotojp_core.PlacementResult
 import uniffi.kotojp_core.QuickLookupResult
 import uniffi.kotojp_core.QuizQuestion
+import uniffi.kotojp_core.ReadingPassageSummary
 import uniffi.kotojp_core.ReviewRating
 import uniffi.kotojp_core.SchedulePreview
 import uniffi.kotojp_core.SrsCardRecord
 import uniffi.kotojp_core.VocabEntry
+import vn.kotojp.app.data.AutoBackupManager
+import vn.kotojp.app.data.DiagnosticLogger
 import vn.kotojp.app.data.KotoRepository
 import vn.kotojp.app.ui.screens.resolveHomeHeroCopy
 import vn.kotojp.app.worker.SrsReminderWorker
@@ -48,6 +59,14 @@ private class FakeKotoRepository : KotoRepository {
     var shouldFailFavorite = false
     val settings = mutableMapOf<String, String>()
     val masteredGrammar = mutableSetOf<String>()
+    var lastGrammarQuizMode = ""
+    var grammarReviewsSubmitted = 0
+    var readingResultsSubmitted = mutableListOf<Triple<String, Int, Int>>()
+    var lastReadingLevelFilter = "UNSET"
+    val grammarItems = listOf(
+        GrammarEntry("gr_n5_001", "N5", "〜てから", "~te kara", "sau khi", "V-て + から", "desc", "ex1", "vi1", "", "", "（＿＿＿）食べます"),
+        GrammarEntry("gr_n3_001", "N3", "〜おかげで", "~okage de", "nhờ có", "N + おかげで", "desc", "ex2", "vi2", "", "", "（＿＿＿）合格した")
+    )
     val cards = listOf(
         VocabEntry(
             id = "v1", lesson = 1, lessonTitle = "L1", kanji = "水", hiragana = "みず",
@@ -149,12 +168,56 @@ private class FakeKotoRepository : KotoRepository {
     override fun findKanjiCompounds(kanjiCh: String, limit: Int) = emptyList<DictEntry>()
     override fun grammarCount() = 2
     override fun searchGrammar(query: String, levelFilter: String, limit: Int): List<GrammarEntry> {
-        val all = listOf(
-            GrammarEntry("gr_n5_001", "N5", "〜てから", "~te kara", "sau khi", "V-て + から", "desc", "ex1", "vi1", "", ""),
-            GrammarEntry("gr_n3_001", "N3", "〜おかげで", "~okage de", "nhờ có", "N + おかげで", "desc", "ex2", "vi2", "", "")
-        )
-        return all.filter { (levelFilter.isBlank() || it.level == levelFilter) && (query.isBlank() || it.pattern.contains(query) || it.meaningVi.contains(query, ignoreCase = true)) }
+        return grammarItems.filter { (levelFilter.isBlank() || it.level == levelFilter) && (query.isBlank() || it.pattern.contains(query) || it.meaningVi.contains(query, ignoreCase = true)) }
     }
+    override fun getDailyPlanStatus() = DailyPlanStatus(
+        reviewedToday = 5, dailyGoal = 20, grammarDue = 3,
+        grammarReviewedToday = 1, readingDoneToday = 1, streakDays = 14,
+        streakFreezes = 2, freezeUsedRecently = false
+    )
+    override fun grammarDueCount(jlptLevel: String): Int =
+        if (jlptLevel.isBlank()) grammarItems.size else grammarItems.count { it.level == jlptLevel }
+    override fun getDueGrammarCards(jlptLevel: String, newLimit: Int, totalLimit: Int): List<GrammarCardEntry> =
+        grammarItems.filter { jlptLevel.isBlank() || it.level == jlptLevel }.map {
+            GrammarCardEntry(it, CardState.NEW, 0L, 0, 0, 0.0, 0.0, false)
+        }
+    override fun submitGrammarReview(grammarId: String, rating: ReviewRating, durationMs: Long): SrsCardRecord {
+        grammarReviewsSubmitted += 1
+        return SrsCardRecord(grammarId, 2, 1.0, 5.0, 0, 1, 1, 0, 0, 0, false, false, 0, 0)
+    }
+    override fun generateGrammarQuizByMode(jlptLevel: String, mode: String, count: Int): List<QuizQuestion> {
+        lastGrammarQuizMode = mode
+        return generateGrammarQuiz(jlptLevel, count)
+    }
+    override fun listReadingPassages(jlptLevel: String, limit: Int): List<ReadingPassageSummary> {
+        lastReadingLevelFilter = jlptLevel
+        return listOf(
+            ReadingPassageSummary("read_n5_01", "N5", "週末", "Cuối tuần", 2, 0, 2, 0, false)
+        ).filter { jlptLevel.isBlank() || it.level == jlptLevel }
+    }
+    override fun submitReadingResult(readingId: String, score: Int, total: Int) {
+        readingResultsSubmitted.add(Triple(readingId, score, total))
+    }
+    override fun generatePlacementTest(): List<ExamQuestion> = listOf(
+        ExamQuestion("p1", "moji_goi", "v1", "水?", "", "", listOf("nước", "lửa", "đất", "gió"), 0, "")
+    )
+    override fun evaluatePlacementTest(questions: List<ExamQuestion>, selectedIndices: List<Int>) =
+        PlacementResult("N4", 7, 10, "Phù hợp trình độ N4", 41)
+    override fun generateJlptMockExam(jlptLevel: String, preset: String): ExamSession =
+        ExamSession(jlptLevel, preset, if (preset == "quick") 900 else 2100, listOf(
+            ExamQuestion("e1", "moji_goi", "v1", "水?", "", "", listOf("nước", "lửa", "đất", "gió"), 0, "")
+        ))
+    override fun evaluateJlptMockExam(level: String, questions: List<ExamQuestion>, selectedIndices: List<Int>) =
+        ExamResult(
+            level = level,
+            totalCorrect = 1,
+            totalQuestions = 1,
+            score100 = 100,
+            passed = true,
+            sections = listOf(ExamSectionScore("moji_goi", "Từ vựng", 1, 1, 100, true)),
+            wrongVocabIds = listOf("v2"),
+            wrongGrammarIds = emptyList()
+        )
     override fun toggleGrammarMastered(grammarId: String): Boolean {
         return if (grammarId in masteredGrammar) {
             masteredGrammar.remove(grammarId)
@@ -477,5 +540,106 @@ class KotoJpViewModelTest {
         val late = LocalDateTime.of(2026, 12, 26, 20, 0, 0)
         val nextDayMs = SrsReminderWorker.computeInitialDelayMs(20, 0, late)
         assertEquals(24L * 60L * 60L * 1000L, nextDayMs)
+    }
+
+    @Test
+    fun v42FlavorUpdaterFlag_matchesFlavorName() {
+        val expected = BuildConfig.FLAVOR == "sideload"
+        assertEquals(expected, BuildConfig.ENABLE_SELF_UPDATER)
+    }
+
+    @Test
+    fun v42TwoWayCloudSyncHelper_mergesWithoutOverwritingAndHandlesEncryption() {
+        var writtenName = ""
+        var writtenBody = ""
+        var receivedExisting: String? = null
+
+        val plainRes = AutoBackupManager.performTwoWaySync(
+            readExisting = { AutoBackupManager.RemoteBackupFile(AutoBackupManager.AUTO_BACKUP_FILENAME, """{"cards":[{"id":"remote"}]}""") },
+            mergeAndExport = { existing, pass ->
+                receivedExisting = existing
+                assertEquals(null, pass)
+                CloudSyncOutcome("""{"cards":[{"id":"remote"},{"id":"local"}]}""", 2, 1, 1, 0, 0, true)
+            },
+            writeMerged = { name, body ->
+                writtenName = name
+                writtenBody = body
+            },
+            passphrase = ""
+        )
+        assertTrue(plainRes.isSuccess)
+        assertTrue(receivedExisting.orEmpty().contains("remote"))
+        assertEquals(AutoBackupManager.AUTO_BACKUP_FILENAME, writtenName)
+        assertTrue(writtenBody.contains("local") && writtenBody.contains("remote"))
+
+        val missingPass = AutoBackupManager.performTwoWaySync(
+            readExisting = { AutoBackupManager.RemoteBackupFile(AutoBackupManager.AUTO_BACKUP_ENC_FILENAME, "KOTOENC1:deadbeef") },
+            mergeAndExport = { _, _ -> throw AssertionError("Must not merge without passphrase") },
+            writeMerged = { _, _ -> throw AssertionError("Must not overwrite encrypted backup") },
+            passphrase = ""
+        )
+        assertTrue(missingPass.isFailure)
+
+        val encRes = AutoBackupManager.performTwoWaySync(
+            readExisting = { AutoBackupManager.RemoteBackupFile(AutoBackupManager.AUTO_BACKUP_ENC_FILENAME, "KOTOENC1:deadbeef") },
+            mergeAndExport = { _, pass ->
+                assertEquals("secret123", pass)
+                CloudSyncOutcome("KOTOENC1:merged", 1, 1, 0, 1, 1, true)
+            },
+            writeMerged = { name, body ->
+                writtenName = name
+                writtenBody = body
+            },
+            passphrase = "secret123"
+        )
+        assertTrue(encRes.isSuccess)
+        assertEquals(AutoBackupManager.AUTO_BACKUP_ENC_FILENAME, writtenName)
+        assertEquals("KOTOENC1:merged", writtenBody)
+    }
+
+    @Test
+    fun v42GrammarSrs_reading_placement_mockExam_andAdvancedSrsToggle() = runTest(testDispatcher) {
+        val repo = FakeKotoRepository()
+        val vm = KotoJpViewModel(Application(), repo, testDispatcher)
+        advanceUntilIdle()
+
+        assertEquals(2, vm.ui.value.dailyPlan?.streakFreezes)
+        assertEquals(2, vm.ui.value.grammarDueCount)
+        assertEquals(1, vm.ui.value.readingPassages.size)
+
+        vm.generateGrammarQuiz("N5", 10, mode = "fill_blank")
+        assertEquals("fill_blank", repo.lastGrammarQuizMode)
+
+        vm.submitGrammarReview("gr_n5_001", ReviewRating.GOOD, 2_000L)
+        advanceUntilIdle()
+        assertEquals(1, repo.grammarReviewsSubmitted)
+
+        vm.submitReadingResult("read_n5_01", 2, 2)
+        advanceUntilIdle()
+        assertEquals(Triple("read_n5_01", 2, 2), repo.readingResultsSubmitted.first())
+
+        val placementQs = vm.generatePlacementTest()
+        val placement = vm.evaluatePlacementTest(placementQs, listOf(0))
+        assertEquals("N4", placement?.recommendedLevel)
+
+        val exam = vm.generateJlptMockExam("N5", "quick")
+        val examResult = vm.evaluateJlptMockExam("N5", exam?.questions.orEmpty(), listOf(0))
+        assertEquals(true, examResult?.passed)
+
+        vm.addWrongVocabToSrs(listOf("v2"))
+        advanceUntilIdle()
+        assertTrue(vm.ui.value.snackbarMessage.orEmpty().contains("1 từ sai"))
+
+        assertFalse(vm.ui.value.advancedSrsExpanded)
+        vm.toggleAdvancedSrsExpanded()
+        advanceUntilIdle()
+        assertTrue(vm.ui.value.advancedSrsExpanded)
+        assertEquals("true", repo.settings["advanced_srs_expanded"])
+
+        DiagnosticLogger.clearForTest()
+        DiagnosticLogger.log("Test", "sample diagnostic")
+        val diag = vm.buildDiagnosticLogExport()
+        assertTrue(diag.contains("sample diagnostic"))
+        assertTrue(diag.contains("flavor=${BuildConfig.FLAVOR}"))
     }
 }

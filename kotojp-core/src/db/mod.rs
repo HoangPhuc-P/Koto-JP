@@ -1,17 +1,21 @@
 mod backup;
 mod dict;
+mod exam;
 mod grammar;
 mod quiz;
+mod reading;
 mod srs;
 mod vocab;
 
 use crate::error::KotoJpError;
 use crate::japanese::parse_furigana;
 use crate::models::{CardState, DictEntry, SrsCardRecord, VocabEntry};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use backup::is_valid_sync_setting;
+pub use exam::{evaluate_jlpt_mock_exam, evaluate_placement_test};
+pub use quiz::make_fill_blank_sentence;
 
 /// Minimum lapse count before a word is flagged as a leech ("từ hay quên").
 pub const LEECH_MIN_LAPSES: i32 = 3;
@@ -31,6 +35,9 @@ pub const SYNCABLE_SETTINGS: &[&str] = &[
     "reminder_hour",
     "reminder_minute",
     "audio_online_fallback",
+    "streak_freezes",
+    "cloud_sync_encrypted",
+    "advanced_srs_expanded",
 ];
 
 pub fn is_syncable_setting(key: &str) -> bool {
@@ -63,6 +70,25 @@ pub fn now_unix_ms() -> i64 {
         .unwrap_or(0)
 }
 
+/// RAII guard for fast bulk imports: switches SQLite to `temp_store = MEMORY` and
+/// `synchronous = OFF` outside the transaction, always restoring `synchronous = NORMAL` on drop.
+pub(crate) struct BulkImportGuard<'a> {
+    conn: &'a Connection,
+}
+
+impl<'a> BulkImportGuard<'a> {
+    pub(crate) fn new(conn: &'a Connection) -> Self {
+        let _ = conn.execute_batch("PRAGMA temp_store = MEMORY; PRAGMA synchronous = OFF;");
+        Self { conn }
+    }
+}
+
+impl Drop for BulkImportGuard<'_> {
+    fn drop(&mut self) {
+        let _ = self.conn.execute_batch("PRAGMA synchronous = NORMAL;");
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct UndoEntry {
     pub(crate) vocab_id: String,
@@ -93,6 +119,20 @@ impl Database {
         };
         db.init_schema()?;
         Ok(db)
+    }
+
+    /// Open a secondary read-only WAL connection for concurrent queries without write-lock contention.
+    /// Must only be called on file-backed databases AFTER `Database::open` has run `init_schema()`.
+    pub fn open_read_only(path: &str) -> Result<Self, KotoJpError> {
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.execute_batch("PRAGMA busy_timeout = 5000; PRAGMA query_only = ON;")?;
+        Ok(Self {
+            conn,
+            undo_stack: Vec::new(),
+        })
     }
 
     fn init_schema(&self) -> Result<(), KotoJpError> {
@@ -183,6 +223,7 @@ impl Database {
         self.init_ext_schema()?;
         self.ensure_srs_columns()?;
         self.ensure_kanji_columns()?;
+        self.ensure_grammar_columns()?;
         self.ensure_dict_fts_schema()?;
         self.ensure_device_id()?;
         Ok(())
@@ -266,6 +307,7 @@ impl Database {
                 example_vi TEXT NOT NULL,
                 example2_jp TEXT NOT NULL,
                 example2_vi TEXT NOT NULL,
+                blank_prompt_jp TEXT NOT NULL DEFAULT '',
                 sort_order INTEGER NOT NULL DEFAULT 0
             );
 
@@ -312,6 +354,59 @@ impl Database {
             CREATE TABLE IF NOT EXISTS grammar_progress (
                 grammar_id TEXT PRIMARY KEY,
                 is_mastered INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE TABLE IF NOT EXISTS grammar_srs (
+                grammar_id TEXT PRIMARY KEY,
+                state INTEGER NOT NULL DEFAULT 0,
+                stability REAL NOT NULL DEFAULT 0.0,
+                difficulty REAL NOT NULL DEFAULT 0.0,
+                elapsed_days INTEGER NOT NULL DEFAULT 0,
+                scheduled_days INTEGER NOT NULL DEFAULT 0,
+                reps INTEGER NOT NULL DEFAULT 0,
+                lapses INTEGER NOT NULL DEFAULT 0,
+                due_at INTEGER NOT NULL DEFAULT 0,
+                last_review INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_grammar_srs_due ON grammar_srs(due_at, state);
+
+            CREATE TABLE IF NOT EXISTS grammar_review_logs (
+                id TEXT PRIMARY KEY,
+                grammar_id TEXT NOT NULL,
+                rating INTEGER NOT NULL,
+                state_before INTEGER NOT NULL,
+                elapsed_days INTEGER NOT NULL,
+                scheduled_days INTEGER NOT NULL,
+                reviewed_at INTEGER NOT NULL,
+                duration_ms INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_grammar_logs_time ON grammar_review_logs(reviewed_at);
+
+            CREATE TABLE IF NOT EXISTS reading_entries (
+                id TEXT PRIMARY KEY,
+                level TEXT NOT NULL,
+                title_jp TEXT NOT NULL,
+                title_vi TEXT NOT NULL,
+                passage_jp TEXT NOT NULL,
+                passage_furigana TEXT NOT NULL,
+                translation_vi TEXT NOT NULL,
+                key_vocab_json TEXT NOT NULL,
+                questions_json TEXT NOT NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_reading_level ON reading_entries(level, sort_order);
+
+            CREATE TABLE IF NOT EXISTS reading_progress (
+                reading_id TEXT PRIMARY KEY,
+                best_score INTEGER NOT NULL DEFAULT 0,
+                total_questions INTEGER NOT NULL DEFAULT 0,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                completed_at INTEGER NOT NULL DEFAULT 0,
                 updated_at INTEGER NOT NULL DEFAULT 0
             );
             ",
@@ -448,6 +543,27 @@ impl Database {
         if !has_stroke_paths {
             self.conn.execute(
                 "ALTER TABLE kanji_entries ADD COLUMN stroke_paths TEXT NOT NULL DEFAULT ''",
+                [],
+            )?;
+        }
+        Ok(())
+    }
+
+    fn ensure_grammar_columns(&self) -> Result<(), KotoJpError> {
+        let mut has_blank_prompt = false;
+        {
+            let mut stmt = self.conn.prepare("PRAGMA table_info(grammar_entries)")?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(1))?;
+            for r in rows {
+                if r? == "blank_prompt_jp" {
+                    has_blank_prompt = true;
+                    break;
+                }
+            }
+        }
+        if !has_blank_prompt {
+            self.conn.execute(
+                "ALTER TABLE grammar_entries ADD COLUMN blank_prompt_jp TEXT NOT NULL DEFAULT ''",
                 [],
             )?;
         }

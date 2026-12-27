@@ -1,5 +1,5 @@
-Initial iOS build — KotoJP v4.1.0:
-• 7,115 JLPT N5–N1 words across 237 thematic lessons, 23,000 offline dictionary entries, 2,136 Joyo Kanji with normalized Han Viet & KanjiVG strokes.
-• Interactive Hiragana/Katakana chart with mini-quiz & 150 grammar patterns with quizzes.
-• Encrypted QR Code Wi-Fi LAN sync (TLS certificate pinning + AES-256-GCM) with Windows, macOS, and Android.
-• Native Files / iCloud Drive backup, Anki TSV export, WidgetKit & custom daily reminders.
+KotoJP v4.2.0:
+• 450 JLPT N5-N1 grammar patterns with FSRS v5 SRS & contextual fill-blank quizzes.
+• 50 original Dokkai reading passages (112 MCQs) with Furigana & Vietnamese translations.
+• Timed 4-section JLPT mock exams, 2-min Placement Test & interactive KanjiVG stroke grading.
+• Streak Freeze, 2-way iCloud Drive / Files sync (optional .kotojp.enc), 76.9% dict examples & in-app licenses.

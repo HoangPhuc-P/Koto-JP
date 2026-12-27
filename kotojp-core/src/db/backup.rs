@@ -2,7 +2,10 @@ use super::{
     is_syncable_setting, map_srs_card_row, now_unix_ms, now_unix_sec, Database, SYNCABLE_SETTINGS,
 };
 use crate::error::KotoJpError;
-use crate::models::{BackupImportResult, CustomVocabRecord, SrsCardRecord, UserNoteRecord};
+use crate::models::{
+    BackupImportResult, CloudSyncOutcome, CustomVocabRecord, SrsCardRecord, UserNoteRecord,
+};
+use crate::sync;
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +47,49 @@ struct BackupGrammarProgress {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+struct BackupGrammarSrs {
+    grammar_id: String,
+    state: i32,
+    stability: f64,
+    difficulty: f64,
+    elapsed_days: i32,
+    scheduled_days: i32,
+    reps: i32,
+    lapses: i32,
+    due_at: i64,
+    last_review: i64,
+    updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct BackupGrammarReviewLog {
+    id: String,
+    grammar_id: String,
+    rating: i32,
+    state_before: i32,
+    elapsed_days: i32,
+    scheduled_days: i32,
+    reviewed_at: i64,
+    duration_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct BackupReadingProgress {
+    reading_id: String,
+    best_score: i32,
+    total_questions: i32,
+    attempts: i32,
+    completed_at: i64,
+    updated_at: i64,
+}
+
+type V42BackupItems = (
+    Vec<BackupGrammarSrs>,
+    Vec<BackupGrammarReviewLog>,
+    Vec<BackupReadingProgress>,
+);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct BackupPayload {
     #[serde(default)]
     device_id: String,
@@ -61,6 +107,12 @@ struct BackupPayload {
     user_notes: Vec<UserNoteRecord>,
     #[serde(default)]
     grammar_progress: Vec<BackupGrammarProgress>,
+    #[serde(default)]
+    grammar_srs: Vec<BackupGrammarSrs>,
+    #[serde(default)]
+    grammar_review_logs: Vec<BackupGrammarReviewLog>,
+    #[serde(default)]
+    reading_progress: Vec<BackupReadingProgress>,
 }
 
 fn sanitize_card(c: &SrsCardRecord) -> SrsCardRecord {
@@ -117,7 +169,13 @@ pub fn is_valid_sync_setting(key: &str, value: &str) -> bool {
             .parse::<i32>()
             .map(|m| (0..=59).contains(&m))
             .unwrap_or(false),
-        "audio_online_fallback" => matches!(trimmed, "0" | "1"),
+        "audio_online_fallback" | "cloud_sync_encrypted" | "advanced_srs_expanded" => {
+            matches!(trimmed, "0" | "1")
+        }
+        "streak_freezes" => trimmed
+            .parse::<i32>()
+            .map(|n| (0..=3).contains(&n))
+            .unwrap_or(false),
         _ => true,
     }
 }
@@ -248,6 +306,8 @@ impl Database {
 
         let (custom_vocab, user_notes) = self.export_ext_backup_items()?;
         let grammar_progress = self.export_grammar_progress_items()?;
+        let (grammar_srs, grammar_review_logs, reading_progress) =
+            self.export_v42_backup_items()?;
         let payload = BackupPayload {
             device_id,
             exported_at,
@@ -257,16 +317,78 @@ impl Database {
             custom_vocab,
             user_notes,
             grammar_progress,
+            grammar_srs,
+            grammar_review_logs,
+            reading_progress,
         };
         Ok(serde_json::to_string_pretty(&payload)?)
     }
 
     /// Atomically merge a `.kotojp` backup (cards, logs, whitelisted settings, custom vocab,
-    /// and user notes) inside a SINGLE SQLite transaction.
+    /// user notes, grammar SRS/logs, and reading progress) inside a SINGLE SQLite transaction.
     pub fn import_backup_json(
         &mut self,
         json_str: &str,
     ) -> Result<BackupImportResult, KotoJpError> {
+        let (res, _, _) = self.import_backup_json_detailed(json_str)?;
+        Ok(res)
+    }
+
+    pub fn merge_cloud_backup_and_export(
+        &mut self,
+        existing_content: Option<&str>,
+        passphrase: Option<&str>,
+    ) -> Result<CloudSyncOutcome, KotoJpError> {
+        let pass = passphrase.map(str::trim).filter(|p| !p.is_empty());
+        let mut had_remote = false;
+        let mut cards_merged = 0i32;
+        let mut cards_updated = 0i32;
+        let mut logs_added = 0i32;
+        let mut grammar_merged = 0i32;
+        let mut reading_merged = 0i32;
+
+        if let Some(raw) = existing_content.map(str::trim).filter(|s| !s.is_empty()) {
+            had_remote = true;
+            let json_str = if sync::is_encrypted_backup(raw) {
+                let Some(p) = pass else {
+                    return Err(KotoJpError::InvalidInput {
+                        msg: "Tệp đồng bộ đám mây đang được mã hóa. Vui lòng nhập mật khẩu để giải mã.".into(),
+                    });
+                };
+                sync::decrypt_backup_with_passphrase(raw, p)?
+            } else {
+                raw.to_string()
+            };
+            let (res, gm, rm) = self.import_backup_json_detailed(&json_str)?;
+            cards_merged = res.cards_merged;
+            cards_updated = res.cards_updated;
+            logs_added = res.logs_added;
+            grammar_merged = gm;
+            reading_merged = rm;
+        }
+
+        let fresh_json = self.export_backup_json()?;
+        let merged_content = if let Some(p) = pass {
+            sync::encrypt_backup_with_passphrase(&fresh_json, p)?
+        } else {
+            fresh_json
+        };
+
+        Ok(CloudSyncOutcome {
+            merged_content,
+            cards_merged,
+            cards_updated,
+            logs_added,
+            grammar_merged,
+            reading_merged,
+            had_remote,
+        })
+    }
+
+    fn import_backup_json_detailed(
+        &mut self,
+        json_str: &str,
+    ) -> Result<(BackupImportResult, i32, i32), KotoJpError> {
         if json_str.len() > MAX_BACKUP_JSON_BYTES {
             return Err(KotoJpError::InvalidInput {
                 msg: "Tệp sao lưu vượt quá kích thước an toàn (32 MB).".into(),
@@ -453,15 +575,23 @@ impl Database {
             &payload.user_notes,
             &payload.grammar_progress,
         )?;
+        let (grammar_merged, grammar_logs_added, reading_merged) = self
+            .import_v42_backup_items_tx(
+                &tx,
+                &payload.grammar_srs,
+                &payload.grammar_review_logs,
+                &payload.reading_progress,
+            )?;
 
         tx.commit()?;
         self.undo_stack.clear();
-        Ok(BackupImportResult {
+        let res = BackupImportResult {
             cards_merged: payload.cards.len() as i32,
             cards_updated: cards_updated + ext_updated,
-            logs_added,
+            logs_added: logs_added + grammar_logs_added,
             settings_updated,
-        })
+        };
+        Ok((res, grammar_merged, reading_merged))
     }
 
     pub(crate) fn export_ext_backup_items(
@@ -678,5 +808,253 @@ impl Database {
         }
 
         Ok(changed)
+    }
+
+    fn export_v42_backup_items(&self) -> Result<V42BackupItems, KotoJpError> {
+        let mut grammar_srs = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT grammar_id, state, stability, difficulty, elapsed_days, scheduled_days,
+                        reps, lapses, due_at, last_review, updated_at
+                 FROM grammar_srs",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok(BackupGrammarSrs {
+                    grammar_id: r.get(0)?,
+                    state: r.get(1)?,
+                    stability: r.get(2)?,
+                    difficulty: r.get(3)?,
+                    elapsed_days: r.get(4)?,
+                    scheduled_days: r.get(5)?,
+                    reps: r.get(6)?,
+                    lapses: r.get(7)?,
+                    due_at: r.get(8)?,
+                    last_review: r.get(9)?,
+                    updated_at: r.get(10)?,
+                })
+            })?;
+            for r in rows {
+                grammar_srs.push(r?);
+            }
+        }
+
+        let mut grammar_logs = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, grammar_id, rating, state_before, elapsed_days, scheduled_days,
+                        reviewed_at, duration_ms
+                 FROM grammar_review_logs",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok(BackupGrammarReviewLog {
+                    id: r.get(0)?,
+                    grammar_id: r.get(1)?,
+                    rating: r.get(2)?,
+                    state_before: r.get(3)?,
+                    elapsed_days: r.get(4)?,
+                    scheduled_days: r.get(5)?,
+                    reviewed_at: r.get(6)?,
+                    duration_ms: r.get(7)?,
+                })
+            })?;
+            for r in rows {
+                grammar_logs.push(r?);
+            }
+        }
+
+        let mut reading_progress = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT reading_id, best_score, total_questions, attempts, completed_at, updated_at
+                 FROM reading_progress",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok(BackupReadingProgress {
+                    reading_id: r.get(0)?,
+                    best_score: r.get(1)?,
+                    total_questions: r.get(2)?,
+                    attempts: r.get(3)?,
+                    completed_at: r.get(4)?,
+                    updated_at: r.get(5)?,
+                })
+            })?;
+            for r in rows {
+                reading_progress.push(r?);
+            }
+        }
+
+        Ok((grammar_srs, grammar_logs, reading_progress))
+    }
+
+    fn import_v42_backup_items_tx(
+        &self,
+        tx: &Transaction<'_>,
+        grammar_srs: &[BackupGrammarSrs],
+        grammar_logs: &[BackupGrammarReviewLog],
+        reading_progress: &[BackupReadingProgress],
+    ) -> Result<(i32, i32, i32), KotoJpError> {
+        let mut grammar_merged = 0i32;
+        let mut grammar_logs_added = 0i32;
+        let mut reading_merged = 0i32;
+
+        for raw in grammar_srs {
+            let gid = raw.grammar_id.trim();
+            if gid.is_empty() {
+                continue;
+            }
+            let stability = if raw.stability.is_finite() {
+                raw.stability.clamp(0.0, 36_500.0)
+            } else {
+                0.0
+            };
+            let difficulty = if raw.difficulty.is_finite() {
+                raw.difficulty.clamp(0.0, 10.0)
+            } else {
+                0.0
+            };
+            let state = raw.state.clamp(0, 3);
+            let elapsed_days = raw.elapsed_days.max(0);
+            let scheduled_days = raw.scheduled_days.clamp(0, 36_500);
+            let reps = raw.reps.max(0);
+            let lapses = raw.lapses.max(0);
+            let due_at = raw.due_at.max(0);
+            let last_review = raw.last_review.max(0);
+            let updated_at = raw.updated_at.max(0);
+
+            let local: Option<(i32, i64, i64, f64)> = tx
+                .query_row(
+                    "SELECT reps, last_review, updated_at, stability FROM grammar_srs WHERE grammar_id = ?1",
+                    params![gid],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .optional()?;
+
+            let should_write = match local {
+                None => true,
+                Some((l_reps, l_last, l_ts, l_stab)) => {
+                    srs_progress_key(reps, last_review, updated_at, stability)
+                        > srs_progress_key(l_reps, l_last, l_ts, l_stab)
+                }
+            };
+            if should_write {
+                tx.execute(
+                    "INSERT INTO grammar_srs
+                     (grammar_id, state, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, due_at, last_review, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                     ON CONFLICT(grammar_id) DO UPDATE SET
+                       state = excluded.state,
+                       stability = excluded.stability,
+                       difficulty = excluded.difficulty,
+                       elapsed_days = excluded.elapsed_days,
+                       scheduled_days = excluded.scheduled_days,
+                       reps = excluded.reps,
+                       lapses = excluded.lapses,
+                       due_at = excluded.due_at,
+                       last_review = excluded.last_review,
+                       updated_at = MAX(grammar_srs.updated_at, excluded.updated_at)",
+                    params![
+                        gid,
+                        state,
+                        stability,
+                        difficulty,
+                        elapsed_days,
+                        scheduled_days,
+                        reps,
+                        lapses,
+                        due_at,
+                        last_review,
+                        updated_at,
+                    ],
+                )?;
+                grammar_merged += 1;
+            }
+        }
+
+        {
+            let mut stmt = tx.prepare(
+                "INSERT OR IGNORE INTO grammar_review_logs
+                 (id, grammar_id, rating, state_before, elapsed_days, scheduled_days, reviewed_at, duration_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )?;
+            for l in grammar_logs {
+                if l.id.trim().is_empty() || l.grammar_id.trim().is_empty() {
+                    continue;
+                }
+                let n = stmt.execute(params![
+                    l.id,
+                    l.grammar_id,
+                    l.rating.clamp(1, 4),
+                    l.state_before.clamp(0, 3),
+                    l.elapsed_days.max(0),
+                    l.scheduled_days.clamp(0, 36_500),
+                    l.reviewed_at.max(0),
+                    l.duration_ms.clamp(0, 3_600_000),
+                ])?;
+                grammar_logs_added += n as i32;
+            }
+        }
+
+        for rp in reading_progress {
+            let rid = rp.reading_id.trim();
+            if rid.is_empty() {
+                continue;
+            }
+            let best_score = rp.best_score.max(0);
+            let total_questions = rp.total_questions.max(0);
+            let attempts = rp.attempts.max(0);
+            let completed_at = rp.completed_at.max(0);
+            let updated_at = rp.updated_at.max(0);
+
+            let local: Option<(i32, i32, i32, i64, i64)> = tx
+                .query_row(
+                    "SELECT best_score, total_questions, attempts, completed_at, updated_at
+                     FROM reading_progress WHERE reading_id = ?1",
+                    params![rid],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                )
+                .optional()?;
+
+            match local {
+                None => {
+                    tx.execute(
+                        "INSERT INTO reading_progress
+                         (reading_id, best_score, total_questions, attempts, completed_at, updated_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                        params![
+                            rid,
+                            best_score,
+                            total_questions,
+                            attempts,
+                            completed_at,
+                            updated_at
+                        ],
+                    )?;
+                    reading_merged += 1;
+                }
+                Some((l_best, l_tot, l_att, l_comp, l_ts)) => {
+                    let m_best = l_best.max(best_score);
+                    let m_tot = l_tot.max(total_questions);
+                    let m_att = l_att.max(attempts);
+                    let m_comp = l_comp.max(completed_at);
+                    let m_ts = l_ts.max(updated_at);
+                    if (m_best, m_tot, m_att, m_comp, m_ts) != (l_best, l_tot, l_att, l_comp, l_ts)
+                    {
+                        tx.execute(
+                            "UPDATE reading_progress SET
+                               best_score = ?2,
+                               total_questions = ?3,
+                               attempts = ?4,
+                               completed_at = ?5,
+                               updated_at = ?6
+                             WHERE reading_id = ?1",
+                            params![rid, m_best, m_tot, m_att, m_comp, m_ts],
+                        )?;
+                        reading_merged += 1;
+                    }
+                }
+            }
+        }
+
+        Ok((grammar_merged, grammar_logs_added, reading_merged))
     }
 }

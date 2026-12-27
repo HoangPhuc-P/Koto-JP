@@ -1,3 +1,4 @@
+pub mod diagnostics;
 pub mod lan_sync;
 #[cfg(target_os = "macos")]
 pub mod platform_macos;
@@ -10,7 +11,7 @@ pub mod tts_win;
 pub mod updater;
 
 use kotojp_core::KotoJpCore;
-use kotojp_core::models::ReviewRating;
+use kotojp_core::models::{CloudSyncOutcome, ReviewRating};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -18,6 +19,7 @@ pub const EMBEDDED_VOCAB_GZ: &[u8] = include_bytes!("../../data/vocab_data.json.
 pub const EMBEDDED_DICT_GZ: &[u8] = include_bytes!("../../data/dict_core.json.gz");
 pub const EMBEDDED_KANJI_GZ: &[u8] = include_bytes!("../../data/kanji_joyo.json.gz");
 pub const EMBEDDED_GRAMMAR_GZ: &[u8] = include_bytes!("../../data/grammar_n5_n1.json.gz");
+pub const EMBEDDED_READING_GZ: &[u8] = include_bytes!("../../data/reading_n5_n1.json.gz");
 
 pub fn init_core(data_dir: &Path) -> Result<Arc<KotoJpCore>, String> {
     let db_path = data_dir.join("kotojp.db");
@@ -64,11 +66,24 @@ pub fn init_core(data_dir: &Path) -> Result<Arc<KotoJpCore>, String> {
             .map_err(|e| format!("Không thể lưu phiên bản ngữ pháp: {}", e))?;
     }
 
+    let expected_reading_ver = kotojp_core::reading_pack_version();
+    let cur_reading_ver = core
+        .get_setting("reading_pack_version".into())
+        .ok()
+        .flatten();
+    if core.reading_count().unwrap_or(0) == 0
+        || cur_reading_ver.as_deref() != Some(&expected_reading_ver)
+    {
+        core.import_reading_pack_gzip(EMBEDDED_READING_GZ.to_vec())
+            .map_err(|e| format!("Không thể nạp dữ liệu đọc hiểu Dokkai: {}", e))?;
+        core.set_setting("reading_pack_version".into(), expected_reading_ver)
+            .map_err(|e| format!("Không thể lưu phiên bản đọc hiểu: {}", e))?;
+    }
+
     Ok(Arc::new(core))
 }
 
-/// Atomically write `kotojp-auto-backup.kotojp` into the user-selected sync folder.
-pub fn write_auto_backup_atomic(dir: &str, content: &str) -> Result<String, String> {
+fn write_named_backup_atomic(dir: &str, filename: &str, content: &str) -> Result<String, String> {
     let trimmed = dir.trim();
     if trimmed.is_empty() {
         return Err("Chưa chọn thư mục tự động sao lưu.".into());
@@ -76,8 +91,8 @@ pub fn write_auto_backup_atomic(dir: &str, content: &str) -> Result<String, Stri
     let dir_path = PathBuf::from(trimmed);
     std::fs::create_dir_all(&dir_path)
         .map_err(|e| format!("Không thể truy cập thư mục sao lưu: {}", e))?;
-    let target = dir_path.join("kotojp-auto-backup.kotojp");
-    let tmp = dir_path.join(format!(".kotojp-auto-backup.tmp.{}", std::process::id()));
+    let target = dir_path.join(filename);
+    let tmp = dir_path.join(format!(".{filename}.tmp.{}", std::process::id()));
     std::fs::write(&tmp, content.as_bytes())
         .map_err(|e| format!("Không thể ghi tệp sao lưu tạm: {}", e))?;
     std::fs::rename(&tmp, &target).map_err(|e| {
@@ -85,6 +100,85 @@ pub fn write_auto_backup_atomic(dir: &str, content: &str) -> Result<String, Stri
         format!("Không thể hoàn tất tệp tự động sao lưu: {}", e)
     })?;
     Ok(target.display().to_string())
+}
+
+/// Atomically write `kotojp-auto-backup.kotojp` into the user-selected sync folder.
+pub fn write_auto_backup_atomic(dir: &str, content: &str) -> Result<String, String> {
+    write_named_backup_atomic(dir, "kotojp-auto-backup.kotojp", content)
+}
+
+/// Check whether an existing backup file in `dir` is encrypted (`kotojp-auto-backup.kotojp.enc`
+/// or contents starting with `KOTOENC1:`).
+pub fn is_auto_backup_folder_encrypted(dir: &str) -> bool {
+    let dir_path = PathBuf::from(dir.trim());
+    if dir_path.join("kotojp-auto-backup.kotojp.enc").is_file() {
+        return true;
+    }
+    let plain = dir_path.join("kotojp-auto-backup.kotojp");
+    if plain.is_file()
+        && let Ok(head) = std::fs::read_to_string(&plain)
+    {
+        return head.trim_start().starts_with("KOTOENC1:");
+    }
+    false
+}
+
+/// True 2-way Cloud folder merge: reads existing remote `.enc` or `.kotojp` file if present,
+/// merges via LWW in `KotoJpCore`, and atomically writes the merged snapshot back without ever
+/// silently clobbering remote progress.
+pub fn sync_auto_backup_folder(
+    dir: &str,
+    core: &KotoJpCore,
+    passphrase: Option<&str>,
+) -> Result<CloudSyncOutcome, String> {
+    let trimmed = dir.trim();
+    if trimmed.is_empty() {
+        return Err("Chưa chọn thư mục tự động sao lưu.".into());
+    }
+    let dir_path = PathBuf::from(trimmed);
+    std::fs::create_dir_all(&dir_path)
+        .map_err(|e| format!("Không thể truy cập thư mục sao lưu: {}", e))?;
+
+    let enc_path = dir_path.join("kotojp-auto-backup.kotojp.enc");
+    let plain_path = dir_path.join("kotojp-auto-backup.kotojp");
+    let existing_content = if enc_path.is_file() {
+        Some(
+            std::fs::read_to_string(&enc_path)
+                .map_err(|e| format!("Không thể đọc tệp đồng bộ mã hóa: {e}"))?,
+        )
+    } else if plain_path.is_file() {
+        Some(
+            std::fs::read_to_string(&plain_path)
+                .map_err(|e| format!("Không thể đọc tệp đồng bộ hiện có: {e}"))?,
+        )
+    } else {
+        None
+    };
+
+    let clean_pass = passphrase.map(str::trim).filter(|s| !s.is_empty());
+    let outcome = core
+        .merge_cloud_backup_and_export(existing_content, clean_pass.map(|s| s.to_string()))
+        .map_err(|e| e.to_string())?;
+
+    let target_name = if clean_pass.is_some() {
+        "kotojp-auto-backup.kotojp.enc"
+    } else {
+        "kotojp-auto-backup.kotojp"
+    };
+    write_named_backup_atomic(trimmed, target_name, &outcome.merged_content)?;
+    diagnostics::log_event(
+        "sync",
+        &format!(
+            "cloud sync ok: had_remote={}, cards_updated={}, logs_added={}, grammar_merged={}, reading_merged={}, encrypted={}",
+            outcome.had_remote,
+            outcome.cards_updated,
+            outcome.logs_added,
+            outcome.grammar_merged,
+            outcome.reading_merged,
+            clean_pass.is_some()
+        ),
+    );
+    Ok(outcome)
 }
 
 struct TempDirGuard(PathBuf);
@@ -110,9 +204,9 @@ pub fn run_self_test() -> Result<String, String> {
         .get_lesson_summaries()
         .map_err(|e| e.to_string())?
         .len();
-    if vocab_n != 7115 || lessons_n != 237 {
+    if vocab_n != 7115 || lessons_n != 238 {
         return Err(format!(
-            "Expected 7115 vocab / 237 lessons, got {} / {}",
+            "Expected 7115 vocab / 238 lessons, got {} / {}",
             vocab_n, lessons_n
         ));
     }
@@ -229,21 +323,27 @@ pub fn run_self_test() -> Result<String, String> {
         return Err("14-day SRS forecast check failed".into());
     }
     let gc = core.grammar_count().map_err(|e| e.to_string())?;
+    let rc = core.reading_count().map_err(|e| e.to_string())?;
     let g_hits = core
         .search_grammar("てから".into(), String::new(), 5)
         .map_err(|e| e.to_string())?;
     let k_mizu = core
         .lookup_kanji_breakdown("水".into())
         .map_err(|e| e.to_string())?;
-    if gc < 150 || g_hits.is_empty() || k_mizu.is_empty() || k_mizu[0].stroke_paths.is_empty() {
+    if gc < 450
+        || rc < 50
+        || g_hits.is_empty()
+        || k_mizu.is_empty()
+        || k_mizu[0].stroke_paths.is_empty()
+    {
         return Err(format!(
-            "Grammar/KanjiVG check failed: gc={gc}, g_hits={}, mizu_strokes={}",
+            "Grammar/Reading/KanjiVG check failed: gc={gc}, rc={rc}, g_hits={}, mizu_strokes={}",
             g_hits.len(),
             k_mizu.first().map(|k| k.stroke_paths.len()).unwrap_or(0)
         ));
     }
     lines.push(format!(
-        "[PASS] Extended Dict ({dc}), Joyo KanjiVG ({kc}), Grammar ({gc}), Deinflection, IME, Sync Crypto & Forecast OK"
+        "[PASS] Extended Dict ({dc}), Joyo KanjiVG ({kc}), Grammar ({gc}), Reading ({rc}), Deinflection, IME, Sync Crypto & Forecast OK"
     ));
 
     // 6b. v5 APIs: level-scoped due cards, 142-item Kana chart, grammar quiz, Anki TSV export
@@ -333,5 +433,86 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p2).unwrap(), "{\"v\":2}");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_two_way_cloud_folder_merge_retains_both_devices() {
+        let base = std::env::temp_dir().join(format!("kotojp_cloud2way_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let dir_a = base.join("dev_a");
+        let dir_b = base.join("dev_b");
+        let cloud_dir = base.join("cloud");
+        std::fs::create_dir_all(&dir_a).unwrap();
+        std::fs::create_dir_all(&dir_b).unwrap();
+        std::fs::create_dir_all(&cloud_dir).unwrap();
+        let cloud_str = cloud_dir.to_string_lossy().to_string();
+
+        let core_a = init_core(&dir_a).unwrap();
+        let core_b = init_core(&dir_b).unwrap();
+
+        // Device A reviews vocab card & adds note + reviews grammar
+        let _ = core_a
+            .submit_review("vocab_18_01".into(), ReviewRating::Good, 1000)
+            .unwrap();
+        core_a
+            .set_user_note("vocab_18_01".into(), "Ghi chú từ máy A".into())
+            .unwrap();
+        let g_cards = core_a.get_due_grammar_cards("N5".into(), 5, 5).unwrap();
+        let g_id = g_cards[0].entry.id.clone();
+        let _ = core_a
+            .submit_grammar_review(g_id.clone(), ReviewRating::Easy, 800)
+            .unwrap();
+
+        // Device B reviews a different vocab card & adds a different note
+        let _ = core_b
+            .submit_review("vocab_18_02".into(), ReviewRating::Good, 1200)
+            .unwrap();
+        core_b
+            .set_user_note("vocab_18_02".into(), "Ghi chú từ máy B".into())
+            .unwrap();
+
+        // Sync A -> cloud, then B -> cloud, then A -> cloud
+        let out_a1 = sync_auto_backup_folder(&cloud_str, &core_a, None).unwrap();
+        assert!(!out_a1.had_remote);
+        assert!(cloud_dir.join("kotojp-auto-backup.kotojp").is_file());
+
+        let out_b = sync_auto_backup_folder(&cloud_str, &core_b, None).unwrap();
+        assert!(out_b.had_remote);
+        assert_eq!(
+            core_b.get_user_note("vocab_18_01".into()).unwrap(),
+            "Ghi chú từ máy A"
+        );
+        assert_eq!(
+            core_b.get_user_note("vocab_18_02".into()).unwrap(),
+            "Ghi chú từ máy B"
+        );
+        assert!(core_b.grammar_due_count("N5".into()).unwrap() < 80);
+
+        let out_a2 = sync_auto_backup_folder(&cloud_str, &core_a, None).unwrap();
+        assert!(out_a2.had_remote);
+        assert_eq!(
+            core_a.get_user_note("vocab_18_01".into()).unwrap(),
+            "Ghi chú từ máy A"
+        );
+        assert_eq!(
+            core_a.get_user_note("vocab_18_02".into()).unwrap(),
+            "Ghi chú từ máy B"
+        );
+        let card_a2 = core_a
+            .get_vocab_by_id("vocab_18_02".into())
+            .unwrap()
+            .unwrap();
+        assert!(card_a2.reps >= 1);
+
+        // Encrypted sync round-trip writes .kotojp.enc
+        let enc_dir = base.join("cloud_enc");
+        let enc_str = enc_dir.to_string_lossy().to_string();
+        let _ = sync_auto_backup_folder(&enc_str, &core_a, Some("matkhau123")).unwrap();
+        assert!(enc_dir.join("kotojp-auto-backup.kotojp.enc").is_file());
+        assert!(is_auto_backup_folder_encrypted(&enc_str));
+        assert!(sync_auto_backup_folder(&enc_str, &core_b, None).is_err());
+        assert!(sync_auto_backup_folder(&enc_str, &core_b, Some("matkhau123")).is_ok());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

@@ -85,6 +85,124 @@ impl KotoUiState {
         }
     }
 
+    pub fn sync_cloud_dir_via(&mut self, platform: &dyn PlatformBridge) {
+        if self.auto_backup_dir.trim().is_empty() {
+            self.backup_is_error = true;
+            self.backup_status = "Vui lòng chọn thư mục đồng bộ trước.".into();
+            return;
+        }
+        let pass = if self.cloud_sync_encrypt && !self.cloud_sync_passphrase.trim().is_empty() {
+            Some(self.cloud_sync_passphrase.trim())
+        } else {
+            None
+        };
+        match platform.sync_auto_backup_dir(&self.auto_backup_dir, &self.core, pass) {
+            Ok(outcome) => {
+                self.backup_is_error = false;
+                let remote_note = if outcome.had_remote {
+                    "Đã hợp nhất 2 chiều"
+                } else {
+                    "Đã khởi tạo bản sao lưu mới"
+                };
+                let summary = format!(
+                    "{remote_note}: +{} thẻ mới, {} cập nhật, +{} lượt ôn, {} ngữ pháp, {} đọc hiểu.",
+                    outcome.cards_merged,
+                    outcome.cards_updated,
+                    outcome.logs_added,
+                    outcome.grammar_merged,
+                    outcome.reading_merged
+                );
+                self.cloud_sync_summary = summary.clone();
+                self.backup_status = summary;
+                self.reload_synced_settings();
+                self.can_undo_fc = self.core.can_undo_review();
+                self.reload_dict_lookup();
+                self.refresh_stats();
+                self.refresh_fc_preview();
+            }
+            Err(e) => {
+                self.backup_is_error = true;
+                self.backup_status = format!("Đồng bộ Cloud thất bại: {}", e);
+            }
+        }
+    }
+
+    pub fn refresh_audio_cache_stats(&mut self, platform: &dyn PlatformBridge) {
+        let (bytes, files) = platform.tts_cache_stats();
+        self.audio_cache_bytes = bytes;
+        self.audio_cache_files = files;
+    }
+
+    pub fn prefetch_audio_level_via(&mut self, level: &str, platform: &dyn PlatformBridge) {
+        let mut texts: Vec<String> = Vec::new();
+        if let Ok(res) =
+            self.core
+                .quick_lookup_with_level(String::new(), 1, -1, level.to_string(), 600, 0)
+        {
+            for e in res.entries {
+                let t = if e.hiragana.is_empty() {
+                    e.kanji
+                } else {
+                    e.hiragana
+                };
+                let trimmed = t.trim();
+                if !trimmed.is_empty() && !texts.iter().any(|x| x == trimmed) {
+                    texts.push(trimmed.to_string());
+                }
+            }
+        }
+        let total = texts.len();
+        self.audio_prefetch_active = total > 0;
+        self.audio_prefetch_done = 0;
+        self.audio_prefetch_total = total;
+        self.audio_prefetch_message = if total > 0 {
+            format!("Đang tải trước {total} âm thanh {level}...")
+        } else {
+            format!("Không có từ vựng để đệm cho {level}.")
+        };
+        if total > 0 {
+            platform.prefetch_audio_pack(texts);
+        }
+    }
+
+    pub fn clear_audio_cache_via(&mut self, platform: &dyn PlatformBridge) {
+        match platform.clear_tts_cache() {
+            Ok(()) => {
+                self.audio_cache_bytes = 0;
+                self.audio_cache_files = 0;
+                self.audio_prefetch_active = false;
+                self.audio_prefetch_message = "Đã xóa bộ đệm âm thanh offline.".into();
+            }
+            Err(e) => {
+                self.audio_prefetch_message = format!("Không thể xóa bộ đệm: {}", e);
+            }
+        }
+    }
+
+    pub fn export_diagnostic_log_via(&mut self, platform: &dyn PlatformBridge) {
+        let summary = format!(
+            "KotoJP Diagnostics\nVersion: {}\nVocab: {}\nGrammar: {}\nReading: {}\nStreak: {} (Freezes: {})\nAudio cache: {} files / {} bytes\nAuto backup dir set: {}\n",
+            self.update.current_version,
+            self.stats.total_vocab,
+            self.core.grammar_count().unwrap_or(0),
+            self.core.reading_count().unwrap_or(0),
+            self.stats.streak_days,
+            self.daily_plan.streak_freezes,
+            self.audio_cache_files,
+            self.audio_cache_bytes,
+            !self.auto_backup_dir.is_empty(),
+        );
+        match platform.export_diagnostic_log_dialog(&summary) {
+            Ok(Some(path)) => {
+                self.diagnostic_export_status = format!("Đã xuất nhật ký: {path}");
+            }
+            Ok(None) => {}
+            Err(e) => {
+                self.diagnostic_export_status = format!("Không thể xuất nhật ký: {e}");
+            }
+        }
+    }
+
     /// Passive daily auto-update check (at most once per 24h via `last_update_check_at`).
     pub fn maybe_check_update_daily(&mut self, platform: &dyn PlatformBridge) {
         let now_sec = std::time::SystemTime::now()
@@ -181,6 +299,31 @@ impl KotoUiState {
             PlatformEvent::TtsNotice(msg) => {
                 self.tts_notice = Some(msg);
             }
+            PlatformEvent::AudioPrefetchProgress {
+                done,
+                total,
+                finished,
+                message,
+            } => {
+                self.audio_prefetch_done = done;
+                self.audio_prefetch_total = total;
+                self.audio_prefetch_active = !finished;
+                self.audio_prefetch_message = message;
+            }
+            PlatformEvent::CloudSyncDone(res) => match res {
+                Ok(msg) => {
+                    self.backup_is_error = false;
+                    self.cloud_sync_summary = msg.clone();
+                    self.backup_status = msg;
+                    self.reload_synced_settings();
+                    self.refresh_stats();
+                    self.refresh_fc_preview();
+                }
+                Err(err) => {
+                    self.backup_is_error = true;
+                    self.backup_status = format!("Đồng bộ Cloud thất bại: {err}");
+                }
+            },
             PlatformEvent::UpdateCheckDone(res) => {
                 let was_silent = self.silent_update_check;
                 self.silent_update_check = false;

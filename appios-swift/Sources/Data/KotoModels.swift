@@ -100,6 +100,7 @@ enum PracticeSubMode: Int, CaseIterable, Identifiable {
     case flashcard = 0
     case quiz = 1
     case typing = 2
+    case mockExam = 3
 
     var id: Int { rawValue }
 
@@ -108,6 +109,7 @@ enum PracticeSubMode: Int, CaseIterable, Identifiable {
         case .flashcard: return "Flashcard"
         case .quiz: return "Trắc nghiệm"
         case .typing: return "Gõ nhớ"
+        case .mockExam: return "Thi thử JLPT"
         }
     }
 }
@@ -133,7 +135,8 @@ enum QuizModeOption: String, CaseIterable, Identifiable {
 enum CourseSegment: Int, CaseIterable, Identifiable {
     case vocab = 0
     case grammar = 1
-    case kana = 2
+    case reading = 2
+    case kana = 3
 
     var id: Int { rawValue }
 
@@ -141,7 +144,22 @@ enum CourseSegment: Int, CaseIterable, Identifiable {
         switch self {
         case .vocab: return "Từ vựng"
         case .grammar: return "Ngữ pháp"
-        case .kana: return "Bảng chữ cái"
+        case .reading: return "Đọc hiểu"
+        case .kana: return "Chữ cái"
+        }
+    }
+}
+
+enum GrammarQuizModeOption: String, CaseIterable, Identifiable {
+    case meaning = "meaning"
+    case fillBlank = "fill_blank"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .meaning: return "Nghĩa"
+        case .fillBlank: return "Điền chỗ trống"
         }
     }
 }
@@ -176,6 +194,8 @@ struct AppSettingsState: Equatable {
     var remindersEnabled: Bool = false
     var reminderHour: Int = 20
     var reminderMinute: Int = 0
+    var cloudSyncEncrypted: Bool = false
+    var advancedSrsExpanded: Bool = false
 }
 
 struct WidgetSnapshot: Codable, Equatable {
@@ -204,4 +224,16 @@ extension KanjiInfo: Identifiable {
 
 extension KanaItem: Identifiable {
     public var id: String { "\(script)_\(kana)_\(romaji)" }
+}
+
+extension GrammarCardEntry: Identifiable {
+    public var id: String { entry.id }
+}
+
+extension ReadingPassageSummary: Identifiable {}
+extension ReadingPassageDetail: Identifiable {}
+extension ExamQuestion: Identifiable {}
+
+extension ExamSectionScore: Identifiable {
+    public var id: String { section }
 }

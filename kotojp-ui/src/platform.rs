@@ -38,6 +38,13 @@ pub enum PlatformEvent {
     OpenSpotlight,
     OpenQuickLookup(Option<String>),
     TtsNotice(String),
+    AudioPrefetchProgress {
+        done: usize,
+        total: usize,
+        finished: bool,
+        message: String,
+    },
+    CloudSyncDone(Result<String, String>),
     UpdateCheckDone(Result<UpdateAvailableInfo, String>),
     UpdateProgress(UpdateProgressInfo),
     UpdateInstallError(String),
@@ -74,6 +81,28 @@ pub trait PlatformBridge: Send + Sync {
     }
     fn write_auto_backup(&self, _dir: &str, _content: &str) -> Result<String, String> {
         Ok(String::new())
+    }
+    fn sync_auto_backup_dir(
+        &self,
+        dir: &str,
+        core: &std::sync::Arc<kotojp_core::KotoJpCore>,
+        passphrase: Option<&str>,
+    ) -> Result<kotojp_core::models::CloudSyncOutcome, String> {
+        let outcome = core
+            .merge_cloud_backup_and_export(None, passphrase.map(|s| s.to_string()))
+            .map_err(|e| e.to_string())?;
+        self.write_auto_backup(dir, &outcome.merged_content)?;
+        Ok(outcome)
+    }
+    fn prefetch_audio_pack(&self, _texts: Vec<String>) {}
+    fn tts_cache_stats(&self) -> (u64, usize) {
+        (0, 0)
+    }
+    fn clear_tts_cache(&self) -> Result<(), String> {
+        Ok(())
+    }
+    fn export_diagnostic_log_dialog(&self, _summary: &str) -> Result<Option<String>, String> {
+        Ok(None)
     }
     fn is_macos(&self) -> bool {
         cfg!(target_os = "macos")
@@ -125,6 +154,7 @@ impl PlatformBridge for NoopPlatformBridge {
 }
 
 pub type MockImportResultSlot = Arc<Mutex<Result<Option<(String, String)>, String>>>;
+pub type CloudSyncCallLog = Arc<Mutex<Vec<(String, Option<String>)>>>;
 
 /// Shared mock recorder & event injector for exhaustive UX/UI E2E tests.
 #[derive(Clone)]
@@ -136,6 +166,12 @@ pub struct MockPlatformState {
     pub next_import_result: MockImportResultSlot,
     pub next_auto_backup_dir: Arc<Mutex<Result<Option<String>, String>>>,
     pub written_auto_backups: Arc<Mutex<Vec<(String, String)>>>,
+    pub cloud_sync_remote_content: Arc<Mutex<Option<String>>>,
+    pub cloud_sync_calls: CloudSyncCallLog,
+    pub prefetched_audio_texts: Arc<Mutex<Vec<Vec<String>>>>,
+    pub mock_tts_cache_stats: Arc<Mutex<(u64, usize)>>,
+    pub clear_tts_cache_calls: Arc<Mutex<usize>>,
+    pub exported_diagnostic_logs: Arc<Mutex<Vec<String>>>,
     pub open_tts_settings_calls: Arc<Mutex<usize>>,
     pub online_tts_fallback_calls: Arc<Mutex<Vec<bool>>>,
     pub is_macos_override: Arc<Mutex<Option<bool>>>,
@@ -160,6 +196,12 @@ impl MockPlatformState {
             next_import_result: Arc::new(Mutex::new(Ok(None))),
             next_auto_backup_dir: Arc::new(Mutex::new(Ok(None))),
             written_auto_backups: Arc::new(Mutex::new(Vec::new())),
+            cloud_sync_remote_content: Arc::new(Mutex::new(None)),
+            cloud_sync_calls: Arc::new(Mutex::new(Vec::new())),
+            prefetched_audio_texts: Arc::new(Mutex::new(Vec::new())),
+            mock_tts_cache_stats: Arc::new(Mutex::new((0, 0))),
+            clear_tts_cache_calls: Arc::new(Mutex::new(0)),
+            exported_diagnostic_logs: Arc::new(Mutex::new(Vec::new())),
             open_tts_settings_calls: Arc::new(Mutex::new(0)),
             online_tts_fallback_calls: Arc::new(Mutex::new(Vec::new())),
             is_macos_override: Arc::new(Mutex::new(None)),
@@ -264,6 +306,69 @@ impl PlatformBridge for MockPlatformBridge {
             v.push((dir.to_string(), content.to_string()));
         }
         Ok(path)
+    }
+
+    fn sync_auto_backup_dir(
+        &self,
+        dir: &str,
+        core: &std::sync::Arc<kotojp_core::KotoJpCore>,
+        passphrase: Option<&str>,
+    ) -> Result<kotojp_core::models::CloudSyncOutcome, String> {
+        if let Ok(mut c) = self.state.cloud_sync_calls.lock() {
+            c.push((dir.to_string(), passphrase.map(|s| s.to_string())));
+        }
+        let existing = self
+            .state
+            .cloud_sync_remote_content
+            .lock()
+            .ok()
+            .and_then(|g| g.clone());
+        let outcome = core
+            .merge_cloud_backup_and_export(existing, passphrase.map(|s| s.to_string()))
+            .map_err(|e| e.to_string())?;
+        if let Ok(mut g) = self.state.cloud_sync_remote_content.lock() {
+            *g = Some(outcome.merged_content.clone());
+        }
+        self.write_auto_backup(dir, &outcome.merged_content)?;
+        Ok(outcome)
+    }
+
+    fn prefetch_audio_pack(&self, texts: Vec<String>) {
+        let total = texts.len();
+        if let Ok(mut v) = self.state.prefetched_audio_texts.lock() {
+            v.push(texts);
+        }
+        self.state.push_event(PlatformEvent::AudioPrefetchProgress {
+            done: total,
+            total,
+            finished: true,
+            message: format!("Đã đệm xong {total}/{total} âm thanh (mock)."),
+        });
+    }
+
+    fn tts_cache_stats(&self) -> (u64, usize) {
+        self.state
+            .mock_tts_cache_stats
+            .lock()
+            .map(|g| *g)
+            .unwrap_or((0, 0))
+    }
+
+    fn clear_tts_cache(&self) -> Result<(), String> {
+        if let Ok(mut c) = self.state.clear_tts_cache_calls.lock() {
+            *c += 1;
+        }
+        if let Ok(mut s) = self.state.mock_tts_cache_stats.lock() {
+            *s = (0, 0);
+        }
+        Ok(())
+    }
+
+    fn export_diagnostic_log_dialog(&self, summary: &str) -> Result<Option<String>, String> {
+        if let Ok(mut logs) = self.state.exported_diagnostic_logs.lock() {
+            logs.push(summary.to_string());
+        }
+        Ok(Some("mock_diagnostic.log".into()))
     }
 
     fn is_macos(&self) -> bool {

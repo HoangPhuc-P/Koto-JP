@@ -48,10 +48,13 @@ pub struct KotoAppView {
     pub typing_answer_input: Entity<InputState>,
     pub user_note_input: Entity<InputState>,
     pub grammar_search_input: Entity<InputState>,
+    pub cloud_passphrase_input: Entity<InputState>,
+    pub kanji_canvas_bounds: std::rc::Rc<std::cell::Cell<gpui::Bounds<gpui::Pixels>>>,
 
     dict_search_task: Option<Task<()>>,
     spotlight_search_task: Option<Task<()>>,
     grammar_search_task: Option<Task<()>>,
+    exam_timer_task: Option<Task<()>>,
 
     _subscriptions: Vec<Subscription>,
 }
@@ -97,6 +100,12 @@ impl KotoAppView {
             InputState::new(window, cx)
                 .placeholder("Tìm mẫu ngữ pháp, Romaji hoặc nghĩa tiếng Việt...")
         });
+        let cloud_passphrase_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Mật khẩu mã hóa .kotojp.enc (tùy chọn)...")
+                .masked(true)
+        });
+        let kanji_canvas_bounds = std::rc::Rc::new(std::cell::Cell::new(gpui::Bounds::default()));
 
         platform.set_global_hotkey_enabled(state.global_hotkey_enabled);
         platform.set_online_tts_fallback(state.audio_online_fallback);
@@ -216,6 +225,11 @@ impl KotoAppView {
                     _ => {}
                 },
             ),
+            cx.subscribe_in(&cloud_passphrase_input, window, |this, input, ev, _, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    this.state.cloud_sync_passphrase = input.read(cx).value().to_string();
+                }
+            }),
             cx.subscribe_in(
                 &typing_answer_input,
                 window,
@@ -269,11 +283,39 @@ impl KotoAppView {
             typing_answer_input,
             user_note_input,
             grammar_search_input,
+            cloud_passphrase_input,
+            kanji_canvas_bounds,
             dict_search_task: None,
             spotlight_search_task: None,
             grammar_search_task: None,
+            exam_timer_task: None,
             _subscriptions: subscriptions,
         }
+    }
+
+    pub fn ensure_exam_timer_running(&mut self, cx: &mut Context<Self>) {
+        self.exam_timer_task = Some(cx.spawn(async move |view, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let keep_going = view
+                    .update(cx, |v, cx| {
+                        if v.state.exam_session.is_none() || v.state.exam_result.is_some() {
+                            return false;
+                        }
+                        if v.state.exam_remaining_secs() == 0 {
+                            v.state.finish_mock_exam();
+                            cx.notify();
+                            return false;
+                        }
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
+        }));
     }
 
     pub fn process_platform_events(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -345,6 +387,11 @@ impl KotoAppView {
                 .is_focused(window)
             || self
                 .grammar_search_input
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+            || self
+                .cloud_passphrase_input
                 .read(cx)
                 .focus_handle(cx)
                 .is_focused(window)
@@ -712,12 +759,16 @@ impl Render for KotoAppView {
             }))
             .on_action(cx.listener(|this, _: &CloseOverlay, window, cx| {
                 if this.state.spotlight_open
+                    || this.state.placement_open
+                    || this.state.legal_modal_open
                     || this.state.lesson_picker_open
                     || this.state.fc_lesson_picker_open
                     || this.state.quiz_lesson_picker_open
                 {
                     let was_spotlight = this.state.spotlight_open;
                     this.state.spotlight_open = false;
+                    this.state.placement_open = false;
+                    this.state.legal_modal_open = false;
                     this.state.lesson_picker_open = false;
                     this.state.fc_lesson_picker_open = false;
                     this.state.quiz_lesson_picker_open = false;
@@ -825,7 +876,7 @@ impl Render for KotoAppView {
                             cx.notify();
                         }
                     }
-                    PracticeSubMode::Typing => {}
+                    PracticeSubMode::Typing | PracticeSubMode::MockExam => {}
                 }
             }))
             .relative()

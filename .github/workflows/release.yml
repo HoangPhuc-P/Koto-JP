@@ -224,7 +224,7 @@ jobs:
           else
             echo "Skipping keystore decode (ANDROID_KEYSTORE_BASE64 not configured)."
           fi
-      - name: Test & assemble signed release APK and AAB
+      - name: Test & assemble play AAB and sideload release APK
         working-directory: appandroid-kt
         env:
           ANDROID_KEYSTORE_PATH: keystore/kotojp-release.jks
@@ -233,15 +233,27 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew testReleaseUnitTest assembleRelease bundleRelease --no-daemon
+          ./gradlew testPlayReleaseUnitTest testSideloadReleaseUnitTest bundlePlayRelease assembleSideloadRelease --no-daemon
+      - name: Verify playRelease manifest excludes REQUEST_INSTALL_PACKAGES
+        run: |
+          PLAY_MANIFEST="appandroid-kt/app/build/intermediates/merged_manifests/playRelease/processPlayReleaseManifest/AndroidManifest.xml"
+          if [ ! -f "$PLAY_MANIFEST" ]; then
+            PLAY_MANIFEST=$(find appandroid-kt/app/build/intermediates/merged_manifests/playRelease -name AndroidManifest.xml | head -n 1)
+          fi
+          test -f "$PLAY_MANIFEST" || (echo "ERROR: playRelease merged manifest not found" && exit 1)
+          if grep -q "REQUEST_INSTALL_PACKAGES" "$PLAY_MANIFEST"; then
+            echo "ERROR: playRelease manifest MUST NOT contain REQUEST_INSTALL_PACKAGES!"
+            exit 1
+          fi
+          echo "[OK] playRelease manifest contains zero REQUEST_INSTALL_PACKAGES."
       - name: Verify APK signature & stage artifacts
         env:
           HAS_ANDROID_KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         run: |
           mkdir -p dist
-          AAB_PATH="appandroid-kt/app/build/outputs/bundle/release/app-release.aab"
+          AAB_PATH="appandroid-kt/app/build/outputs/bundle/playRelease/app-play-release.aab"
           if [ "$HAS_ANDROID_KS" = "true" ]; then
-            APK_PATH="appandroid-kt/app/build/outputs/apk/release/app-release.apk"
+            APK_PATH="appandroid-kt/app/build/outputs/apk/sideload/release/app-sideload-release.apk"
             APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)
             if [ -z "$APKSIGNER" ]; then
               echo "ERROR: apksigner not found under Android SDK build-tools."
@@ -249,7 +261,7 @@ jobs:
             fi
             "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
           else
-            APK_PATH="appandroid-kt/app/build/outputs/apk/release/app-release-unsigned.apk"
+            APK_PATH="appandroid-kt/app/build/outputs/apk/sideload/release/app-sideload-release-unsigned.apk"
           fi
           cp "$APK_PATH" dist/KotoJP-android.apk
           cp "$AAB_PATH" dist/KotoJP-android.aab

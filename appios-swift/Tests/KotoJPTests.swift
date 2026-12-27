@@ -153,4 +153,64 @@ final class KotoJPTests: XCTestCase {
         // Nakadaka [2]: L H L (particle L)
         XCTAssertEqual(PitchAccentView.pitchLevels(moraCount: 3, accent: 2), [false, true, false, false])
     }
+
+    // MARK: - v4.2.0 Model & Cloud Sync Logic Tests
+
+    func testPracticeSubModeAndCourseSegmentIncludeNewModes() {
+        XCTAssertEqual(PracticeSubMode.allCases.count, 4)
+        XCTAssertTrue(PracticeSubMode.allCases.contains(.mockExam))
+        XCTAssertEqual(PracticeSubMode.mockExam.title, "Thi thử JLPT")
+
+        XCTAssertEqual(CourseSegment.allCases.count, 4)
+        XCTAssertTrue(CourseSegment.allCases.contains(.reading))
+        XCTAssertEqual(CourseSegment.reading.title, "Đọc hiểu")
+
+        XCTAssertEqual(GrammarQuizModeOption.meaning.rawValue, "meaning")
+        XCTAssertEqual(GrammarQuizModeOption.fillBlank.rawValue, "fill_blank")
+    }
+
+    func testCloudSyncTargetFilenameSelection() {
+        XCTAssertEqual(
+            CloudFolderSyncManager.targetFilename(forPassphrase: nil),
+            CloudFolderSyncManager.plainBackupFilename
+        )
+        XCTAssertEqual(
+            CloudFolderSyncManager.targetFilename(forPassphrase: "   "),
+            CloudFolderSyncManager.plainBackupFilename
+        )
+        XCTAssertEqual(
+            CloudFolderSyncManager.targetFilename(forPassphrase: "secret-pass"),
+            CloudFolderSyncManager.encryptedBackupFilename
+        )
+    }
+
+    func testCloudSyncAtomicWriteAndReadRoundTrip() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kotojp-cloud-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        XCTAssertNil(try CloudFolderSyncManager.readExistingBackup(in: tempDir))
+
+        let plainURL = tempDir.appendingPathComponent(CloudFolderSyncManager.plainBackupFilename)
+        try CloudFolderSyncManager.writeAtomically(content: "{\"version\":1}", to: plainURL)
+        XCTAssertEqual(try CloudFolderSyncManager.readExistingBackup(in: tempDir), "{\"version\":1}")
+
+        // Overwrite atomically
+        try CloudFolderSyncManager.writeAtomically(content: "{\"version\":2}", to: plainURL)
+        XCTAssertEqual(try CloudFolderSyncManager.readExistingBackup(in: tempDir), "{\"version\":2}")
+
+        // Encrypted file takes precedence over plaintext when both exist
+        let encURL = tempDir.appendingPathComponent(CloudFolderSyncManager.encryptedBackupFilename)
+        try CloudFolderSyncManager.writeAtomically(content: "KOTOENC1:payload", to: encURL)
+        XCTAssertEqual(try CloudFolderSyncManager.readExistingBackup(in: tempDir), "KOTOENC1:payload")
+    }
+
+    func testAppSettingsStateDefaultsForV42() {
+        let settings = AppSettingsState()
+        XCTAssertFalse(settings.cloudSyncEncrypted)
+        XCTAssertFalse(settings.advancedSrsExpanded)
+        XCTAssertEqual(settings.dailyGoal, 20)
+        XCTAssertEqual(settings.fsrsRetention, 0.90, accuracy: 0.001)
+    }
 }

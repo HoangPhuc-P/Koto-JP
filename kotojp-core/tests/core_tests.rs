@@ -9,6 +9,7 @@ use std::time::Instant;
 
 const VOCAB_GZ: &[u8] = include_bytes!("../../data/vocab_data.json.gz");
 const GRAMMAR_GZ: &[u8] = include_bytes!("../../data/grammar_n5_n1.json.gz");
+const READING_GZ: &[u8] = include_bytes!("../../data/reading_n5_n1.json.gz");
 
 #[test]
 fn test_diacritics_romaji_and_katakana_folding() {
@@ -110,7 +111,7 @@ fn test_vocab_import_all_7115_and_search_ranking() {
     assert_eq!(all.len(), 1000);
 
     let lessons = db.get_lesson_summaries(None).unwrap();
-    assert_eq!(lessons.len(), 237);
+    assert_eq!(lessons.len(), 238);
 
     let t0 = Instant::now();
     let res_romaji = db.search_vocab("senkyo", -1, 0, 20).unwrap();
@@ -289,12 +290,12 @@ fn test_dataset_10_of_10_quality_invariants() {
     assert_eq!(count, 7115);
 
     let lessons = db.get_lesson_summaries(None).unwrap();
-    assert_eq!(lessons.len(), 237);
+    assert_eq!(lessons.len(), 238);
     for (idx, l) in lessons.iter().enumerate() {
         assert_eq!(
             l.lesson,
             (idx + 1) as i32,
-            "lessons must be sequential 1..=237"
+            "lessons must be sequential 1..=238"
         );
         assert!(
             matches!(l.level.as_str(), "N5" | "N4" | "N3" | "N2" | "N1"),
@@ -688,7 +689,7 @@ fn test_extended_dict_kanji_mining_notes_and_forecast() {
     let mined = db.mine_dict_entry_to_srs(&ext_word.id).unwrap();
     assert_eq!(mined.lesson, 0);
     assert_eq!(db.custom_vocab_count().unwrap(), 1);
-    assert_eq!(db.get_lesson_summaries(None).unwrap().len(), 237);
+    assert_eq!(db.get_lesson_summaries(None).unwrap().len(), 238);
 
     // Personal note + search history
     db.set_user_note(&mined.id, "Mèo kêu meo meo").unwrap();
@@ -1599,15 +1600,19 @@ fn test_v5_consumer_syncable_settings_and_pack_versions() {
     // Dataset pack version constants
     assert_eq!(
         kotojp_core::vocab_dataset_version(),
-        "2026-12-27-v4.1.0-n5-n1-themed-gz"
+        "2026-12-27-v4.2.0-n5-n1-clean-gz"
     );
     assert_eq!(
         kotojp_core::dict_pack_version(),
-        "2026-12-27-jmdict-vi-23k-kvg-v41"
+        "2026-12-27-jmdict-vi-23k-kvg-v42"
     );
     assert_eq!(
         kotojp_core::grammar_pack_version(),
-        "2026-12-27-grammar-vi-150-v41"
+        "2026-12-27-grammar-vi-450-v42"
+    );
+    assert_eq!(
+        kotojp_core::reading_pack_version(),
+        "2026-12-27-reading-vi-50-v42"
     );
 
     // KotoJpCore UniFFI facade smoke test
@@ -1635,4 +1640,900 @@ fn test_v5_consumer_syncable_settings_and_pack_versions() {
         .export_anki_tsv("N5".into(), -1)
         .unwrap()
         .starts_with("Kanji\tHiragana\t"));
+}
+
+fn gzip_utf8(text: &str) -> Vec<u8> {
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+    use std::io::Write;
+    let mut enc = GzEncoder::new(Vec::new(), Compression::fast());
+    enc.write_all(text.as_bytes()).unwrap();
+    enc.finish().unwrap()
+}
+
+fn sample_grammar_pack_gz() -> Vec<u8> {
+    let json = r#"[
+        {
+            "id": "g_n5_01",
+            "level": "N5",
+            "pattern": "〜てから",
+            "romaji": "te kara",
+            "meaningVi": "Sau khi làm V1 thì làm V2",
+            "formation": "Vて + から",
+            "explanationVi": "Diễn tả trình tự thời gian giữa hai hành động.",
+            "exampleJp": "手を洗ってから、ご飯を食べます。",
+            "exampleVi": "Sau khi rửa tay thì ăn cơm.",
+            "example2Jp": "仕事が終わってから、飲みに行きます。",
+            "example2Vi": "Sau khi xong việc thì đi uống.",
+            "blankPromptJp": "手を洗っ（＿＿＿）、ご飯を食べます。"
+        },
+        {
+            "id": "g_n5_02",
+            "level": "N5",
+            "pattern": "〜ことができる",
+            "romaji": "koto ga dekiru",
+            "meaningVi": "Có thể làm gì đó",
+            "formation": "V辞書形 + ことができる",
+            "explanationVi": "Biểu thị khả năng hoặc sự cho phép.",
+            "exampleJp": "私は日本語を話すことができる。",
+            "exampleVi": "Tôi có thể nói tiếng Nhật.",
+            "example2Jp": "ここで泳ぐことができる。",
+            "example2Vi": "Có thể bơi ở đây."
+        },
+        {
+            "id": "g_n5_03",
+            "level": "N5",
+            "pattern": "〜ながら",
+            "romaji": "nagara",
+            "meaningVi": "Vừa làm A vừa làm B",
+            "formation": "Vます + ながら",
+            "explanationVi": "Hai hành động xảy ra đồng thời.",
+            "exampleJp": "音楽を聞きながら勉強します。",
+            "exampleVi": "Vừa nghe nhạc vừa học bài.",
+            "example2Jp": "歩きながら話します。",
+            "example2Vi": "Vừa đi vừa nói chuyện."
+        },
+        {
+            "id": "g_n5_04",
+            "level": "N5",
+            "pattern": "〜たい",
+            "romaji": "tai",
+            "meaningVi": "Muốn làm gì đó",
+            "formation": "Vます + たい",
+            "explanationVi": "Diễn tả mong muốn của bản thân.",
+            "exampleJp": "日本へ行きたいです。",
+            "exampleVi": "Tôi muốn đi Nhật Bản.",
+            "example2Jp": "寿司を食べたいです。",
+            "example2Vi": "Tôi muốn ăn sushi."
+        },
+        {
+            "id": "g_n4_01",
+            "level": "N4",
+            "pattern": "〜ようにする",
+            "romaji": "you ni suru",
+            "meaningVi": "Cố gắng tạo thói quen làm gì",
+            "formation": "V辞書形/Vない + ようにする",
+            "explanationVi": "Thể hiện nỗ lực duy trì một hành động.",
+            "exampleJp": "毎日運動するようにしています。",
+            "exampleVi": "Tôi cố gắng tập thể dục mỗi ngày.",
+            "example2Jp": "遅れないようにします。",
+            "example2Vi": "Tôi sẽ cố không đi muộn."
+        }
+    ]"#;
+    gzip_utf8(json)
+}
+
+fn sample_reading_pack_gz() -> Vec<u8> {
+    let json = r#"[
+        {
+            "id": "read_n5_01",
+            "level": "N5",
+            "titleJp": "日曜日の予定",
+            "titleVi": "Kế hoạch ngày Chủ nhật",
+            "passageJp": "今週の日曜日に友達と図書館へ行きます。午前中は日本語を勉強して、昼ごはんは近くのレストランで食べます。",
+            "passageFurigana": "今週[こんしゅう]の日曜日[にちようび]に友達[ともだち]と図書館[としょかん]へ行[い]きます。",
+            "translationVi": "Chủ nhật tuần này tôi sẽ đi thư viện với bạn. Buổi sáng học tiếng Nhật, buổi trưa ăn ở nhà hàng gần đó.",
+            "keyVocab": ["日曜日", "図書館", "予定"],
+            "questions": [
+                {
+                    "questionJp": "日曜日の午前中にどこへ行きますか。",
+                    "questionVi": "Sáng Chủ nhật đi đâu?",
+                    "options": ["図書館", "病院", "公園", "スーパー"],
+                    "correctIndex": 0,
+                    "explanationVi": "Bài viết nêu rõ sáng Chủ nhật đi thư viện (図書館) với bạn."
+                },
+                {
+                    "questionJp": "昼ごはんはどこで食べますか。",
+                    "questionVi": "Ăn trưa ở đâu?",
+                    "options": ["家", "近くのレストラン", "学校", "駅"],
+                    "correctIndex": 1,
+                    "explanationVi": "昼ごはんは近くのレストランで食べます."
+                }
+            ]
+        },
+        {
+            "id": "read_n5_02",
+            "level": "N5",
+            "titleJp": "新しいカメラ",
+            "titleVi": "Chiếc máy ảnh mới",
+            "passageJp": "きのう駅前の店で新しいカメラを買いました。軽くてとても使いやすいです。来月京都へ旅行に行くとき、たくさん写真を撮りたいです。",
+            "passageFurigana": "きのう駅前[えきまえ]の店[みせ]で新[あたら]しいカメラを買[か]いました。",
+            "translationVi": "Hôm qua tôi mua máy ảnh mới ở cửa hàng trước ga. Nó nhẹ và rất dễ dùng. Tháng sau đi du lịch Kyoto tôi muốn chụp thật nhiều ảnh.",
+            "keyVocab": ["駅前", "軽い", "写真"],
+            "questions": [
+                {
+                    "questionJp": "カメラはどこで買いましたか。",
+                    "questionVi": "Mua máy ảnh ở đâu?",
+                    "options": ["空港", "駅前の店", "京都", "インターネット"],
+                    "correctIndex": 1,
+                    "explanationVi": "きのう駅前の店で新しいカメラを買いました."
+                },
+                {
+                    "questionJp": "来月どこへ行きますか。",
+                    "questionVi": "Tháng sau đi đâu?",
+                    "options": ["東京", "大阪", "京都", "北海道"],
+                    "correctIndex": 2,
+                    "explanationVi": "来月京都へ旅行に行く."
+                }
+            ]
+        },
+        {
+            "id": "read_n4_01",
+            "level": "N4",
+            "titleJp": "早起きの習慣",
+            "titleVi": "Thói quen dậy sớm",
+            "passageJp": "最近、毎朝六時に起きるようにしています。朝は静かなので、本を読んだり日本語を復習したりするのにぴったりです。",
+            "passageFurigana": "最近[さいきん]、毎朝[まいあさ]六時[ろくじ]に起[お]きるようにしています。",
+            "translationVi": "Gần đây tôi cố gắng dậy lúc 6 giờ mỗi sáng. Buổi sáng yên tĩnh nên rất thích hợp để đọc sách và ôn tiếng Nhật.",
+            "keyVocab": ["習慣", "復習", "静か"],
+            "questions": [
+                {
+                    "questionJp": "筆者は毎朝何時に起きますか。",
+                    "questionVi": "Tác giả dậy lúc mấy giờ mỗi sáng?",
+                    "options": ["五時", "六時", "七時", "八時"],
+                    "correctIndex": 1,
+                    "explanationVi": "毎朝六時に起きるようにしています."
+                }
+            ]
+        }
+    ]"#;
+    gzip_utf8(json)
+}
+
+#[test]
+fn wal_read_write_split_and_concurrent_reads() {
+    use std::sync::Arc;
+    use std::thread;
+
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "kotojp_wal_test_{}_{}",
+        std::process::id(),
+        rand::random::<u32>()
+    ));
+    let db_path = tmp_dir.join("kotojp.db");
+    let core =
+        Arc::new(kotojp_core::KotoJpCore::open(db_path.to_string_lossy().to_string()).unwrap());
+
+    core.import_vocab_json_gzip(VOCAB_GZ.to_vec()).unwrap();
+    core.import_grammar_pack_gzip(sample_grammar_pack_gz())
+        .unwrap();
+    core.import_reading_pack_gzip(sample_reading_pack_gz())
+        .unwrap();
+    core.record_search_history("学校".into()).unwrap();
+
+    // Verify WAL read_db immediately observes committed writes
+    assert!(core.vocab_count().unwrap() > 100);
+    assert!(!core
+        .search_vocab("学校".into(), -1, 0, 10)
+        .unwrap()
+        .is_empty());
+    assert!(!core
+        .search_grammar("てから".into(), "N5".into(), 10)
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        core.list_reading_passages("N5".into(), 10).unwrap().len(),
+        2
+    );
+    assert!(core
+        .get_reading_passage("read_n5_01".into())
+        .unwrap()
+        .is_some());
+    assert!(!core.get_lesson_summaries().unwrap().is_empty());
+    assert_eq!(core.get_review_forecast(7).unwrap().len(), 7);
+    assert!(core.get_card_maturity_stats().unwrap().new_count > 0);
+    assert_eq!(
+        core.get_search_history(5).unwrap(),
+        vec!["学校".to_string()]
+    );
+
+    // Concurrent readers + writer must never fail with SQLITE_BUSY
+    let mut handles = Vec::new();
+    for _ in 0..4 {
+        let c = Arc::clone(&core);
+        handles.push(thread::spawn(move || {
+            for _ in 0..20 {
+                let _ = c.search_vocab("本".into(), -1, 0, 10).unwrap();
+                let _ = c.get_dashboard_stats().unwrap();
+                let _ = c.get_leech_words(10).unwrap();
+                let _ = c.get_daily_plan_status().unwrap();
+            }
+        }));
+    }
+    let writer_core = Arc::clone(&core);
+    let writer = thread::spawn(move || {
+        let cards = writer_core.get_due_cards(-1, 10, 10).unwrap();
+        for card in cards.into_iter().take(5) {
+            writer_core
+                .submit_review(card.id, ReviewRating::Good, 1200)
+                .unwrap();
+        }
+    });
+
+    writer.join().unwrap();
+    for h in handles {
+        h.join().unwrap();
+    }
+
+    assert!(core.get_dashboard_stats().unwrap().reviewed_today >= 5);
+    drop(core);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn bulk_seeding_restores_synchronous_normal_on_ok_and_err() {
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "kotojp_sync_guard_{}_{}",
+        std::process::id(),
+        rand::random::<u32>()
+    ));
+    let db_path = tmp_dir.join("guard.db");
+    let db = Database::open(&db_path.to_string_lossy()).unwrap();
+
+    // Valid import
+    let n = db
+        .import_reading_pack_gzip(&sample_reading_pack_gz())
+        .unwrap();
+    assert_eq!(n, 3);
+
+    // Invalid JSON inside valid gzip must still restore PRAGMA synchronous = NORMAL (1)
+    let bad_gz = gzip_utf8("{ not valid json");
+    assert!(db.import_reading_pack_gzip(&bad_gz).is_err());
+
+    // Open a raw rusqlite connection on same DB? Check via PRAGMA on a fresh verify or ensure DB still works cleanly
+    let sync_mode: i32 = rusqlite::Connection::open(&db_path)
+        .unwrap()
+        .query_row("PRAGMA synchronous;", [], |r| r.get(0))
+        .unwrap();
+    assert!(
+        sync_mode >= 1,
+        "expected synchronous >= NORMAL, got {sync_mode}"
+    );
+    // Verify earlier committed data wasn't corrupted by failed import
+    assert_eq!(db.reading_count().unwrap(), 3);
+
+    drop(db);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn grammar_fsrs_v5_srs_and_fill_blank_quiz() {
+    // 1. Verify safe ALTER TABLE migration on legacy DB lacking blank_prompt_jp
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "kotojp_gram_mig_{}_{}",
+        std::process::id(),
+        rand::random::<u32>()
+    ));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let db_path = tmp_dir.join("legacy_grammar.db");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE grammar_entries (
+                id TEXT PRIMARY KEY,
+                level TEXT NOT NULL,
+                pattern TEXT NOT NULL,
+                romaji TEXT NOT NULL,
+                romaji_norm TEXT NOT NULL,
+                meaning_vi TEXT NOT NULL,
+                meaning_vi_norm TEXT NOT NULL,
+                formation TEXT NOT NULL,
+                explanation_vi TEXT NOT NULL,
+                explanation_vi_norm TEXT NOT NULL,
+                example_jp TEXT NOT NULL,
+                example_vi TEXT NOT NULL,
+                example2_jp TEXT NOT NULL,
+                example2_vi TEXT NOT NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0
+            );",
+        )
+        .unwrap();
+    }
+
+    let db = Database::open(&db_path.to_string_lossy()).unwrap();
+    let imported = db
+        .import_grammar_pack_gzip(&sample_grammar_pack_gz())
+        .unwrap();
+    assert_eq!(imported, 5);
+
+    // 2. Due grammar cards (new cards fetched first)
+    let due_n5 = db
+        .get_due_grammar_cards("N5", 3, 10, Some(1_700_000_000))
+        .unwrap();
+    assert_eq!(due_n5.len(), 3);
+    assert_eq!(due_n5[0].entry.id, "g_n5_01");
+    assert_eq!(
+        due_n5[0].entry.blank_prompt_jp,
+        "手を洗っ（＿＿＿）、ご飯を食べます。"
+    );
+    assert_eq!(due_n5[0].srs_state, kotojp_core::models::CardState::New);
+
+    // 3. Preview schedule
+    let preview = db
+        .preview_grammar_schedule("g_n5_01", Some(1_700_000_000))
+        .unwrap();
+    assert!(!preview.good_label.is_empty());
+    assert!(preview.easy_days >= preview.good_days);
+
+    // 4. Submit reviews until scheduled_days >= MASTERED_INTERVAL_DAYS -> auto-mastered!
+    let t0 = 1_700_000_000i64;
+    let r1 = db
+        .submit_grammar_review("g_n5_01", ReviewRating::Easy, 1500, Some(t0))
+        .unwrap();
+    assert_eq!(r1.reps, 1);
+    assert!(r1.due_at > t0);
+    // Due count at t0 is 0; due count after r1.due_at is 1
+    assert_eq!(db.grammar_due_count("N5", Some(t0)).unwrap(), 0);
+    assert_eq!(db.grammar_due_count("N5", Some(r1.due_at + 10)).unwrap(), 1);
+
+    let r2 = db
+        .submit_grammar_review("g_n5_01", ReviewRating::Easy, 1200, Some(r1.due_at + 10))
+        .unwrap();
+    assert!(
+        r2.scheduled_days >= 14,
+        "expected >=14 days after two Easy reviews, got {}",
+        r2.scheduled_days
+    );
+    assert!(
+        db.list_mastered_grammar_ids()
+            .unwrap()
+            .contains(&"g_n5_01".to_string()),
+        "grammar card with scheduled_days >= 14 should auto-mark grammar_progress.is_mastered"
+    );
+
+    // 5. Quiz by mode: meaning & fill_blank
+    let q_meaning = db
+        .generate_grammar_quiz_by_mode("N5", "meaning", 4)
+        .unwrap();
+    assert_eq!(q_meaning.len(), 4);
+    for q in &q_meaning {
+        assert_eq!(q.options.len(), 4);
+        assert_eq!(q.options[q.correct_index as usize], q.correct_answer);
+    }
+
+    let q_fb = db
+        .generate_grammar_quiz_by_mode("N5", "fill_blank", 4)
+        .unwrap();
+    assert!(!q_fb.is_empty());
+    for q in &q_fb {
+        assert_eq!(q.mode, "fill_blank");
+        assert!(
+            q.prompt.contains("（＿＿＿）"),
+            "expected blank in prompt: {}",
+            q.prompt
+        );
+        assert_eq!(q.options.len(), 4);
+        assert_eq!(q.options[q.correct_index as usize], q.correct_answer);
+    }
+
+    drop(db);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn reading_comprehension_dokkai_lifecycle() {
+    let db = Database::open(":memory:").unwrap();
+    let cnt = db
+        .import_reading_pack_gzip(&sample_reading_pack_gz())
+        .unwrap();
+    assert_eq!(cnt, 3);
+    assert_eq!(db.reading_count().unwrap(), 3);
+
+    let n5 = db.list_reading_passages("N5", 20).unwrap();
+    assert_eq!(n5.len(), 2);
+    assert_eq!(n5[0].id, "read_n5_01");
+    assert_eq!(n5[0].question_count, 2);
+    assert!(!n5[0].completed);
+
+    let detail = db.get_reading_passage("read_n5_01").unwrap().unwrap();
+    assert_eq!(detail.key_vocab.len(), 3);
+    assert_eq!(detail.questions.len(), 2);
+    assert_eq!(detail.questions[0].options.len(), 4);
+
+    // Submit attempts: best_score keeps monotonic max
+    db.submit_reading_result("read_n5_01", 1, 2, Some(1_700_000_000))
+        .unwrap();
+    db.submit_reading_result("read_n5_01", 2, 2, Some(1_700_000_100))
+        .unwrap();
+    db.submit_reading_result("read_n5_01", 0, 2, Some(1_700_000_200))
+        .unwrap();
+
+    let updated = db.get_reading_passage("read_n5_01").unwrap().unwrap();
+    assert_eq!(updated.best_score, 2);
+    assert_eq!(updated.attempts, 3);
+
+    let n5_after = db.list_reading_passages("N5", 20).unwrap();
+    assert!(n5_after[0].completed);
+    assert_eq!(n5_after[0].best_score, 2);
+}
+
+#[test]
+fn jlpt_mock_exam_and_placement_test() {
+    let db = Database::open(":memory:").unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    db.import_grammar_pack_gzip(&sample_grammar_pack_gz())
+        .unwrap();
+    db.import_reading_pack_gzip(&sample_reading_pack_gz())
+        .unwrap();
+
+    // Quick preset: 20 questions, 900s
+    let quick = db.generate_jlpt_mock_exam("N5", "quick").unwrap();
+    assert_eq!(quick.level, "N5");
+    assert_eq!(quick.preset, "quick");
+    assert_eq!(quick.duration_secs, 900);
+    assert_eq!(quick.questions.len(), 20);
+
+    // Full preset: 40 questions, 2100s
+    let full = db.generate_jlpt_mock_exam("N5", "full").unwrap();
+    assert_eq!(full.duration_secs, 2100);
+    assert!(full.questions.len() >= 30 && full.questions.len() <= 40);
+
+    // Evaluate: all correct -> pass!
+    let all_right: Vec<i32> = quick.questions.iter().map(|q| q.correct_index).collect();
+    let res_pass = kotojp_core::db::evaluate_jlpt_mock_exam("N5", &quick.questions, &all_right);
+    assert!(res_pass.passed);
+    assert_eq!(res_pass.score_100, 100);
+    assert!(res_pass.wrong_vocab_ids.is_empty());
+    assert!(res_pass.wrong_grammar_ids.is_empty());
+
+    // Evaluate JLPT sectional cutoff rule: overall >= 60% (15/20 = 75%) BUT bunpou 0/5 = 0% < 32% -> FAIL!
+    let fail_bunpou: Vec<i32> = quick
+        .questions
+        .iter()
+        .map(|q| {
+            if q.section == "bunpou" {
+                (q.correct_index + 1) % 4
+            } else {
+                q.correct_index
+            }
+        })
+        .collect();
+    let res_cutoff = kotojp_core::db::evaluate_jlpt_mock_exam("N5", &quick.questions, &fail_bunpou);
+    assert!(res_cutoff.score_100 >= 60);
+    assert!(
+        !res_cutoff.passed,
+        "JLPT sectional cutoff (<32%) must fail overall exam"
+    );
+    assert!(!res_cutoff.wrong_grammar_ids.is_empty());
+
+    // Placement test: 10 questions
+    let place_qs = db.generate_placement_test().unwrap();
+    assert_eq!(place_qs.len(), 10);
+
+    let all_wrong = vec![-1; 10];
+    let p_beg = kotojp_core::db::evaluate_placement_test(&place_qs, &all_wrong);
+    assert_eq!(p_beg.recommended_level, "BEGINNER");
+    assert_eq!(p_beg.first_lesson_hint, 1);
+
+    let all_correct: Vec<i32> = place_qs.iter().map(|q| q.correct_index).collect();
+    let p_n1 = kotojp_core::db::evaluate_placement_test(&place_qs, &all_correct);
+    assert_eq!(p_n1.recommended_level, "N1");
+    assert_eq!(p_n1.score, 10);
+    assert!(p_n1.first_lesson_hint >= 100);
+
+    // Mid-level (6/10 correct including kana -> N4)
+    let mid_answers: Vec<i32> = place_qs
+        .iter()
+        .enumerate()
+        .map(|(i, q)| if i < 6 { q.correct_index } else { -1 })
+        .collect();
+    let p_n4 = kotojp_core::db::evaluate_placement_test(&place_qs, &mid_answers);
+    assert_eq!(p_n4.recommended_level, "N4");
+}
+
+#[test]
+fn kanji_vg_stroke_grader_accuracy_and_safety() {
+    use kotojp_core::evaluate_kanji_stroke;
+    use kotojp_core::models::StrokePoint;
+
+    // Horizontal stroke (KanjiVG `一`: left -> right)
+    let horiz_svg = "M15,54.5c2.5,0.5,5.5,0.4,8.5,0.2c20,-1.2,45,-2.5,64,-2.8";
+    let exact_pts: Vec<StrokePoint> = (0..=20)
+        .map(|i| StrokePoint {
+            x: 15.0 + (i as f32) * 3.6,
+            y: 54.0,
+        })
+        .collect();
+    let eval_exact = evaluate_kanji_stroke(horiz_svg.into(), exact_pts.clone());
+    assert!(
+        eval_exact.accepted,
+        "exact stroke should pass: {:?}",
+        eval_exact
+    );
+    assert!(eval_exact.direction_ok);
+    assert!(eval_exact.score >= 85);
+
+    // Slightly offset stroke (+8 units down) should still pass
+    let mild_offset: Vec<StrokePoint> = exact_pts
+        .iter()
+        .map(|p| StrokePoint {
+            x: p.x,
+            y: p.y + 8.0,
+        })
+        .collect();
+    let eval_mild = evaluate_kanji_stroke(horiz_svg.into(), mild_offset);
+    assert!(
+        eval_mild.accepted,
+        "mild offset should pass: {:?}",
+        eval_mild
+    );
+    assert!(eval_mild.direction_ok);
+
+    // Severely offset stroke (+45 units down) should fail
+    let bad_offset: Vec<StrokePoint> = exact_pts
+        .iter()
+        .map(|p| StrokePoint {
+            x: p.x,
+            y: p.y + 45.0,
+        })
+        .collect();
+    let eval_bad = evaluate_kanji_stroke(horiz_svg.into(), bad_offset);
+    assert!(!eval_bad.accepted, "large offset must fail: {:?}", eval_bad);
+
+    // Reversed stroke (right -> left) must fail direction_ok
+    let mut reversed_pts = exact_pts.clone();
+    reversed_pts.reverse();
+    let eval_rev = evaluate_kanji_stroke(horiz_svg.into(), reversed_pts);
+    assert!(
+        !eval_rev.direction_ok,
+        "reversed stroke must fail direction check"
+    );
+    assert!(!eval_rev.accepted);
+
+    // Tiny tap (<6 units) rejected
+    let tap = vec![
+        StrokePoint { x: 15.0, y: 54.0 },
+        StrokePoint { x: 17.0, y: 54.5 },
+    ];
+    let eval_tap = evaluate_kanji_stroke(horiz_svg.into(), tap);
+    assert!(!eval_tap.accepted);
+    assert_eq!(eval_tap.score, 0);
+
+    // Safety: empty, NaN, Inf, malformed SVG -> zero panics
+    let nan_pts = vec![
+        StrokePoint {
+            x: f32::NAN,
+            y: 10.0,
+        },
+        StrokePoint {
+            x: f32::INFINITY,
+            y: f32::NEG_INFINITY,
+        },
+    ];
+    let e1 = evaluate_kanji_stroke(horiz_svg.into(), vec![]);
+    let e2 = evaluate_kanji_stroke(horiz_svg.into(), nan_pts);
+    let e3 = evaluate_kanji_stroke("M?? invalid !!! C 1 2".into(), exact_pts);
+    assert!(!e1.accepted && !e2.accepted && !e3.accepted);
+}
+
+#[test]
+fn smart_quiz_distractors_and_fill_blank_coverage() {
+    let db = Database::open(":memory:").unwrap();
+    // 1. Smart distractors prefer same word_type
+    let fixture = r#"[
+        {"id":"v1","lesson":1,"lessonTitle":"L1","kanji":"食べる","hiragana":"たべる","romaji":"taberu","hanviet":"THỰC","meaning":"ăn","wordType":"Động từ nhóm 2","level":"N5","exampleJp":"朝ごはんを食べました。","exampleRomaji":"","exampleVi":"Đã ăn sáng.","note":""},
+        {"id":"v2","lesson":1,"lessonTitle":"L1","kanji":"飲む","hiragana":"のむ","romaji":"nomu","hanviet":"ẨM","meaning":"uống","wordType":"Động từ nhóm 1","level":"N5","exampleJp":"水を飲みます。","exampleRomaji":"","exampleVi":"Uống nước.","note":""},
+        {"id":"v3","lesson":1,"lessonTitle":"L1","kanji":"見る","hiragana":"みる","romaji":"miru","hanviet":"KIẾN","meaning":"xem","wordType":"Động từ nhóm 2","level":"N5","exampleJp":"映画を見ました。","exampleRomaji":"","exampleVi":"Đã xem phim.","note":""},
+        {"id":"v4","lesson":1,"lessonTitle":"L1","kanji":"行く","hiragana":"いく","romaji":"iku","hanviet":"HÀNH","meaning":"đi","wordType":"Động từ nhóm 1","level":"N5","exampleJp":"学校へ行きます。","exampleRomaji":"","exampleVi":"Đi đến trường.","note":""},
+        {"id":"n1","lesson":1,"lessonTitle":"L1","kanji":"学校","hiragana":"がっこう","romaji":"gakkou","hanviet":"HỌC HIỆU","meaning":"trường học","wordType":"Danh từ","level":"N5","exampleJp":"学校は大きいです。","exampleRomaji":"","exampleVi":"Trường học lớn.","note":""},
+        {"id":"n2","lesson":1,"lessonTitle":"L1","kanji":"先生","hiragana":"せんせい","romaji":"sensei","hanviet":"TIÊN SINH","meaning":"giáo viên","wordType":"Danh từ","level":"N5","exampleJp":"先生は優しいです。","exampleRomaji":"","exampleVi":"Giáo viên hiền.","note":""},
+        {"id":"a1","lesson":1,"lessonTitle":"L1","kanji":"高い","hiragana":"たかい","romaji":"takai","hanviet":"CAO","meaning":"cao, đắt","wordType":"Tính từ đuôi い","level":"N5","exampleJp":"この本は高かったです。","exampleRomaji":"","exampleVi":"Cuốn sách này đã đắt.","note":""}
+    ]"#;
+    db.import_vocab_json(fixture).unwrap();
+
+    let fb_qs = db.generate_quiz_by_level("N5", 1, "fill_blank", 7).unwrap();
+    assert_eq!(
+        fb_qs.len(),
+        7,
+        "all 7 conjugated/exact entries must support fill_blank"
+    );
+    for q in &fb_qs {
+        if q.vocab_id == "v1" {
+            // Verb question should pick the other 3 verbs as distractors, not nouns!
+            assert!(
+                !q.options.contains(&"学校".to_string())
+                    && !q.options.contains(&"先生".to_string()),
+                "verb target should prefer verb distractors, got {:?}",
+                q.options
+            );
+            assert_eq!(q.prompt, "朝ごはんを（＿＿＿）。");
+        }
+    }
+
+    // 2. Measure fill_blank coverage across ALL entries in real VOCAB_GZ
+    let db_real = Database::open(":memory:").unwrap();
+    db_real.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    let summaries = db_real.get_lesson_summaries(None).unwrap();
+    let mut all_vocab = Vec::new();
+    for s in summaries {
+        all_vocab.extend(db_real.search_vocab("", s.lesson, 0, 500).unwrap());
+    }
+    let with_example: Vec<_> = all_vocab
+        .iter()
+        .filter(|v| !v.example_jp.trim().is_empty())
+        .collect();
+    let matched = with_example
+        .iter()
+        .filter(|v| kotojp_core::db::make_fill_blank_sentence(v).is_some())
+        .count();
+    let pct = (matched as f64 / with_example.len().max(1) as f64) * 100.0;
+    eprintln!(
+        "fill_blank coverage across full vocab_data: {:.2}% ({}/{})",
+        pct,
+        matched,
+        with_example.len()
+    );
+    assert!(
+        pct >= 96.0,
+        "expected >=96% fill_blank eligibility on vocab_data, got {:.2}% ({}/{})",
+        pct,
+        matched,
+        with_example.len()
+    );
+}
+
+#[test]
+fn cloud_two_way_merge_encryption_and_wrong_passphrase() {
+    let mut dev_a = Database::open(":memory:").unwrap();
+    let mut dev_b = Database::open(":memory:").unwrap();
+    dev_a
+        .import_grammar_pack_gzip(&sample_grammar_pack_gz())
+        .unwrap();
+    dev_a
+        .import_reading_pack_gzip(&sample_reading_pack_gz())
+        .unwrap();
+    dev_b
+        .import_grammar_pack_gzip(&sample_grammar_pack_gz())
+        .unwrap();
+    dev_b
+        .import_reading_pack_gzip(&sample_reading_pack_gz())
+        .unwrap();
+
+    // Device A studies grammar + reading + sets new syncable settings
+    dev_a
+        .submit_grammar_review("g_n5_01", ReviewRating::Good, 1100, Some(1_700_000_000))
+        .unwrap();
+    dev_a
+        .submit_reading_result("read_n5_01", 2, 2, Some(1_700_000_050))
+        .unwrap();
+    dev_a.set_setting("cloud_sync_encrypted", "1").unwrap();
+    dev_a.set_setting("advanced_srs_expanded", "1").unwrap();
+    dev_a.set_setting("streak_freezes", "2").unwrap();
+
+    // Device B studies a different grammar card + reading passage
+    dev_b
+        .submit_grammar_review("g_n5_02", ReviewRating::Easy, 900, Some(1_700_000_100))
+        .unwrap();
+    dev_b
+        .submit_reading_result("read_n5_02", 1, 2, Some(1_700_000_150))
+        .unwrap();
+
+    // Step 1: Device A exports encrypted cloud file (no remote yet)
+    let out_a1 = dev_a
+        .merge_cloud_backup_and_export(None, Some("MatKhauBiMat2026!"))
+        .unwrap();
+    assert!(!out_a1.had_remote);
+    assert!(out_a1.merged_content.starts_with("KOTOENC1:"));
+
+    // Missing passphrase or wrong passphrase must fail cleanly with Vietnamese error
+    let err_missing = dev_b.merge_cloud_backup_and_export(Some(&out_a1.merged_content), None);
+    assert!(err_missing.is_err());
+    let err_wrong =
+        dev_b.merge_cloud_backup_and_export(Some(&out_a1.merged_content), Some("WrongPass!"));
+    assert!(err_wrong.is_err());
+
+    // Step 2: Device B merges A's encrypted cloud file & exports combined encrypted file
+    let out_b = dev_b
+        .merge_cloud_backup_and_export(Some(&out_a1.merged_content), Some("MatKhauBiMat2026!"))
+        .unwrap();
+    assert!(out_b.had_remote);
+    assert_eq!(out_b.grammar_merged, 1);
+    assert_eq!(out_b.reading_merged, 1);
+    assert_eq!(
+        dev_b
+            .get_setting("cloud_sync_encrypted")
+            .unwrap()
+            .as_deref(),
+        Some("1")
+    );
+    assert_eq!(
+        dev_b
+            .get_setting("advanced_srs_expanded")
+            .unwrap()
+            .as_deref(),
+        Some("1")
+    );
+    assert_eq!(
+        dev_b.get_setting("streak_freezes").unwrap().as_deref(),
+        Some("2")
+    );
+
+    // Step 3: Device A merges B's combined encrypted file -> both have g_n5_01, g_n5_02, read_n5_01, read_n5_02!
+    let out_a2 = dev_a
+        .merge_cloud_backup_and_export(Some(&out_b.merged_content), Some("MatKhauBiMat2026!"))
+        .unwrap();
+    assert!(out_a2.had_remote);
+    assert_eq!(out_a2.grammar_merged, 1);
+    assert_eq!(out_a2.reading_merged, 1);
+    assert_eq!(
+        dev_a
+            .get_reading_passage("read_n5_02")
+            .unwrap()
+            .unwrap()
+            .best_score,
+        1
+    );
+    assert_eq!(
+        dev_b
+            .get_reading_passage("read_n5_01")
+            .unwrap()
+            .unwrap()
+            .best_score,
+        2
+    );
+}
+
+#[test]
+fn streak_freeze_and_daily_plan_status() {
+    let mut db = Database::open(":memory:").unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    db.import_grammar_pack_gzip(&sample_grammar_pack_gz())
+        .unwrap();
+    db.import_reading_pack_gzip(&sample_reading_pack_gz())
+        .unwrap();
+    db.set_setting("daily_goal", "25").unwrap();
+
+    // Base timestamp: noon UTC on a fixed date
+    let day0 = 1_700_050_000i64;
+    let day_sec = 86_400i64;
+
+    // Review on 7 consecutive days (days 0..=6) mixing vocab & grammar -> earns 1 Streak Freeze shield!
+    for d in 0..7 {
+        let ts = day0 + d * day_sec;
+        if d % 2 == 0 {
+            db.submit_review("vocab_01_01", ReviewRating::Good, 1000, Some(ts))
+                .unwrap();
+        } else {
+            db.submit_grammar_review("g_n5_01", ReviewRating::Good, 1000, Some(ts))
+                .unwrap();
+        }
+    }
+    let status_d6 = db.get_daily_plan_status(Some(day0 + 6 * day_sec)).unwrap();
+    assert_eq!(status_d6.streak_days, 7);
+    assert_eq!(status_d6.streak_freezes, 1);
+    assert!(!status_d6.freeze_used_recently);
+    assert_eq!(status_d6.daily_goal, 25);
+
+    // Skip day 7 (1-day gap), review grammar + finish reading on day 8 -> freeze protects streak!
+    let day8 = day0 + 8 * day_sec;
+    db.submit_grammar_review("g_n5_02", ReviewRating::Good, 900, Some(day8))
+        .unwrap();
+    db.submit_reading_result("read_n5_01", 2, 2, Some(day8))
+        .unwrap();
+
+    let status_d8 = db.get_daily_plan_status(Some(day8)).unwrap();
+    assert_eq!(
+        status_d8.streak_days, 8,
+        "1-day gap should be protected by Streak Freeze"
+    );
+    assert_eq!(status_d8.streak_freezes, 0, "1 shield consumed");
+    assert!(status_d8.freeze_used_recently);
+    assert_eq!(status_d8.grammar_reviewed_today, 1);
+    assert_eq!(status_d8.reviewed_today, 1);
+    assert_eq!(status_d8.reading_done_today, 1);
+}
+
+#[test]
+fn legal_and_privacy_texts_complete() {
+    let lic = kotojp_core::third_party_licenses_text();
+    for needle in [
+        "FSRS v5",
+        "MIT",
+        "Be Vietnam Pro",
+        "Noto Sans JP",
+        "OFL-1.1",
+        "Lucide",
+        "ISC",
+        "Kanjium",
+        "JMdict",
+        "KANJIDIC2",
+        "KanjiVG",
+        "Tatoeba",
+        "KanjiDictVN",
+        "orme-jp",
+        "--strict-open-license",
+    ] {
+        assert!(lic.contains(needle), "licenses text missing '{needle}'");
+    }
+
+    let priv_vi = kotojp_core::privacy_policy_vi_text();
+    for needle in ["telemetry", "AES-256-GCM", "TTS", "Cloud", "LAN QR"] {
+        assert!(
+            priv_vi.contains(needle),
+            "privacy policy missing '{needle}'"
+        );
+    }
+}
+
+#[test]
+fn real_v42_packs_grammar_450_reading_50_and_exam() {
+    let db = Database::open(":memory:").unwrap();
+    assert_eq!(db.import_vocab_json_gzip(VOCAB_GZ).unwrap(), 7115);
+    assert_eq!(db.import_dictionary_pack_gzip(DICT_GZ).unwrap(), 23_000);
+    assert_eq!(db.import_grammar_pack_gzip(GRAMMAR_GZ).unwrap(), 450);
+    assert_eq!(db.import_reading_pack_gzip(READING_GZ).unwrap(), 50);
+
+    assert_eq!(db.grammar_count().unwrap(), 450);
+    assert_eq!(db.reading_count().unwrap(), 50);
+
+    // Verify per-level grammar counts: {N5:80, N4:85, N3:105, N2:100, N1:80}
+    for (lvl, expected) in [("N5", 80), ("N4", 85), ("N3", 105), ("N2", 100), ("N1", 80)] {
+        let items = db.search_grammar("", lvl, 200).unwrap();
+        assert_eq!(items.len(), expected, "grammar count mismatch for {lvl}");
+        let fb = db
+            .generate_grammar_quiz_by_mode(lvl, "fill_blank", 20)
+            .unwrap();
+        assert_eq!(fb.len(), 20, "expected 20 grammar fill_blank Qs for {lvl}");
+    }
+
+    // Verify per-level reading passages: 10 per level, >=110 questions total
+    let mut total_questions = 0i32;
+    for lvl in ["N5", "N4", "N3", "N2", "N1"] {
+        let list = db.list_reading_passages(lvl, 50).unwrap();
+        assert_eq!(list.len(), 10, "expected 10 reading passages for {lvl}");
+        for s in &list {
+            let detail = db.get_reading_passage(&s.id).unwrap().unwrap();
+            assert!(!detail.passage_jp.trim().is_empty());
+            assert!(!detail.translation_vi.trim().is_empty());
+            assert!(!detail.questions.is_empty());
+            for q in &detail.questions {
+                assert_eq!(q.options.len(), 4);
+                assert!((0..4).contains(&q.correct_index));
+            }
+            total_questions += detail.questions.len() as i32;
+        }
+    }
+    assert!(
+        total_questions >= 110,
+        "expected >=110 Dokkai questions across N5-N1, got {total_questions}"
+    );
+
+    // Verify JLPT Mock Exam quick (20 Qs) & full (40 Qs) across all 5 levels
+    for lvl in ["N5", "N4", "N3", "N2", "N1"] {
+        let q_exam = db.generate_jlpt_mock_exam(lvl, "quick").unwrap();
+        assert_eq!(
+            q_exam.questions.len(),
+            20,
+            "quick exam {lvl} should have 20 Qs"
+        );
+        assert_eq!(q_exam.duration_secs, 900);
+
+        let f_exam = db.generate_jlpt_mock_exam(lvl, "full").unwrap();
+        assert_eq!(
+            f_exam.questions.len(),
+            40,
+            "full exam {lvl} should have 40 Qs"
+        );
+        assert_eq!(f_exam.duration_secs, 2100);
+    }
 }

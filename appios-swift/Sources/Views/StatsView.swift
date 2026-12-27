@@ -11,6 +11,8 @@ struct StatsView: View {
 
     @State private var ankiExportDoc: AnkiTsvDocument?
     @State private var showAnkiExporter = false
+    @State private var showCloudFolderPicker = false
+    @State private var showAboutLicensesSheet = false
 
     var body: some View {
         let palette = KotoPalette.forScheme(colorScheme)
@@ -44,6 +46,12 @@ struct StatsView: View {
                         vm.showLanSyncSheet = false
                         vm.lanSyncStatus = nil
                     }
+                )
+            }
+            .sheet(isPresented: $showAboutLicensesSheet) {
+                AboutLicensesSheetView(
+                    licensesText: vm.thirdPartyLicenses(),
+                    privacyText: vm.privacyPolicyVi()
                 )
             }
         }
@@ -367,6 +375,76 @@ struct StatsView: View {
                     vm.showToast("Không thể xuất tệp Anki: \(err.localizedDescription)")
                 }
             }
+
+            Divider()
+
+            // True 2-Way iCloud Drive / Files Cloud Folder Sync
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("Đồng bộ 2 chiều iCloud Drive / Tệp", systemImage: "folder.badge.gearshape")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(palette.textPrimary)
+                    Spacer()
+                    if vm.cloudSyncFolderName != nil {
+                        Button("Bỏ liên kết") {
+                            vm.clearCloudFolder()
+                        }
+                        .font(.caption)
+                        .foregroundStyle(palette.again.color)
+                    }
+                }
+
+                Text(vm.cloudSyncFolderName.map { "Thư mục đã chọn: \($0)" } ?? "Chọn một thư mục trên iCloud Drive hoặc Tệp để tự động gộp 2 chiều (.kotojp / .kotojp.enc).")
+                    .font(.caption)
+                    .foregroundStyle(palette.textMuted)
+
+                SecureField("Mật khẩu mã hóa (tùy chọn, để trống nếu không dùng)", text: $vm.cloudSyncPassphrase)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.caption)
+
+                HStack(spacing: 8) {
+                    Button {
+                        showCloudFolderPicker = true
+                    } label: {
+                        Label(vm.cloudSyncFolderName == nil ? "Chọn thư mục" : "Đổi thư mục", systemImage: "folder")
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.bordered)
+                    .fileImporter(
+                        isPresented: $showCloudFolderPicker,
+                        allowedContentTypes: [.folder],
+                        allowsMultipleSelection: false
+                    ) { result in
+                        switch result {
+                        case .success(let urls):
+                            if let url = urls.first {
+                                vm.selectCloudFolder(url: url)
+                            }
+                        case .failure(let err):
+                            vm.showToast("Không thể chọn thư mục: \(err.localizedDescription)")
+                        }
+                    }
+
+                    Button {
+                        Task { await vm.performCloudSyncNow() }
+                    } label: {
+                        Label(vm.isCloudSyncing ? "Đang đồng bộ..." : "Đồng bộ ngay", systemImage: "arrow.triangle.2.circlepath")
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(vm.cloudSyncFolderName == nil || vm.isCloudSyncing)
+                }
+
+                if let status = vm.cloudSyncStatus {
+                    Text(status)
+                        .font(.caption2)
+                        .foregroundStyle(palette.textSecondary)
+                }
+            }
         }
         .kotoCard(palette)
     }
@@ -437,52 +515,6 @@ struct StatsView: View {
 
             Divider()
 
-            // New cards per day
-            HStack {
-                Text("Từ mới tối đa mỗi ngày")
-                    .font(.subheadline)
-                    .foregroundStyle(palette.textPrimary)
-                Spacer()
-                Picker("Từ mới", selection: Binding(
-                    get: { vm.settings.newCardsPerDay },
-                    set: { val in
-                        Task { await vm.updateSetting(key: "new_cards_per_day", value: String(val)) }
-                    }
-                )) {
-                    ForEach([5, 10, 20, 30], id: \.self) { n in
-                        Text("\(n) từ").tag(n)
-                    }
-                }
-                .pickerStyle(.menu)
-            }
-
-            Divider()
-
-            // Retention pace (friendly Vietnamese labels)
-            HStack {
-                Text("Nhịp nhắc lại thông minh")
-                    .font(.subheadline)
-                    .foregroundStyle(palette.textPrimary)
-                Spacer()
-                Picker("Nhịp nhắc lại", selection: Binding(
-                    get: {
-                        if vm.settings.fsrsRetention <= 0.87 { return 0.85 }
-                        if vm.settings.fsrsRetention >= 0.93 { return 0.94 }
-                        return 0.90
-                    },
-                    set: { val in
-                        Task { await vm.updateSetting(key: "fsrs_retention", value: String(format: "%.2f", val)) }
-                    }
-                )) {
-                    Text("Thư giãn (85%)").tag(0.85)
-                    Text("Cân bằng (90%)").tag(0.90)
-                    Text("Chắc chắn (94%)").tag(0.94)
-                }
-                .pickerStyle(.menu)
-            }
-
-            Divider()
-
             // Theme mode
             HStack {
                 Text("Giao diện")
@@ -547,6 +579,80 @@ struct StatsView: View {
 
             Divider()
 
+            // Collapsible Advanced SRS Settings
+            DisclosureGroup(
+                "Cài đặt SRS nâng cao",
+                isExpanded: Binding(
+                    get: { vm.settings.advancedSrsExpanded },
+                    set: { val in
+                        Task { await vm.updateSetting(key: "advanced_srs_expanded", value: val ? "1" : "0") }
+                    }
+                )
+            ) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("Từ mới tối đa mỗi ngày")
+                            .font(.subheadline)
+                            .foregroundStyle(palette.textPrimary)
+                        Spacer()
+                        Picker("Từ mới", selection: Binding(
+                            get: { vm.settings.newCardsPerDay },
+                            set: { val in
+                                Task { await vm.updateSetting(key: "new_cards_per_day", value: String(val)) }
+                            }
+                        )) {
+                            ForEach([5, 10, 20, 30], id: \.self) { n in
+                                Text("\(n) từ").tag(n)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                    }
+
+                    HStack {
+                        Text("Nhịp nhắc lại thông minh")
+                            .font(.subheadline)
+                            .foregroundStyle(palette.textPrimary)
+                        Spacer()
+                        Picker("Nhịp nhắc lại", selection: Binding(
+                            get: {
+                                if vm.settings.fsrsRetention <= 0.87 { return 0.85 }
+                                if vm.settings.fsrsRetention >= 0.93 { return 0.94 }
+                                return 0.90
+                            },
+                            set: { val in
+                                Task { await vm.updateSetting(key: "fsrs_retention", value: String(format: "%.2f", val)) }
+                            }
+                        )) {
+                            Text("Thư giãn (85%)").tag(0.85)
+                            Text("Cân bằng (90%)").tag(0.90)
+                            Text("Chắc chắn (94%)").tag(0.94)
+                        }
+                        .pickerStyle(.menu)
+                    }
+                }
+                .padding(.top, 8)
+            }
+            .font(.subheadline.weight(.semibold))
+
+            Divider()
+
+            Button {
+                showAboutLicensesSheet = true
+            } label: {
+                HStack {
+                    Label("Giới thiệu, Giấy phép & Quyền riêng tư", systemImage: "info.circle")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(palette.textPrimary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption)
+                        .foregroundStyle(palette.textMuted)
+                }
+            }
+            .buttonStyle(.plain)
+
+            Divider()
+
             HStack {
                 Text("Phiên bản ứng dụng")
                     .font(.caption)
@@ -562,5 +668,49 @@ struct StatsView: View {
 
     private static var appShortVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.1.0"
+    }
+}
+
+private struct AboutLicensesSheetView: View {
+    let licensesText: String
+    let privacyText: String
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var tab = 0
+
+    var body: some View {
+        let palette = KotoPalette.forScheme(colorScheme)
+
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("Thông tin", selection: $tab) {
+                    Text("Quyền riêng tư").tag(0)
+                    Text("Giấy phép bên thứ 3").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .padding(14)
+                .background(palette.surface)
+
+                Divider()
+
+                ScrollView {
+                    Text(tab == 0 ? privacyText : licensesText)
+                        .font(.footnote)
+                        .foregroundStyle(palette.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                        .textSelection(.enabled)
+                }
+                .background(palette.background)
+            }
+            .navigationTitle("Giới thiệu & Pháp lý")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Đóng") { dismiss() }
+                }
+            }
+        }
     }
 }

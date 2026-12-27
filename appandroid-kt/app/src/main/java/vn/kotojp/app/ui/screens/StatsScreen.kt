@@ -33,12 +33,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,6 +63,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uniffi.kotojp_core.privacyPolicyViText
+import uniffi.kotojp_core.thirdPartyLicensesText
 import vn.kotojp.app.BuildConfig
 import vn.kotojp.app.KotoJpViewModel
 import vn.kotojp.app.R
@@ -94,6 +100,8 @@ fun StatsScreen(
     var showInstallPermDialog by remember { mutableStateOf(false) }
     var showQrScanner by remember { mutableStateOf(false) }
     var showTimePickerDialog by remember { mutableStateOf(false) }
+    var showAboutLegalSheet by remember { mutableStateOf(false) }
+    var passphraseDraft by remember { mutableStateOf("") }
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
     val scope = rememberCoroutineScope()
@@ -167,6 +175,27 @@ fun StatsScreen(
                 throw e
             } catch (e: Exception) {
                 vm.setBackupStatus("Lỗi xuất Anki: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    val exportDiagLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val text = vm.buildDiagnosticLogExport()
+                withContext(Dispatchers.IO) {
+                    appContext.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(text.toByteArray(Charsets.UTF_8))
+                    } ?: throw java.io.IOException("Không thể mở tệp xuất nhật ký chẩn đoán.")
+                }
+                vm.setBackupStatus("Đã xuất nhật ký chẩn đoán!", isError = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                vm.setBackupStatus("Lỗi xuất nhật ký: ${e.message}", isError = true)
             }
         }
     }
@@ -291,42 +320,64 @@ fun StatsScreen(
                     }
                 }
                 HorizontalDivider()
-                Text("Tỉ lệ ghi nhớ mục tiêu (Lịch ôn thông minh)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0.85 to "85% · Nhẹ", 0.90 to "90% · Chuẩn", 0.95 to "95% · Chặt").forEach { (r, lbl) ->
-                        FilterChip(
-                            selected = kotlin.math.abs(state.fsrsRetention - r) < 0.01,
-                            onClick = { vm.setFsrsRetention(r) },
-                            label = { Text(lbl, maxLines = 1, softWrap = false) }
-                        )
-                    }
-                }
-                Text("Số thẻ mới mỗi phiên", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(10, 20, 30).forEach { n ->
-                        FilterChip(
-                            selected = state.newCardsPerDay == n,
-                            onClick = { vm.setNewCardsPerDay(n) },
-                            label = { Text("$n thẻ mới", maxLines = 1, softWrap = false) }
-                        )
-                    }
-                }
-                HorizontalDivider()
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { vm.toggleAdvancedSrsExpanded() }
+                        .padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Hiển thị phiên âm chữ cái (Romaji)", fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                    Switch(checked = state.showRomaji, onCheckedChange = { vm.toggleShowRomaji() })
+                    Text(
+                        "Cài đặt SRS nâng cao",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        color = kotoColors.accentText
+                    )
+                    Icon(
+                        painterResource(if (state.advancedSrsExpanded) R.drawable.ic_ui_chevron_down else R.drawable.ic_ui_chevron_right),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = kotoColors.accentText
+                    )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Tự phát âm khi lật thẻ", fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                    Switch(checked = state.autoSpeakOnFlip, onCheckedChange = { vm.toggleAutoSpeakOnFlip() })
+                if (state.advancedSrsExpanded) {
+                    Text("Tỉ lệ ghi nhớ mục tiêu (Lịch ôn thông minh)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0.85 to "85% · Nhẹ", 0.90 to "90% · Chuẩn", 0.95 to "95% · Chặt").forEach { (r, lbl) ->
+                            FilterChip(
+                                selected = kotlin.math.abs(state.fsrsRetention - r) < 0.01,
+                                onClick = { vm.setFsrsRetention(r) },
+                                label = { Text(lbl, maxLines = 1, softWrap = false) }
+                            )
+                        }
+                    }
+                    Text("Số thẻ mới mỗi phiên", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(10, 20, 30).forEach { n ->
+                            FilterChip(
+                                selected = state.newCardsPerDay == n,
+                                onClick = { vm.setNewCardsPerDay(n) },
+                                label = { Text("$n thẻ mới", maxLines = 1, softWrap = false) }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Hiển thị phiên âm chữ cái (Romaji)", fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                        Switch(checked = state.showRomaji, onCheckedChange = { vm.toggleShowRomaji() })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Tự phát âm khi lật thẻ", fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                        Switch(checked = state.autoSpeakOnFlip, onCheckedChange = { vm.toggleAutoSpeakOnFlip() })
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -495,24 +546,52 @@ fun StatsScreen(
                     Text("Xuất thẻ sang Anki (.tsv)", fontSize = 12.5.sp, maxLines = 1, softWrap = false)
                 }
                 HorizontalDivider()
-                Text("Tự động sao lưu vào thư mục (Drive / OneDrive / Máy)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("Đồng bộ 2 chiều qua thư mục Cloud (Drive / OneDrive / Máy)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Tự động gộp (LWW) giữa bản trên máy và bản trong thư mục — không bao giờ ghi đè làm mất dữ liệu thiết bị khác.",
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = passphraseDraft,
+                    onValueChange = { passphraseDraft = it },
+                    label = { Text("Mật khẩu mã hóa (tùy chọn, AES-256-GCM)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 if (state.autoBackupTreeUri.isBlank()) {
                     OutlinedButton(
                         onClick = { autoBackupFolderLauncher.launch(null) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Chọn thư mục tự động sao lưu", fontSize = 12.5.sp)
+                        Text("Chọn thư mục đồng bộ 2 chiều", fontSize = 12.5.sp)
                     }
                 } else {
                     val folderName = remember(state.autoBackupTreeUri) {
                         AutoBackupManager.friendlyFolderName(state.autoBackupTreeUri)
                     }
+                    val targetName = if (passphraseDraft.isNotBlank() || state.cloudSyncEncrypted) {
+                        AutoBackupManager.AUTO_BACKUP_ENC_FILENAME
+                    } else {
+                        AutoBackupManager.AUTO_BACKUP_FILENAME
+                    }
                     Text(
-                        "Thư mục hiện tại: $folderName (${AutoBackupManager.AUTO_BACKUP_FILENAME})",
+                        "Thư mục hiện tại: $folderName ($targetName)",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Button(
+                        onClick = { vm.syncCloudBackupNow(passphraseDraft) },
+                        enabled = !state.cloudSyncRunning,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(painterResource(R.drawable.ic_ui_sync), contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (state.cloudSyncRunning) "Đang đồng bộ..." else "Đồng bộ ngay")
+                    }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { autoBackupFolderLauncher.launch(null) },
@@ -525,7 +604,7 @@ fun StatsScreen(
                             onClick = { vm.setAutoBackupTreeUri("") },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Tắt tự sao lưu", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                            Text("Tắt đồng bộ", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -574,7 +653,14 @@ fun StatsScreen(
                     }
                 }
 
-                when (val upd = state.updateState) {
+                if (!BuildConfig.ENABLE_SELF_UPDATER) {
+                    Text(
+                        "Phiên bản này được phân phối và cập nhật tự động qua Google Play Store.",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    when (val upd = state.updateState) {
                     is UpdateUiState.Idle -> {
                         Button(
                             onClick = { vm.checkForUpdate() },
@@ -680,7 +766,77 @@ fun StatsScreen(
                             Text("Thử lại")
                         }
                     }
+                    }
                 }
+            }
+        }
+
+        // 6. About, Licenses & Privacy + Diagnostics
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = kotoCardBorder(),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Giới thiệu, Giấy phép & Quyền riêng tư", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(
+                    "KotoJP hoạt động offline 100%, không quảng cáo, không theo dõi hành vi người dùng.",
+                    fontSize = 12.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { showAboutLegalSheet = true },
+                        modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Xem giấy phép", fontSize = 12.5.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { exportDiagLauncher.launch("kotojp-diagnostics.log") },
+                        modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Xuất nhật ký", fontSize = 12.5.sp, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAboutLegalSheet) {
+        val licensesText = remember { thirdPartyLicensesText() }
+        val privacyText = remember { privacyPolicyViText() }
+        ModalBottomSheet(
+            onDismissRequest = { showAboutLegalSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Giới thiệu, Giấy phép & Quyền riêng tư", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Chính sách quyền riêng tư", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = kotoColors.accentText)
+                Text(privacyText, fontSize = 12.5.sp, lineHeight = 19.sp)
+                HorizontalDivider()
+                Text("Giấy phép mã nguồn mở & Dữ liệu", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = kotoColors.accentText)
+                Text(licensesText, fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(
+                    onClick = { exportDiagLauncher.launch("kotojp-diagnostics.log") },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+                ) {
+                    Text("Xuất nhật ký chẩn đoán")
+                }
+                OutlinedButton(
+                    onClick = { showAboutLegalSheet = false },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+                ) {
+                    Text("Đóng")
+                }
+                Spacer(Modifier.height(12.dp))
             }
         }
     }
@@ -718,7 +874,7 @@ fun StatsScreen(
         )
     }
 
-    if (showInstallPermDialog) {
+    if (BuildConfig.ENABLE_SELF_UPDATER && showInstallPermDialog) {
         AlertDialog(
             onDismissRequest = {
                 showInstallPermDialog = false

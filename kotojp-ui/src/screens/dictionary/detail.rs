@@ -4,11 +4,14 @@ use crate::components::{
     ButtonVariant, koto_badge, koto_button, koto_card, koto_chip, koto_furigana, koto_pitch_accent,
     koto_soft_card, svg_icon,
 };
-use crate::kanji_strokes::render_kanji_stroke_diagram;
+use crate::kanji_strokes::{
+    KanjiDrawCanvasProps, map_pixel_to_kanjivg, render_kanji_draw_canvas,
+    render_kanji_stroke_diagram,
+};
 use crate::theme::KotoTheme;
 use gpui::{
-    AnyElement, Context, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px,
+    AnyElement, Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement, StatefulInteractiveElement, Styled, div, px,
 };
 use gpui_component::input::Input;
 use gpui_component::scroll::ScrollableElement;
@@ -493,22 +496,256 @@ pub(super) fn render_vocab_detail_pane(
                     .lines()
                     .filter(|l| !l.trim().is_empty())
                     .count();
-                let step = app.state.active_kanji_stroke_step;
-                let shown = step.unwrap_or(total_strokes).min(total_strokes);
-                let diagram = render_kanji_stroke_diagram(&kd.stroke_paths, step, 132.0, theme);
-                let controls = div()
+                let draw_mode = app.state.kanji_draw_mode;
+
+                let mode_toggle = div()
                     .flex()
-                    .flex_col()
+                    .flex_row()
+                    .flex_wrap()
                     .gap(px(6.0))
                     .child(
-                        div()
-                            .font_family(FONT_UI_FAMILY)
-                            .text_size(px(12.0))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme.text_secondary)
-                            .child(format!("Thứ tự nét KanjiVG: {shown} / {total_strokes}")),
+                        koto_chip("kanji-mode-view", None, "Xem nét", !draw_mode, theme).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.state.kanji_draw_mode = false;
+                                cx.notify();
+                            }),
+                        ),
                     )
                     .child(
+                        koto_chip(
+                            "kanji-mode-draw",
+                            Some(icons::EDIT),
+                            "Tập viết",
+                            draw_mode,
+                            theme,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.state.kanji_draw_mode = true;
+                            cx.notify();
+                        })),
+                    );
+
+                kdet = kdet.child(mode_toggle);
+
+                if !draw_mode {
+                    let step = app.state.active_kanji_stroke_step;
+                    let shown = step.unwrap_or(total_strokes).min(total_strokes);
+                    let diagram = render_kanji_stroke_diagram(&kd.stroke_paths, step, 132.0, theme);
+                    let controls = div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.0))
+                        .child(
+                            div()
+                                .font_family(FONT_UI_FAMILY)
+                                .text_size(px(12.0))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(theme.text_secondary)
+                                .child(format!("Thứ tự nét KanjiVG: {shown} / {total_strokes}")),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .flex_wrap()
+                                .gap(px(6.0))
+                                .child(
+                                    koto_button(
+                                        "kanji-stroke-prev",
+                                        None,
+                                        "Trước",
+                                        ButtonVariant::Secondary,
+                                        28.0,
+                                        theme,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            let cur = this
+                                                .state
+                                                .active_kanji_stroke_step
+                                                .unwrap_or(total_strokes);
+                                            this.state.active_kanji_stroke_step =
+                                                Some(cur.saturating_sub(1).max(1));
+                                            cx.notify();
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    koto_button(
+                                        "kanji-stroke-next",
+                                        None,
+                                        "Tiếp",
+                                        ButtonVariant::Primary,
+                                        28.0,
+                                        theme,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            let cur =
+                                                this.state.active_kanji_stroke_step.unwrap_or(0);
+                                            let next =
+                                                if cur >= total_strokes { 1 } else { cur + 1 };
+                                            this.state.active_kanji_stroke_step = Some(next);
+                                            cx.notify();
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    koto_button(
+                                        "kanji-stroke-all",
+                                        None,
+                                        "Tất cả",
+                                        ButtonVariant::Ghost,
+                                        28.0,
+                                        theme,
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.state.active_kanji_stroke_step = None;
+                                            cx.notify();
+                                        },
+                                    )),
+                                ),
+                        );
+                    kdet = kdet.child(
+                        div()
+                            .pt(px(4.0))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(12.0))
+                            .child(diagram)
+                            .child(controls),
+                    );
+                } else {
+                    let idx = app.state.kanji_draw_stroke_idx;
+                    let finished = idx >= total_strokes;
+                    let canvas_size = 180.0_f32;
+                    let bounds_slot = app.kanji_canvas_bounds.clone();
+                    let canvas_el = render_kanji_draw_canvas(
+                        KanjiDrawCanvasProps {
+                            stroke_paths: &kd.stroke_paths,
+                            current_stroke_idx: idx,
+                            completed_user_strokes: &app.state.kanji_draw_completed_strokes,
+                            active_user_points: &app.state.kanji_draw_current_points,
+                            show_hint: app.state.kanji_draw_show_hint,
+                            size_px: canvas_size,
+                            bounds_slot: bounds_slot.clone(),
+                        },
+                        theme,
+                    );
+                    let bounds_down = bounds_slot.clone();
+                    let bounds_move = bounds_slot;
+                    let draw_pad = div()
+                        .id("kanji-draw-pad")
+                        .cursor_crosshair()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                                if this.state.kanji_draw_stroke_idx >= total_strokes {
+                                    return;
+                                }
+                                let pt = map_pixel_to_kanjivg(
+                                    ev.position,
+                                    bounds_down.get(),
+                                    8.0,
+                                    canvas_size,
+                                );
+                                this.state.kanji_draw_active = true;
+                                this.state.kanji_draw_current_points.clear();
+                                this.state.kanji_draw_current_points.push(pt);
+                                cx.notify();
+                            }),
+                        )
+                        .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
+                            if !this.state.kanji_draw_active {
+                                return;
+                            }
+                            let pt = map_pixel_to_kanjivg(
+                                ev.position,
+                                bounds_move.get(),
+                                8.0,
+                                canvas_size,
+                            );
+                            this.state.kanji_draw_current_points.push(pt);
+                            cx.notify();
+                        }))
+                        .on_mouse_up(
+                            MouseButton::Left,
+                            cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                                if !this.state.kanji_draw_active {
+                                    return;
+                                }
+                                this.state.finish_kanji_stroke();
+                                cx.notify();
+                            }),
+                        )
+                        .child(canvas_el);
+
+                    let mut draw_info = div()
+                        .flex_1()
+                        .min_w(px(160.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .font_family(FONT_UI_FAMILY)
+                                .text_size(px(13.0))
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .text_color(if finished {
+                                    theme.good
+                                } else {
+                                    theme.text_primary
+                                })
+                                .child(if finished {
+                                    format!("Hoàn thành! Đã viết đúng {total_strokes}/{total_strokes} nét.")
+                                } else {
+                                    format!(
+                                        "Viết nét {} / {} (kéo chuột theo thứ tự)",
+                                        idx + 1,
+                                        total_strokes
+                                    )
+                                }),
+                        );
+
+                    if let Some(fb) = app.state.kanji_draw_feedback.clone() {
+                        let (bg, fg, border) = if fb.accepted {
+                            (theme.good_bg, theme.good_fg, theme.good)
+                        } else {
+                            (theme.again_bg, theme.again_fg, theme.again)
+                        };
+                        let dir_txt = if fb.direction_ok {
+                            "Đúng hướng"
+                        } else {
+                            "Sai hướng"
+                        };
+                        draw_info = draw_info.child(
+                            koto_soft_card(bg, border)
+                                .py(px(6.0))
+                                .px(px(10.0))
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.0))
+                                .child(
+                                    div()
+                                        .font_family(FONT_UI_FAMILY)
+                                        .text_size(px(12.5))
+                                        .font_weight(gpui::FontWeight::BOLD)
+                                        .text_color(fg)
+                                        .child(format!("Điểm: {}/100 · {dir_txt}", fb.score)),
+                                )
+                                .child(
+                                    div()
+                                        .font_family(FONT_UI_FAMILY)
+                                        .text_size(px(12.0))
+                                        .text_color(fg)
+                                        .child(fb.feedback_vi),
+                                ),
+                        );
+                    }
+
+                    draw_info = draw_info.child(
                         div()
                             .flex()
                             .flex_row()
@@ -516,70 +753,55 @@ pub(super) fn render_vocab_detail_pane(
                             .gap(px(6.0))
                             .child(
                                 koto_button(
-                                    "kanji-stroke-prev",
+                                    "kanji-draw-hint",
                                     None,
-                                    "Trước",
+                                    if app.state.kanji_draw_show_hint {
+                                        "Ẩn gợi ý"
+                                    } else {
+                                        "Gợi ý nét"
+                                    },
                                     ButtonVariant::Secondary,
                                     28.0,
                                     theme,
                                 )
                                 .on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        let cur = this
-                                            .state
-                                            .active_kanji_stroke_step
-                                            .unwrap_or(total_strokes);
-                                        this.state.active_kanji_stroke_step =
-                                            Some(cur.saturating_sub(1).max(1));
+                                    |this, _, _, cx| {
+                                        this.state.kanji_draw_show_hint =
+                                            !this.state.kanji_draw_show_hint;
                                         cx.notify();
                                     },
                                 )),
                             )
                             .child(
                                 koto_button(
-                                    "kanji-stroke-next",
-                                    None,
-                                    "Tiếp",
-                                    ButtonVariant::Primary,
-                                    28.0,
-                                    theme,
-                                )
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        let cur = this.state.active_kanji_stroke_step.unwrap_or(0);
-                                        let next = if cur >= total_strokes { 1 } else { cur + 1 };
-                                        this.state.active_kanji_stroke_step = Some(next);
-                                        cx.notify();
-                                    },
-                                )),
-                            )
-                            .child(
-                                koto_button(
-                                    "kanji-stroke-all",
-                                    None,
-                                    "Tất cả",
+                                    "kanji-draw-reset",
+                                    Some(icons::UNDO),
+                                    "Viết lại",
                                     ButtonVariant::Ghost,
                                     28.0,
                                     theme,
                                 )
                                 .on_click(cx.listener(
                                     |this, _, _, cx| {
-                                        this.state.active_kanji_stroke_step = None;
+                                        this.state.reset_kanji_draw();
                                         cx.notify();
                                     },
                                 )),
                             ),
                     );
-                kdet = kdet.child(
-                    div()
-                        .pt(px(4.0))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(12.0))
-                        .child(diagram)
-                        .child(controls),
-                );
+
+                    kdet = kdet.child(
+                        div()
+                            .pt(px(4.0))
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(14.0))
+                            .child(draw_pad)
+                            .child(draw_info),
+                    );
+                }
             }
             if !app.state.active_kanji_compounds.is_empty() {
                 let mut crow = div().flex().flex_row().flex_wrap().gap(px(6.0));

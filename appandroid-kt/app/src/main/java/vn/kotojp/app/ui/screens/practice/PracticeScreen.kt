@@ -76,7 +76,7 @@ import vn.kotojp.app.ui.theme.kotoCardBorder
 import java.util.Locale
 
 
-internal val PRACTICE_MODES = listOf("Thẻ ghi nhớ", "Trắc nghiệm", "Gõ đáp án")
+internal val PRACTICE_MODES = listOf("Thẻ nhớ", "Trắc nghiệm", "Gõ", "Thi thử")
 internal val PRACTICE_LEVEL_CHIPS = listOf(
     "Tất cả" to "",
     "N5" to "N5",
@@ -112,7 +112,7 @@ fun PracticeScreen(
     initialMode: Int = 0,
     navNonce: Int = 0
 ) {
-    var mode by rememberSaveable(initialMode, navNonce) { mutableIntStateOf(initialMode.coerceIn(0, 2)) }
+    var mode by rememberSaveable(initialMode, navNonce) { mutableIntStateOf(initialMode.coerceIn(0, 3)) }
 
     Column(
         modifier = modifier
@@ -126,21 +126,8 @@ fun PracticeScreen(
                     selected = mode == idx,
                     onClick = { mode = idx },
                     shape = SegmentedButtonDefaults.itemShape(index = idx, count = PRACTICE_MODES.size),
-                    icon = {
-                        Icon(
-                            painterResource(
-                                when (idx) {
-                                    0 -> R.drawable.ic_ui_layers
-                                    1 -> R.drawable.ic_ui_quiz
-                                    else -> R.drawable.ic_ui_keyboard
-                                }
-                            ),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
                     label = {
-                        Text(label, fontSize = 12.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        Text(label, fontSize = 11.5.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 )
             }
@@ -149,6 +136,7 @@ fun PracticeScreen(
         when (mode) {
             1 -> QuizSubScreen(state, vm)
             2 -> TypingSubScreen(state, vm, onBackHome)
+            3 -> MockExamSubScreen(state, vm)
             else -> FlashcardSubScreen(state, vm, navNonce, onBackHome)
         }
     }

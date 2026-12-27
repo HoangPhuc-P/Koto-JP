@@ -191,6 +191,11 @@ fn main() {
 
     updater::cleanup_old_update_artifacts();
     let data_dir = resolve_data_dir();
+    kotojp_desktop_lib::diagnostics::init(&data_dir);
+    kotojp_desktop_lib::diagnostics::log_event(
+        "app",
+        &format!("starting KotoJP v{}", updater::CURRENT_VERSION),
+    );
     let core = match init_core(&data_dir) {
         Ok(c) => c,
         Err(err) => {
@@ -224,6 +229,7 @@ fn main() {
                 let _ = data_dir_for_bridge;
                 HostPlatformBridge::new(ev_tx, ev_rx)
             };
+            bridge.trigger_startup_cloud_sync(core.clone());
             let shutdown_handle = bridge.shutdown_handle();
             let shutdown_for_updater = shutdown_handle.clone();
             updater::register_shutdown_hook(move || shutdown_for_updater.shutdown());

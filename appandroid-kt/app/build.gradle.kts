@@ -52,8 +52,8 @@ android {
         applicationId = "vn.kotojp.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "4.1.0"
+        versionCode = 15
+        versionName = "4.2.0"
 
         buildConfigField("String", "GITHUB_REPO", "\"$embeddedGithubRepo\"")
         buildConfigField("String", "UPDATE_PUBLIC_KEY", "\"$embeddedUpdatePublicKey\"")
@@ -74,6 +74,19 @@ android {
                 enableV2Signing = true
                 enableV3Signing = true
             }
+        }
+    }
+
+    flavorDimensions += "distribution"
+
+    productFlavors {
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_SELF_UPDATER", "false")
+        }
+        create("sideload") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_SELF_UPDATER", "true")
         }
     }
 

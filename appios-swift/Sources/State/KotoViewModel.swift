@@ -14,6 +14,7 @@ final class KotoViewModel: ObservableObject {
     // MARK: - Core & Services
     private var repository: KotoRepository?
     let tts = JapaneseTtsService()
+    private let cloudSyncManager = CloudFolderSyncManager()
 
     // MARK: - Navigation & Global UI
     @Published var selectedTab: AppTab = .home
@@ -26,6 +27,11 @@ final class KotoViewModel: ObservableObject {
         totalVocab: 0, totalLessons: 0, dueCount: 0, newCount: 0,
         masteredCount: 0, favoriteCount: 0, leechCount: 0,
         reviewedToday: 0, streakDays: 0, retentionRate: 0, heatmap30d: []
+    )
+    @Published var dailyPlan = DailyPlanStatus(
+        reviewedToday: 0, dailyGoal: 20, grammarDue: 0,
+        grammarReviewedToday: 0, readingDoneToday: 0,
+        streakDays: 0, streakFreezes: 0, freezeUsedRecently: false
     )
     @Published var lessons: [LessonSummary] = []
     @Published var customVocabCount: Int32 = 0
@@ -64,6 +70,8 @@ final class KotoViewModel: ObservableObject {
     @Published var quizIndex: Int = 0
     @Published var quizSelectedOption: Int? = nil
     @Published var quizCorrectCount: Int = 0
+    @Published var quizHideText: Bool = false
+    @Published var audioSpeed: Double = 1.0
 
     // Typing sub-state
     @Published var typingCards: [VocabEntry] = []
@@ -80,6 +88,10 @@ final class KotoViewModel: ObservableObject {
     @Published var grammarLevelFilter: String = "ALL"
     @Published var grammarEntries: [GrammarEntry] = []
     @Published var masteredGrammarIds: Set<String> = []
+    @Published var grammarDueCount: Int32 = 0
+    @Published var readingLevelFilter: String = "ALL"
+    @Published var readingPassages: [ReadingPassageSummary] = []
+    @Published var readingTotalCount: Int32 = 0
     @Published var kanaScript: String = "hiragana"
     @Published var kanaItems: [KanaItem] = []
 
@@ -87,6 +99,10 @@ final class KotoViewModel: ObservableObject {
     @Published var isSyncingLan: Bool = false
     @Published var lanSyncStatus: String?
     @Published var showLanSyncSheet: Bool = false
+    @Published var cloudSyncFolderName: String?
+    @Published var cloudSyncStatus: String?
+    @Published var isCloudSyncing: Bool = false
+    @Published var cloudSyncPassphrase: String = ""
 
     private var dictSearchTask: Task<Void, Never>?
     private var grammarSearchTask: Task<Void, Never>?
@@ -139,10 +155,12 @@ final class KotoViewModel: ObservableObject {
             let repo = try KotoRepository()
             try await repo.ensureSeeded()
             self.repository = repo
+            self.cloudSyncFolderName = cloudSyncManager.savedFolderName
             await refreshAllData()
             loadKanaChart(script: kanaScript)
             await loadFlashcardDeck()
             await searchGrammarNow()
+            await loadReadingPassages()
             await performDictSearch(recordHistory: false)
             isLoading = false
         } catch {
@@ -156,6 +174,7 @@ final class KotoViewModel: ObservableObject {
         do {
             let loadedSettings = try await repo.loadSettings()
             let loadedStats = try await repo.getDashboardStats()
+            let loadedPlan = try await repo.getDailyPlanStatus()
             let loadedLessons = try await repo.getLessonSummaries()
             let loadedCustomCount = try await repo.customVocabCount()
             let loadedLeeches = try await repo.getLeechWords(limit: 20)
@@ -163,10 +182,13 @@ final class KotoViewModel: ObservableObject {
             let loadedMaturity = try await repo.getCardMaturityStats()
             let loadedHistory = try await repo.getSearchHistory(limit: 12)
             let loadedMasteredGrammar = try await repo.listMasteredGrammarIds()
+            let loadedGrammarDue = try await repo.grammarDueCount(jlptLevel: "")
+            let loadedReadingCount = try await repo.readingCount()
             let undoable = await repo.canUndoReview()
 
             self.settings = loadedSettings
             self.stats = loadedStats
+            self.dailyPlan = loadedPlan
             self.lessons = loadedLessons
             self.customVocabCount = loadedCustomCount
             self.leechWords = loadedLeeches
@@ -174,6 +196,8 @@ final class KotoViewModel: ObservableObject {
             self.maturityStats = loadedMaturity
             self.dictHistory = loadedHistory
             self.masteredGrammarIds = Set(loadedMasteredGrammar)
+            self.grammarDueCount = loadedGrammarDue
+            self.readingTotalCount = loadedReadingCount
             self.canUndoReview = undoable
 
             if ["N5", "N4", "N3", "N2", "N1"].contains(loadedSettings.targetJlptLevel.uppercased()) {
@@ -233,6 +257,8 @@ final class KotoViewModel: ObservableObject {
             await loadQuiz()
         case .typing:
             await loadTypingDeck()
+        case .mockExam:
+            break
         }
     }
 
@@ -479,6 +505,10 @@ final class KotoViewModel: ObservableObject {
             self.stats = newStats
             await repo.persistWidgetSnapshot(stats: newStats, settings: settings)
         }
+        if let newPlan = try? await repo.getDailyPlanStatus() {
+            self.dailyPlan = newPlan
+            self.grammarDueCount = newPlan.grammarDue
+        }
         if let newLessons = try? await repo.getLessonSummaries() {
             self.lessons = newLessons
         }
@@ -501,7 +531,7 @@ final class KotoViewModel: ObservableObject {
             self.quizSelectedOption = nil
             self.quizCorrectCount = 0
             if quizMode == .listening, let first = qs.first {
-                tts.speak(first.prompt, slow: false)
+                tts.speak(first.prompt, slow: false, rateMultiplier: audioSpeed)
             }
         } catch {
             showToast("Không thể tạo bài trắc nghiệm.")
@@ -525,7 +555,7 @@ final class KotoViewModel: ObservableObject {
         quizIndex += 1
         quizSelectedOption = nil
         if quizMode == .listening, quizIndex < quizQuestions.count {
-            tts.speak(quizQuestions[quizIndex].prompt, slow: false)
+            tts.speak(quizQuestions[quizIndex].prompt, slow: false, rateMultiplier: audioSpeed)
         }
     }
 
@@ -623,7 +653,7 @@ final class KotoViewModel: ObservableObject {
     func searchGrammarNow() async {
         guard let repo = repository else { return }
         let lvl = grammarLevelFilter == "ALL" ? "" : grammarLevelFilter
-        let list = (try? await repo.searchGrammar(query: grammarQuery, levelFilter: lvl, limit: 200)) ?? []
+        let list = (try? await repo.searchGrammar(query: grammarQuery, levelFilter: lvl, limit: 500)) ?? []
         self.grammarEntries = list
     }
 
@@ -638,10 +668,172 @@ final class KotoViewModel: ObservableObject {
         }
     }
 
-    func generateGrammarQuizQuestions(level: String) async -> [QuizQuestion] {
+    func generateGrammarQuizQuestions(level: String, mode: GrammarQuizModeOption = .meaning) async -> [QuizQuestion] {
         guard let repo = repository else { return [] }
         let filter = level == "ALL" ? "" : level
-        return (try? await repo.generateGrammarQuiz(jlptLevel: filter, count: 10)) ?? []
+        return (try? await repo.generateGrammarQuizByMode(jlptLevel: filter, mode: mode.rawValue, count: 10)) ?? []
+    }
+
+    // MARK: - Grammar FSRS v5 SRS
+
+    func loadDueGrammarCards(level: String) async -> [GrammarCardEntry] {
+        guard let repo = repository else { return [] }
+        let filter = level == "ALL" ? "" : level
+        return (try? await repo.getDueGrammarCards(jlptLevel: filter, newLimit: 10, totalLimit: 30)) ?? []
+    }
+
+    func previewGrammarSchedule(grammarId: String) async -> SchedulePreview? {
+        guard let repo = repository else { return nil }
+        return try? await repo.previewGrammarSchedule(grammarId: grammarId)
+    }
+
+    func submitGrammarReview(grammarId: String, rating: ReviewRating, durationMs: Int64) async {
+        guard let repo = repository else { return }
+        do {
+            _ = try await repo.submitGrammarReview(grammarId: grammarId, rating: rating, durationMs: durationMs)
+            if let masteredIds = try? await repo.listMasteredGrammarIds() {
+                masteredGrammarIds = Set(masteredIds)
+            }
+            await refreshStatsLight()
+        } catch {
+            showToast("Không thể lưu kết quả ôn ngữ pháp.")
+        }
+    }
+
+    // MARK: - Reading Comprehension (Dokkai)
+
+    func loadReadingPassages() async {
+        guard let repo = repository else { return }
+        let lvl = readingLevelFilter == "ALL" ? "" : readingLevelFilter
+        let items = (try? await repo.listReadingPassages(jlptLevel: lvl, limit: 100)) ?? []
+        self.readingPassages = items
+    }
+
+    func fetchReadingPassageDetail(id: String) async -> ReadingPassageDetail? {
+        guard let repo = repository else { return nil }
+        return try? await repo.getReadingPassage(readingId: id)
+    }
+
+    func submitReadingScore(readingId: String, score: Int32, total: Int32) async {
+        guard let repo = repository else { return }
+        do {
+            try await repo.submitReadingResult(readingId: readingId, score: score, total: total)
+            await loadReadingPassages()
+            await refreshStatsLight()
+        } catch {
+            showToast("Không thể lưu kết quả đọc hiểu.")
+        }
+    }
+
+    // MARK: - JLPT Mock Exam & Placement Test
+
+    func generateMockExam(level: String, preset: String) async -> ExamSession? {
+        guard let repo = repository else { return nil }
+        do {
+            return try await repo.generateJlptMockExam(jlptLevel: level, preset: preset)
+        } catch {
+            showToast("Không thể tạo đề thi thử: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    func evaluateMockExam(level: String, questions: [ExamQuestion], selectedIndices: [Int32]) async -> ExamResult? {
+        guard let repo = repository else { return nil }
+        return await repo.evaluateJlptMockExam(level: level, questions: questions, selectedIndices: selectedIndices)
+    }
+
+    func generatePlacementTestQuestions() async -> [ExamQuestion] {
+        guard let repo = repository else { return [] }
+        do {
+            return try await repo.generatePlacementTest()
+        } catch {
+            showToast("Không thể tạo bài kiểm tra đầu vào.")
+            return []
+        }
+    }
+
+    func evaluatePlacement(questions: [ExamQuestion], selectedIndices: [Int32]) async -> PlacementResult? {
+        guard let repo = repository else { return nil }
+        return await repo.evaluatePlacementTest(questions: questions, selectedIndices: selectedIndices)
+    }
+
+    func applyPlacementResult(_ result: PlacementResult) async {
+        guard let repo = repository else { return }
+        try? await repo.setSetting(key: "target_jlpt_level", value: result.recommendedLevel)
+        try? await repo.setSetting(key: "onboarding_done", value: "1")
+        await refreshAllData()
+        let opt = TargetJlptOption(rawValue: result.recommendedLevel.uppercased()) ?? .n5
+        practiceJlptFilter = opt.coreLevelFilter.isEmpty ? "ALL" : opt.coreLevelFilter
+        showToast("Đã cập nhật lộ trình gợi ý: \(result.recommendedLevel)")
+    }
+
+    func addWrongExamItemsToSrs(vocabIds: [String], grammarIds: [String]) async {
+        guard let repo = repository else { return }
+        var added = 0
+        for id in Set(vocabIds) where !id.isEmpty {
+            if (try? await repo.submitReview(vocabId: id, rating: .again, durationMs: 500)) != nil {
+                added += 1
+            }
+        }
+        for id in Set(grammarIds) where !id.isEmpty {
+            if (try? await repo.submitGrammarReview(grammarId: id, rating: .again, durationMs: 500)) != nil {
+                added += 1
+            }
+        }
+        await refreshStatsLight()
+        showToast(added > 0 ? "Đã thêm \(added) mục cần ôn lại vào SRS!" : "Không có mục mới để thêm.")
+    }
+
+    // MARK: - True 2-Way iCloud Drive / Files Folder Sync
+
+    func selectCloudFolder(url: URL) {
+        do {
+            let name = try cloudSyncManager.saveFolderURL(url)
+            cloudSyncFolderName = name
+            cloudSyncStatus = "Đã liên kết thư mục \"\(name)\". Bấm \"Đồng bộ ngay\" để gộp 2 chiều."
+            showToast("Đã chọn thư mục \(name)")
+        } catch {
+            cloudSyncStatus = "Không thể lưu thư mục: \(error.localizedDescription)"
+        }
+    }
+
+    func clearCloudFolder() {
+        cloudSyncManager.clearSavedFolder()
+        cloudSyncFolderName = nil
+        cloudSyncStatus = "Đã hủy liên kết thư mục đồng bộ."
+    }
+
+    func performCloudSyncNow() async {
+        guard let repo = repository, !isCloudSyncing else { return }
+        let trimmedPass = cloudSyncPassphrase.trimmingCharacters(in: .whitespacesAndNewlines)
+        let passphraseOpt: String? = trimmedPass.isEmpty ? nil : trimmedPass
+
+        isCloudSyncing = true
+        cloudSyncStatus = "Đang đọc và gộp tiến độ 2 chiều..."
+        defer { isCloudSyncing = false }
+
+        do {
+            let outcome = try await cloudSyncManager.performTwoWaySync(passphrase: passphraseOpt) { existing in
+                try await repo.mergeCloudBackupAndExport(existingContent: existing, passphrase: passphraseOpt)
+            }
+            try await repo.setSetting(key: "cloud_sync_encrypted", value: passphraseOpt == nil ? "0" : "1")
+            await refreshAllData()
+            await loadFlashcardDeck()
+            let fileLabel = CloudFolderSyncManager.targetFilename(forPassphrase: passphraseOpt)
+            let remoteNote = outcome.hadRemote ? "gộp với bản có sẵn" : "tạo bản mới"
+            cloudSyncStatus = "Đồng bộ xong (\(remoteNote) → \(fileLabel)): +\(outcome.cardsMerged) thẻ, cập nhật \(outcome.cardsUpdated), +\(outcome.logsAdded) lượt học, +\(outcome.grammarMerged) ngữ pháp, +\(outcome.readingMerged) bài đọc."
+            showToast("Đồng bộ 2 chiều thành công!")
+        } catch {
+            cloudSyncStatus = "Đồng bộ thất bại: \(error.localizedDescription)"
+        }
+    }
+
+    func thirdPartyLicenses() -> String {
+        KotoRepository.thirdPartyLicenses()
+    }
+
+    func privacyPolicyVi() -> String {
+        KotoRepository.privacyPolicyVi()
     }
 
     func loadKanaChart(script: String) {

@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
 
 PackageIdentifier: HoangPhuc-P.KotoJP
-PackageVersion: 4.1.0
+PackageVersion: 4.2.0
 PackageLocale: en-US
 Publisher: KotoJP Contributors
 PublisherUrl: https://github.com/HoangPhuc-P/Koto-JP
@@ -15,9 +15,10 @@ ShortDescription: Offline JLPT N5-N1 Japanese learning studio and Vietnamese-Jap
 Description: |-
   KotoJP is a fast, distraction-free, 100% offline Japanese learning studio
   for Vietnamese learners. It combines a 7,115-word JLPT N5-N1 curriculum across
-  237 lessons, 150 grammar patterns, an interactive Kana chart, a 23,000-entry
-  Vietnamese-Japanese dictionary, 2,136 Joyo Kanji with KanjiVG stroke order,
-  smart spaced repetition (FSRS), Anki TSV export, Cloud folder auto-backup,
+  238 lessons, 450 grammar patterns with FSRS v5 SRS, 50 Dokkai reading passages,
+  timed JLPT mock exams, an interactive Kana chart, a 23,000-entry
+  Vietnamese-Japanese dictionary (76.9% examples), 2,136 Joyo Kanji with
+  interactive KanjiVG stroke grading, Anki TSV export, 2-way Cloud folder sync,
   and encrypted QR Code LAN sync across Windows, macOS, Android, and iOS.
 Moniker: kotojp
 Tags:
@@ -29,6 +30,6 @@ Tags:
   - kanji
   - offline
   - vietnamese
-ReleaseNotesUrl: https://github.com/HoangPhuc-P/Koto-JP/releases/tag/v4.1.0
+ReleaseNotesUrl: https://github.com/HoangPhuc-P/Koto-JP/releases/tag/v4.2.0
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0

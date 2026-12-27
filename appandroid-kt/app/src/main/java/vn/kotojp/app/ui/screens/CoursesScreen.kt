@@ -6,6 +6,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -60,8 +62,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import uniffi.kotojp_core.GrammarCardEntry
 import uniffi.kotojp_core.KanaItem
 import uniffi.kotojp_core.QuizQuestion
+import uniffi.kotojp_core.ReadingPassageDetail
+import uniffi.kotojp_core.ReviewRating
+import uniffi.kotojp_core.SchedulePreview
 import vn.kotojp.app.R
 import vn.kotojp.app.state.UiState
 import vn.kotojp.app.ui.theme.LocalKotoColors
@@ -77,8 +83,16 @@ private val LEVEL_CHIPS = listOf(
 )
 
 private val QUIZ_OPTION_LABELS = listOf("A", "B", "C", "D")
+private val FURIGANA_TOKEN_RE = Regex("""([^\s\[\]]+)\[([^\[\]]+)\]""")
 
-@OptIn(ExperimentalMaterial3Api::class)
+private fun formatInlineFurigana(text: String, showFurigana: Boolean): String {
+    if (showFurigana) {
+        return FURIGANA_TOKEN_RE.replace(text) { m -> "${m.groupValues[1]} (${m.groupValues[2]})" }
+    }
+    return FURIGANA_TOKEN_RE.replace(text) { m -> m.groupValues[1] }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CoursesScreen(
     state: UiState,
@@ -89,25 +103,40 @@ fun CoursesScreen(
     navNonce: Int = 0,
     onSearchGrammar: (query: String, levelFilter: String) -> Unit = { _, _ -> },
     onToggleGrammarMastered: (String) -> Unit = {},
-    onGenerateGrammarQuiz: suspend (levelFilter: String, count: Int) -> List<QuizQuestion> = { _, _ -> emptyList() },
+    onGenerateGrammarQuiz: suspend (levelFilter: String, count: Int, mode: String) -> List<QuizQuestion> = { _, _, _ -> emptyList() },
+    onGetDueGrammarCards: suspend (levelFilter: String) -> List<GrammarCardEntry> = { emptyList() },
+    onPreviewGrammarSchedule: suspend (String) -> SchedulePreview? = { null },
+    onSubmitGrammarReview: (grammarId: String, rating: ReviewRating, durationMs: Long) -> Unit = { _, _, _ -> },
+    onLoadReadingPassages: (levelFilter: String) -> Unit = {},
+    onGetReadingPassage: suspend (String) -> ReadingPassageDetail? = { null },
+    onSubmitReadingResult: (readingId: String, score: Int, total: Int) -> Unit = { _, _, _ -> },
+    onOpenWordInDict: (String) -> Unit = {},
     onSpeak: (String) -> Unit = {}
 ) {
     val kotoColors = LocalKotoColors.current
-    var subTab by rememberSaveable { mutableIntStateOf(initialSubTab.coerceIn(0, 2)) }
+    var subTab by rememberSaveable { mutableIntStateOf(initialSubTab.coerceIn(0, 3)) }
     var levelFilter by rememberSaveable { mutableStateOf("") }
     var grammarQuery by rememberSaveable { mutableStateOf("") }
     var showGrammarQuiz by remember { mutableStateOf(false) }
+    var showGrammarSrs by remember { mutableStateOf(false) }
+    var selectedReadingId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(navNonce) {
         if (navNonce > 0) {
-            subTab = initialSubTab.coerceIn(0, 2)
+            subTab = initialSubTab.coerceIn(0, 3)
             if (subTab == 1) onSearchGrammar(grammarQuery, levelFilter)
+            if (subTab == 2) onLoadReadingPassages(levelFilter)
         }
     }
 
     val filteredLessons = remember(state.lessons, levelFilter) {
         if (levelFilter.isEmpty()) state.lessons
         else state.lessons.filter { it.level == levelFilter }
+    }
+
+    val filteredReadings = remember(state.readingPassages, levelFilter) {
+        if (levelFilter.isEmpty()) state.readingPassages
+        else state.readingPassages.filter { it.level == levelFilter }
     }
 
     val grammarMasteredCount = remember(state.grammarEntries, state.masteredGrammarIds) {
@@ -124,8 +153,8 @@ fun CoursesScreen(
             SegmentedButton(
                 selected = subTab == 0,
                 onClick = { subTab = 0 },
-                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                label = { Text("Từ vựng", fontSize = 12.sp, maxLines = 1, softWrap = false) }
+                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 4),
+                label = { Text("Từ vựng", fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
             )
             SegmentedButton(
                 selected = subTab == 1,
@@ -133,18 +162,27 @@ fun CoursesScreen(
                     subTab = 1
                     onSearchGrammar(grammarQuery, levelFilter)
                 },
-                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                label = { Text("Ngữ pháp", fontSize = 12.sp, maxLines = 1, softWrap = false) }
+                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 4),
+                label = { Text("Ngữ pháp", fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
             )
             SegmentedButton(
                 selected = subTab == 2,
-                onClick = { subTab = 2 },
-                shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                label = { Text("Bảng chữ cái", fontSize = 12.sp, maxLines = 1, softWrap = false) }
+                onClick = {
+                    subTab = 2
+                    onLoadReadingPassages(levelFilter)
+                },
+                shape = SegmentedButtonDefaults.itemShape(index = 2, count = 4),
+                label = { Text("Đọc hiểu", fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+            )
+            SegmentedButton(
+                selected = subTab == 3,
+                onClick = { subTab = 3 },
+                shape = SegmentedButtonDefaults.itemShape(index = 3, count = 4),
+                label = { Text("Chữ cái", fontSize = 11.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
             )
         }
 
-        if (subTab == 2) {
+        if (subTab == 3) {
             KanaStarterTab(
                 hiragana = state.kanaHiragana,
                 katakana = state.kanaKatakana,
@@ -165,10 +203,86 @@ fun CoursesScreen(
                     onClick = {
                         levelFilter = lvl
                         if (subTab == 1) onSearchGrammar(grammarQuery, lvl)
+                        if (subTab == 2) onLoadReadingPassages(lvl)
                     },
                     label = { Text(lbl, maxLines = 1, softWrap = false) }
                 )
             }
+        }
+
+        if (subTab == 2) {
+            if (filteredReadings.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        "Chưa có bài đọc hiểu cho cấp độ này.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 14.sp
+                    )
+                }
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 12.dp)
+                ) {
+                    items(
+                        items = filteredReadings,
+                        key = { it.id },
+                        contentType = { "reading_summary" }
+                    ) { item ->
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = if (item.completed) BorderStroke(1.dp, kotoColors.goodColor) else kotoCardBorder(),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedReadingId = item.id }
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                                        Text(
+                                            text = item.level,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = if (item.attempts > 0) "Cao nhất: ${item.bestScore}/${item.totalQuestions}" else "${item.questionCount} câu hỏi",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (item.completed) kotoColors.goodColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(item.titleJp, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                                Text(item.titleVi, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+            selectedReadingId?.let { rid ->
+                ReadingDetailSheet(
+                    readingId = rid,
+                    onLoad = onGetReadingPassage,
+                    onSubmit = onSubmitReadingResult,
+                    onOpenWordInDict = { word ->
+                        selectedReadingId = null
+                        onOpenWordInDict(word)
+                    },
+                    onSpeak = onSpeak,
+                    onDismiss = { selectedReadingId = null }
+                )
+            }
+            return@Column
         }
 
         if (subTab == 1) {
@@ -206,20 +320,34 @@ fun CoursesScreen(
                             .height(6.dp)
                             .clip(RoundedCornerShape(999.dp))
                     )
-                    Button(
-                        onClick = { showGrammarQuiz = true },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(painterResource(R.drawable.ic_ui_quiz), contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = if (levelFilter.isBlank()) "Luyện trắc nghiệm Ngữ pháp" else "Luyện trắc nghiệm Ngữ pháp $levelFilter",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { showGrammarSrs = true },
+                            modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = "Ôn Ngữ pháp (${state.grammarDueCount})",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { showGrammarQuiz = true },
+                            modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = "Trắc nghiệm",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -373,6 +501,16 @@ fun CoursesScreen(
                     levelFilter = levelFilter,
                     onGenerate = onGenerateGrammarQuiz,
                     onDismiss = { showGrammarQuiz = false }
+                )
+            }
+            if (showGrammarSrs) {
+                GrammarSrsReviewSheet(
+                    levelFilter = levelFilter,
+                    onLoadDue = onGetDueGrammarCards,
+                    onPreview = onPreviewGrammarSchedule,
+                    onSubmitReview = onSubmitGrammarReview,
+                    onSpeak = onSpeak,
+                    onDismiss = { showGrammarSrs = false }
                 )
             }
             return@Column
@@ -817,25 +955,25 @@ private fun KanaMiniQuizSheet(
         }
     }
 }
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GrammarQuizSheet(
     levelFilter: String,
-    onGenerate: suspend (levelFilter: String, count: Int) -> List<QuizQuestion>,
+    onGenerate: suspend (levelFilter: String, count: Int, mode: String) -> List<QuizQuestion>,
     onDismiss: () -> Unit
 ) {
     var nonce by remember { mutableIntStateOf(0) }
+    var quizMode by remember { mutableStateOf("meaning") }
     var loading by remember { mutableStateOf(true) }
     var questions by remember { mutableStateOf<List<QuizQuestion>>(emptyList()) }
-    var idx by remember(nonce) { mutableIntStateOf(0) }
-    var score by remember(nonce) { mutableIntStateOf(0) }
-    var selectedIdx by remember(nonce) { mutableIntStateOf(-1) }
+    var idx by remember(nonce, quizMode) { mutableIntStateOf(0) }
+    var score by remember(nonce, quizMode) { mutableIntStateOf(0) }
+    var selectedIdx by remember(nonce, quizMode) { mutableIntStateOf(-1) }
     val kotoColors = LocalKotoColors.current
 
-    LaunchedEffect(levelFilter, nonce) {
+    LaunchedEffect(levelFilter, nonce, quizMode) {
         loading = true
-        questions = onGenerate(levelFilter, 10)
+        questions = onGenerate(levelFilter, 10, quizMode)
         loading = false
     }
 
@@ -856,6 +994,18 @@ private fun GrammarQuizSheet(
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp
             )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = quizMode == "meaning",
+                    onClick = { quizMode = "meaning" },
+                    label = { Text("Chọn nghĩa", maxLines = 1, softWrap = false) }
+                )
+                FilterChip(
+                    selected = quizMode == "fill_blank",
+                    onClick = { quizMode = "fill_blank" },
+                    label = { Text("Điền vào câu", maxLines = 1, softWrap = false) }
+                )
+            }
             if (loading) {
                 Box(modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
@@ -967,6 +1117,336 @@ private fun GrammarQuizSheet(
                 }
             }
             Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GrammarSrsReviewSheet(
+    levelFilter: String,
+    onLoadDue: suspend (String) -> List<GrammarCardEntry>,
+    onPreview: suspend (String) -> SchedulePreview?,
+    onSubmitReview: (String, ReviewRating, Long) -> Unit,
+    onSpeak: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var loading by remember { mutableStateOf(true) }
+    var cards by remember { mutableStateOf<List<GrammarCardEntry>>(emptyList()) }
+    var idx by remember { mutableIntStateOf(0) }
+    var flipped by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<SchedulePreview?>(null) }
+    val kotoColors = LocalKotoColors.current
+
+    LaunchedEffect(levelFilter) {
+        loading = true
+        cards = onLoadDue(levelFilter)
+        idx = 0
+        flipped = false
+        loading = false
+    }
+
+    val current = cards.getOrNull(idx)
+    LaunchedEffect(current?.entry?.id) {
+        val gid = current?.entry?.id
+        preview = if (gid != null) onPreview(gid) else null
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Ôn Ngữ pháp (SRS)", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+            when {
+                loading -> Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+                    contentAlignment = Alignment.Center
+                ) { CircularProgressIndicator() }
+
+                current == null -> {
+                    Text(
+                        if (cards.isEmpty()) "Không còn mẫu ngữ pháp đến hạn ôn!"
+                        else "Hoàn thành phiên ôn ${cards.size} mẫu ngữ pháp!",
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Đóng") }
+                }
+
+                else -> {
+                    val g = current.entry
+                    Text("${idx + 1}/${cards.size} · ${g.level}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(g.pattern, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+                            if (g.formation.isNotBlank()) {
+                                Text("Cấu trúc: ${g.formation}", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (flipped) {
+                                Text(g.meaningVi, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = kotoColors.accentText)
+                                Text(g.explanationVi, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(g.exampleJp, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(g.exampleVi, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    IconButton(onClick = { onSpeak(g.exampleJp) }) {
+                                        Icon(painterResource(R.drawable.ic_ui_speaker), contentDescription = "Nghe", modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (!flipped) {
+                        Button(
+                            onClick = { flipped = true },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) { Text("Hiện đáp án") }
+                    } else {
+                        val ratings = listOf(
+                            Triple(ReviewRating.AGAIN, "Quên", preview?.againLabel ?: "1 phút"),
+                            Triple(ReviewRating.HARD, "Khó", preview?.hardLabel ?: "10 phút"),
+                            Triple(ReviewRating.GOOD, "Nhớ", preview?.goodLabel ?: "1 ngày"),
+                            Triple(ReviewRating.EASY, "Dễ", preview?.easyLabel ?: "4 ngày")
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ratings.forEach { (rating, label, sub) ->
+                                OutlinedButton(
+                                    onClick = {
+                                        onSubmitReview(g.id, rating, 3_000L)
+                                        idx += 1
+                                        flipped = false
+                                    },
+                                    modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                        Text(sub, fontSize = 10.sp, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun ReadingDetailSheet(
+    readingId: String,
+    onLoad: suspend (String) -> ReadingPassageDetail?,
+    onSubmit: (readingId: String, score: Int, total: Int) -> Unit,
+    onOpenWordInDict: (String) -> Unit,
+    onSpeak: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var loading by remember { mutableStateOf(true) }
+    var detail by remember { mutableStateOf<ReadingPassageDetail?>(null) }
+    var showFurigana by remember { mutableStateOf(true) }
+    var showTranslation by remember { mutableStateOf(false) }
+    var answers by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
+    var submitted by remember { mutableStateOf(false) }
+    val kotoColors = LocalKotoColors.current
+
+    LaunchedEffect(readingId) {
+        loading = true
+        detail = onLoad(readingId)
+        answers = emptyMap()
+        submitted = false
+        loading = false
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            val d = detail
+            when {
+                loading -> Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                    contentAlignment = Alignment.Center
+                ) { CircularProgressIndicator() }
+
+                d == null -> {
+                    Text("Không thể tải nội dung bài đọc.")
+                    Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Đóng") }
+                }
+
+                else -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("${d.level} · ${d.titleJp}", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(d.titleVi, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { onSpeak(d.passageJp) }) {
+                            Icon(painterResource(R.drawable.ic_ui_speaker), contentDescription = "Nghe đoạn văn", modifier = Modifier.size(19.dp))
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = showFurigana,
+                            onClick = { showFurigana = !showFurigana },
+                            label = { Text("Furigana", maxLines = 1) }
+                        )
+                        FilterChip(
+                            selected = showTranslation,
+                            onClick = { showTranslation = !showTranslation },
+                            label = { Text("Bản dịch", maxLines = 1) }
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = formatInlineFurigana(d.passageFurigana.ifBlank { d.passageJp }, showFurigana),
+                            fontSize = 15.sp,
+                            lineHeight = 24.sp,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+
+                    if (showTranslation) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = d.translationVi,
+                                fontSize = 13.5.sp,
+                                lineHeight = 20.sp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+
+                    if (d.keyVocab.isNotEmpty()) {
+                        Text("Từ vựng trọng tâm (chạm để tra):", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            d.keyVocab.forEach { word ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { onOpenWordInDict(word) },
+                                    label = { Text(word, fontSize = 12.sp) }
+                                )
+                            }
+                        }
+                    }
+
+                    d.questions.forEachIndexed { qIdx, q ->
+                        val chosen = answers[qIdx]
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = kotoCardBorder(),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Câu ${qIdx + 1}: ${q.questionJp}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                if (q.questionVi.isNotBlank()) {
+                                    Text(q.questionVi, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                q.options.forEachIndexed { oIdx, opt ->
+                                    val isCorrect = oIdx == q.correctIndex
+                                    val isChosen = chosen == oIdx
+                                    val bg = when {
+                                        !submitted -> if (isChosen) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+                                        isCorrect -> kotoColors.goodBg
+                                        isChosen -> kotoColors.againBg
+                                        else -> Color.Transparent
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (!submitted) answers = answers + (qIdx to oIdx)
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = ButtonDefaults.outlinedButtonColors(containerColor = bg)
+                                    ) {
+                                        Text(opt, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Start, fontSize = 13.sp)
+                                    }
+                                }
+                                if (submitted && q.explanationVi.isNotBlank()) {
+                                    Text(
+                                        "Giải thích: ${q.explanationVi}",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (!submitted) {
+                        Button(
+                            onClick = {
+                                val score = d.questions.indices.count { i -> answers[i] == d.questions[i].correctIndex }
+                                submitted = true
+                                onSubmit(d.id, score, d.questions.size)
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Text("Chấm điểm bài đọc")
+                        }
+                    } else {
+                        val score = d.questions.indices.count { i -> answers[i] == d.questions[i].correctIndex }
+                        Text(
+                            "Kết quả: $score/${d.questions.size} câu đúng!",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = kotoColors.accentText
+                        )
+                        OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Đóng") }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
         }
     }
 }

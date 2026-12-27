@@ -79,12 +79,25 @@ actor KotoRepository {
             _ = try core.importGrammarPackGzip(gzBytes: grammarGz)
             try core.setSetting(key: "grammar_pack_version", value: expectedGrammarVer)
         }
+
+        let expectedReadingVer = readingPackVersion()
+        let savedReadingVer = try core.getSetting(key: "reading_pack_version")
+        let readingCount = try core.readingCount()
+        if savedReadingVer != expectedReadingVer || readingCount == 0 {
+            let readingGz = try Self.loadBundledGzip(baseName: "reading_n5_n1")
+            _ = try core.importReadingPackGzip(gzBytes: readingGz)
+            try core.setSetting(key: "reading_pack_version", value: expectedReadingVer)
+        }
     }
 
     // MARK: - Dashboard & Stats
 
     func getDashboardStats() throws -> DashboardStats {
         try core.getDashboardStats()
+    }
+
+    func getDailyPlanStatus() throws -> DailyPlanStatus {
+        try core.getDailyPlanStatus()
     }
 
     func getLessonSummaries() throws -> [LessonSummary] {
@@ -147,6 +160,12 @@ actor KotoRepository {
         }
         if let v = try core.getSetting(key: "reminder_minute"), let m = Int(v), (0...59).contains(m) {
             s.reminderMinute = m
+        }
+        if let v = try core.getSetting(key: "cloud_sync_encrypted") {
+            s.cloudSyncEncrypted = (v == "1" || v.lowercased() == "true")
+        }
+        if let v = try core.getSetting(key: "advanced_srs_expanded") {
+            s.advancedSrsExpanded = (v == "1" || v.lowercased() == "true")
         }
         return s
     }
@@ -280,9 +299,9 @@ actor KotoRepository {
         try core.clearSearchHistory()
     }
 
-    // MARK: - Grammar
+    // MARK: - Grammar & Grammar FSRS v5 SRS
 
-    func searchGrammar(query: String, levelFilter: String, limit: Int32 = 200) throws -> [GrammarEntry] {
+    func searchGrammar(query: String, levelFilter: String, limit: Int32 = 500) throws -> [GrammarEntry] {
         try core.searchGrammar(query: query, levelFilter: levelFilter, limit: limit)
     }
 
@@ -298,7 +317,63 @@ actor KotoRepository {
         try core.generateGrammarQuiz(jlptLevel: jlptLevel, count: count)
     }
 
-    // MARK: - Backup & Anki Export
+    func generateGrammarQuizByMode(jlptLevel: String, mode: String, count: Int32 = 10) throws -> [QuizQuestion] {
+        try core.generateGrammarQuizByMode(jlptLevel: jlptLevel, mode: mode, count: count)
+    }
+
+    func getDueGrammarCards(jlptLevel: String, newLimit: Int32 = 10, totalLimit: Int32 = 30) throws -> [GrammarCardEntry] {
+        try core.getDueGrammarCards(jlptLevel: jlptLevel, newLimit: newLimit, totalLimit: totalLimit)
+    }
+
+    func previewGrammarSchedule(grammarId: String) throws -> SchedulePreview {
+        try core.previewGrammarSchedule(grammarId: grammarId)
+    }
+
+    func submitGrammarReview(grammarId: String, rating: ReviewRating, durationMs: Int64) throws -> SrsCardRecord {
+        try core.submitGrammarReview(grammarId: grammarId, rating: rating, durationMs: durationMs)
+    }
+
+    func grammarDueCount(jlptLevel: String = "") throws -> Int32 {
+        try core.grammarDueCount(jlptLevel: jlptLevel)
+    }
+
+    // MARK: - Reading Comprehension (Dokkai)
+
+    func readingCount() throws -> Int32 {
+        try core.readingCount()
+    }
+
+    func listReadingPassages(jlptLevel: String = "", limit: Int32 = 100) throws -> [ReadingPassageSummary] {
+        try core.listReadingPassages(jlptLevel: jlptLevel, limit: limit)
+    }
+
+    func getReadingPassage(readingId: String) throws -> ReadingPassageDetail? {
+        try core.getReadingPassage(readingId: readingId)
+    }
+
+    func submitReadingResult(readingId: String, score: Int32, total: Int32) throws {
+        try core.submitReadingResult(readingId: readingId, score: score, total: total)
+    }
+
+    // MARK: - JLPT Mock Exam & Placement Test
+
+    func generateJlptMockExam(jlptLevel: String, preset: String) throws -> ExamSession {
+        try core.generateJlptMockExam(jlptLevel: jlptLevel, preset: preset)
+    }
+
+    func evaluateJlptMockExam(level: String, questions: [ExamQuestion], selectedIndices: [Int32]) -> ExamResult {
+        core.evaluateJlptMockExam(level: level, questions: questions, selectedIndices: selectedIndices)
+    }
+
+    func generatePlacementTest() throws -> [ExamQuestion] {
+        try core.generatePlacementTest()
+    }
+
+    func evaluatePlacementTest(questions: [ExamQuestion], selectedIndices: [Int32]) -> PlacementResult {
+        core.evaluatePlacementTest(questions: questions, selectedIndices: selectedIndices)
+    }
+
+    // MARK: - Backup, 2-Way Cloud Sync, Anki & Legal
 
     func exportBackupJson() throws -> String {
         try core.exportBackupJson()
@@ -308,8 +383,20 @@ actor KotoRepository {
         try core.importBackupJson(jsonStr: jsonStr)
     }
 
+    func mergeCloudBackupAndExport(existingContent: String?, passphrase: String?) throws -> CloudSyncOutcome {
+        try core.mergeCloudBackupAndExport(existingContent: existingContent, passphrase: passphrase)
+    }
+
     func exportAnkiTsv(jlptLevel: String, lessonFilter: Int32) throws -> String {
         try core.exportAnkiTsv(jlptLevel: jlptLevel, lessonFilter: lessonFilter)
+    }
+
+    nonisolated static func thirdPartyLicenses() -> String {
+        thirdPartyLicensesText()
+    }
+
+    nonisolated static func privacyPolicyVi() -> String {
+        privacyPolicyViText()
     }
 
     // MARK: - Shared Widget Snapshot

@@ -91,7 +91,7 @@ HANVIET_OVERRIDES: dict[str, str] = {
     "幾": "KỶ", "差": "SAI", "容": "DUNG",
 }
 
-# Explicit fixes for known bad Vietnamese glosses/examples from open-source upstream data.
+# Explicit fixes for known bad Vietnamese glosses/examples and rare Ateji from upstream data.
 CURATED_ENTRY_FIXES: dict[str, dict[str, str]] = {
     "愛想": {
         "exampleVi_if_jp": "お愛想お願いします。",
@@ -102,7 +102,123 @@ CURATED_ENTRY_FIXES: dict[str, dict[str, str]] = {
         "exampleVi_if_jp": "気温はマイナス6度です。",
         "exampleVi": "Nhiệt độ là âm 6 độ.",
     },
+    "投入": {
+        "meaning": "đầu tư; rót vào; ném vào; bỏ vào",
+    },
+    "所謂": {
+        "meaning": "cái gọi là; cái được gọi là",
+        "noteSuffix": "Ateji/thường viết いわゆる",
+    },
+    "饂飩": {
+        "meaning": "mì udon (mì sợi to Nhật Bản)",
+        "noteSuffix": "Ateji của うどん — thường viết bằng hiragana",
+    },
+    "蕎麦": {
+        "meaning": "mì soba; kiều mạch",
+        "noteSuffix": "Ateji của そば — thường viết bằng hiragana",
+    },
+    "煙草": {
+        "meaning": "thuốc lá",
+        "noteSuffix": "Ateji của たばこ — thường viết bằng hiragana/katakana",
+    },
+    "其処": {
+        "meaning": "chỗ đó; ở đó",
+        "noteSuffix": "Ateji của そこ — thường viết bằng hiragana",
+    },
+    "何処": {
+        "meaning": "ở đâu; chỗ nào",
+        "noteSuffix": "Ateji của どこ — thường viết bằng hiragana",
+    },
+    "彼処": {
+        "meaning": "chỗ kia; ở kia",
+        "noteSuffix": "Ateji của あそこ — thường viết bằng hiragana",
+    },
+    "何方": {
+        "meaning": "bên nào; hướng nào; vị nào",
+        "noteSuffix": "Ateji của どちら — thường viết bằng hiragana",
+    },
+    "迚も": {
+        "meaning": "rất; vô cùng; không thể nào",
+        "noteSuffix": "Ateji của とても — thường viết bằng hiragana",
+    },
+    "屹度": {
+        "meaning": "chắc chắn; nhất định",
+        "noteSuffix": "Ateji của きっと — thường viết bằng hiragana",
+    },
+    "兎に角": {
+        "meaning": "dù sao đi nữa; trước hết",
+        "noteSuffix": "Ateji của とにかく — thường viết bằng hiragana",
+    },
+    "態々": {
+        "meaning": "cất công; cố tình; đặc biệt",
+        "noteSuffix": "Ateji của わざわざ — thường viết bằng hiragana",
+    },
+    "態と": {
+        "meaning": "cố ý; cố tình",
+        "noteSuffix": "Ateji của わざと — thường viết bằng hiragana",
+    },
+    "流石": {
+        "meaning": "quả đúng là; không hổ danh",
+        "noteSuffix": "Ateji của さすが — thường viết bằng hiragana",
+    },
+    "殆ど": {
+        "meaning": "hầu như; gần như",
+        "noteSuffix": "thường viết bằng hiragana ほとんど",
+    },
+    "漸く": {
+        "meaning": "cuối cùng thì; dần dần",
+        "noteSuffix": "thường viết bằng hiragana ようやく",
+    },
+    "如何": {
+        "meaning": "thế nào; ra sao",
+        "noteSuffix": "thường viết bằng hiragana いかが",
+    },
+    "何故": {
+        "meaning": "tại sao; vì sao",
+        "noteSuffix": "thường viết bằng hiragana なぜ",
+    },
+    "何れ": {
+        "meaning": "cái nào; không sớm thì muộn",
+        "noteSuffix": "thường viết bằng hiragana いずれ",
+    },
+    "余り": {
+        "meaning": "không mấy; quá mức; phần thừa",
+        "noteSuffix": "khi là phó từ thường viết あまり/あんまり",
+    },
+    "丁度": {
+        "meaning": "vừa đúng; vừa khít",
+        "noteSuffix": "Ateji của ちょうど — thường viết bằng hiragana",
+    },
+    "醤油": {
+        "meaning": "nước tương (xì dầu Nhật)",
+        "noteSuffix": "thường viết しょうゆ",
+    },
+    "味噌": {
+        "meaning": "tương đậu lên men miso",
+        "noteSuffix": "thường viết みそ",
+    },
+    "胡椒": {
+        "meaning": "hạt tiêu",
+        "noteSuffix": "thường viết こしょう",
+    },
+    "可哀想": {
+        "meaning": "tội nghiệp; đáng thương",
+        "noteSuffix": "Ateji của かわいそう — thường viết bằng hiragana",
+    },
+    "素敵": {
+        "meaning": "tuyệt vời; đẹp đẽ; duyên dáng",
+        "noteSuffix": "Ateji của すてき — thường viết bằng hiragana",
+    },
+    "可愛": {
+        "meaning": "dễ thương",
+    },
+    "可愛い": {
+        "meaning": "dễ thương; xinh xắn",
+        "noteSuffix": "Ateji của かわいい — thường viết bằng hiragana",
+    },
 }
+
+MOJIBAKE_RE = re.compile(r"[a-zà-ỹA-ZÀ-Ỹ]\?[a-zà-ỹA-ZÀ-Ỹ]|\?\?|\ufffd")
 
 # Curated unambiguous common Japanese readings for segments missing ruby in Tatoeba/neko furigana.
 CURATED_READINGS: dict[str, str] = {
@@ -1113,6 +1229,9 @@ def build_level_entries(
         romaji = nfc((item.get("romaji") or kana_to_romaji(kana)).strip())
         ex_romaji = furigana_to_romaji(ex, reading_map)
         note = make_note(hv, item.get("pitch"), item.get("en"), wtype)
+        if fix and fix.get("noteSuffix"):
+            sfx = fix["noteSuffix"]
+            note = f"{note} · {sfx}" if note else sfx
         theme = classify_theme(meaning, item.get("en"), wtype)
 
         buckets[theme].append({
@@ -1180,12 +1299,24 @@ def verify_vocab_pack(vocab_gz_path: Path) -> int:
         actual = by_kanji[word]["hanviet"]
         assert actual == expected, f"Hán Việt mismatch for {word}: got {actual!r}, expected {expected!r}"
 
-    # 6. Known bad translation fixes
+    # 6. Known bad translation & Ateji fixes
     aiso = by_kanji.get("愛想")
     assert aiso and "tính tiền" in aiso["exampleVi"].lower(), f"Bad 愛想 exampleVi: {aiso}"
     minus = by_kanji.get("マイナス")
     assert minus and "âm 6 độ" in minus["exampleVi"].lower(), f"Bad マイナス exampleVi: {minus}"
     assert minus["wordType"] != "Động từ", f"Bad マイナス wordType: {minus['wordType']}"
+    udon = by_kanji.get("饂飩")
+    assert udon and udon["hiragana"] == "うどん" and "ateji" in udon["note"].lower(), f"Bad 饂飩 Ateji note: {udon}"
+    assert "đầu tư" in by_kanji["投入"]["meaning"].lower(), f"Bad 投入 meaning: {by_kanji['投入']}"
+
+    # 6b. 0 mojibake across all string fields
+    mojibake = [
+        (x["id"], x["kanji"], fld, x[fld])
+        for x in data
+        for fld in ("meaning", "exampleVi", "note")
+        if MOJIBAKE_RE.search(x.get(fld) or "")
+    ]
+    assert not mojibake, f"Mojibake found in vocab_data: {mojibake[:10]}"
 
     # 7. Contiguous lesson ordering N5 -> N4 -> N3 -> N2 -> N1 & bite-sized non-N3 lessons
     all_lessons = sorted({int(x["lesson"]) for x in data})

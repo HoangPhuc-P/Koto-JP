@@ -49,6 +49,7 @@ impl KotoUiState {
         self.active_kanji_detail = None;
         self.active_kanji_stroke_step = None;
         self.active_kanji_compounds.clear();
+        self.reset_kanji_draw();
         self.sync_selected_vocab_from_dict();
         self.rebuild_dict_detail();
     }
@@ -87,7 +88,44 @@ impl KotoUiState {
         let ch = info.character.clone();
         self.active_kanji_detail = Some(info);
         self.active_kanji_stroke_step = None;
+        self.reset_kanji_draw();
         self.active_kanji_compounds = self.core.find_kanji_compounds(ch, 10).unwrap_or_default();
+    }
+
+    pub fn reset_kanji_draw(&mut self) {
+        self.kanji_draw_stroke_idx = 0;
+        self.kanji_draw_active = false;
+        self.kanji_draw_current_points.clear();
+        self.kanji_draw_completed_strokes.clear();
+        self.kanji_draw_feedback = None;
+        self.kanji_draw_show_hint = false;
+    }
+
+    pub fn finish_kanji_stroke(&mut self) {
+        self.kanji_draw_active = false;
+        let pts = std::mem::take(&mut self.kanji_draw_current_points);
+        if pts.len() < 2 {
+            return;
+        }
+        let Some(kd) = self.active_kanji_detail.as_ref() else {
+            return;
+        };
+        let paths: Vec<&str> = kd
+            .stroke_paths
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect();
+        let Some(expected) = paths.get(self.kanji_draw_stroke_idx) else {
+            return;
+        };
+        let eval = kotojp_core::evaluate_kanji_stroke((*expected).to_string(), pts.clone());
+        if eval.accepted {
+            self.kanji_draw_completed_strokes.push(pts);
+            self.kanji_draw_stroke_idx += 1;
+            self.kanji_draw_show_hint = false;
+        }
+        self.kanji_draw_feedback = Some(eval);
     }
 
     pub fn reload_grammar(&mut self) {
@@ -97,7 +135,67 @@ impl KotoUiState {
             .core
             .search_grammar(self.grammar_search_query.clone(), lvl.to_string(), 200)
             .unwrap_or_default();
+        self.grammar_due_count = self.core.grammar_due_count(lvl.to_string()).unwrap_or(0);
         self.reload_mastered_grammar();
+    }
+
+    pub fn reload_reading_list(&mut self) {
+        let lvl = self.courses_level_filter.unwrap_or("");
+        self.reading_summaries = self
+            .core
+            .list_reading_passages(lvl.to_string(), 100)
+            .unwrap_or_default();
+    }
+
+    pub fn open_reading_passage(&mut self, reading_id: &str) {
+        if let Ok(Some(detail)) = self.core.get_reading_passage(reading_id.to_string()) {
+            let qlen = detail.questions.len();
+            self.active_reading = Some(detail);
+            self.reading_answers = vec![None; qlen];
+            self.reading_submitted = false;
+            self.reading_last_score = None;
+            self.reading_show_translation = false;
+        }
+    }
+
+    pub fn close_reading_passage(&mut self) {
+        self.active_reading = None;
+        self.reading_answers.clear();
+        self.reading_submitted = false;
+        self.reading_last_score = None;
+        self.reload_reading_list();
+    }
+
+    pub fn answer_reading_question(&mut self, q_idx: usize, opt_idx: usize) {
+        if self.reading_submitted {
+            return;
+        }
+        if let Some(slot) = self.reading_answers.get_mut(q_idx) {
+            *slot = Some(opt_idx);
+        }
+    }
+
+    pub fn submit_reading_answers(&mut self) {
+        let Some(passage) = self.active_reading.as_ref() else {
+            return;
+        };
+        if self.reading_submitted {
+            return;
+        }
+        let total = passage.questions.len() as i32;
+        let mut score = 0_i32;
+        for (idx, q) in passage.questions.iter().enumerate() {
+            if self.reading_answers.get(idx).copied().flatten() == Some(q.correct_index as usize) {
+                score += 1;
+            }
+        }
+        self.reading_submitted = true;
+        self.reading_last_score = Some((score, total));
+        let _ = self
+            .core
+            .submit_reading_result(passage.id.clone(), score, total);
+        self.reload_reading_list();
+        self.refresh_daily_plan();
     }
 
     pub fn mine_entry_to_srs(&mut self, dict_id: &str) -> bool {

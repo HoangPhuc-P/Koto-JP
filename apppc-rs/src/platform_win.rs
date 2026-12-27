@@ -1,8 +1,10 @@
+use crate::diagnostics;
 use crate::lan_sync::LanSyncHandle;
 use crate::tts_win::NativeTtsHandle;
 use crate::updater::{self, UpdaterState};
-use crate::write_auto_backup_atomic;
+use crate::{is_auto_backup_folder_encrypted, sync_auto_backup_folder, write_auto_backup_atomic};
 use kotojp_core::KotoJpCore;
+use kotojp_core::models::CloudSyncOutcome;
 use kotojp_ui::platform::{PlatformBridge, PlatformEvent, UpdateAvailableInfo, UpdateProgressInfo};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -136,6 +138,41 @@ impl WindowsPlatformBridge {
         self.shutdown.clone()
     }
 
+    /// Spawn a non-blocking startup 2-way Cloud folder merge when configured and unencrypted.
+    pub fn trigger_startup_cloud_sync(&self, core: Arc<KotoJpCore>) {
+        let dir = core
+            .get_setting("auto_backup_dir".into())
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        if dir.trim().is_empty() {
+            return;
+        }
+        let enc_setting = core
+            .get_setting("cloud_sync_encrypted".into())
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        if matches!(enc_setting.as_str(), "1" | "true") || is_auto_backup_folder_encrypted(&dir) {
+            diagnostics::log_event("sync", "startup auto-sync skipped (encrypted backup)");
+            return;
+        }
+        let tx = self.ev_tx.clone();
+        let sig = self.sig_tx.clone();
+        let _ = std::thread::Builder::new()
+            .name("kotojp-startup-sync".into())
+            .spawn(move || {
+                let res = sync_auto_backup_folder(&dir, &core, None).map(|o| {
+                    format!(
+                        "Đã đồng bộ 2 chiều ({} thẻ cập nhật, {} lượt ôn mới).",
+                        o.cards_updated, o.logs_added
+                    )
+                });
+                let _ = tx.send(PlatformEvent::CloudSyncDone(res));
+                let _ = sig.try_send(());
+            });
+    }
+
     fn runtime(&self) -> Option<&tokio::runtime::Runtime> {
         if let Some(rt) = self.rt.get() {
             return Some(rt);
@@ -184,6 +221,33 @@ impl PlatformBridge for WindowsPlatformBridge {
 
     fn write_auto_backup(&self, dir: &str, content: &str) -> Result<String, String> {
         write_auto_backup_atomic(dir, content)
+    }
+
+    fn sync_auto_backup_dir(
+        &self,
+        dir: &str,
+        core: &Arc<KotoJpCore>,
+        passphrase: Option<&str>,
+    ) -> Result<CloudSyncOutcome, String> {
+        sync_auto_backup_folder(dir, core, passphrase)
+    }
+
+    fn prefetch_audio_pack(&self, texts: Vec<String>) {
+        self.shutdown
+            .tts
+            .prefetch_audio_pack(texts, &self.ev_tx, &self.sig_tx);
+    }
+
+    fn tts_cache_stats(&self) -> (u64, usize) {
+        self.shutdown.tts.tts_cache_stats()
+    }
+
+    fn clear_tts_cache(&self) -> Result<(), String> {
+        self.shutdown.tts.clear_tts_cache()
+    }
+
+    fn export_diagnostic_log_dialog(&self, summary: &str) -> Result<Option<String>, String> {
+        diagnostics::export_diagnostic_log_dialog(summary)
     }
 
     fn is_macos(&self) -> bool {

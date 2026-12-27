@@ -1,17 +1,26 @@
 package vn.kotojp.app.data
 
 import uniffi.kotojp_core.BackupImportResult
+import uniffi.kotojp_core.CloudSyncOutcome
+import uniffi.kotojp_core.DailyPlanStatus
 import uniffi.kotojp_core.DailyStat
 import uniffi.kotojp_core.DashboardStats
 import uniffi.kotojp_core.DictEntry
+import uniffi.kotojp_core.ExamQuestion
+import uniffi.kotojp_core.ExamResult
+import uniffi.kotojp_core.ExamSession
+import uniffi.kotojp_core.GrammarCardEntry
 import uniffi.kotojp_core.GrammarEntry
 import uniffi.kotojp_core.KanaItem
 import uniffi.kotojp_core.KanjiInfo
 import uniffi.kotojp_core.KotoJpCore
 import uniffi.kotojp_core.LessonSummary
 import uniffi.kotojp_core.MaturityStats
+import uniffi.kotojp_core.PlacementResult
 import uniffi.kotojp_core.QuickLookupResult
 import uniffi.kotojp_core.QuizQuestion
+import uniffi.kotojp_core.ReadingPassageDetail
+import uniffi.kotojp_core.ReadingPassageSummary
 import uniffi.kotojp_core.ReviewRating
 import uniffi.kotojp_core.SchedulePreview
 import uniffi.kotojp_core.SrsCardRecord
@@ -36,6 +45,7 @@ interface KotoRepository {
         offset: Int
     ): QuickLookupResult = quickLookupFiltered(query, sourceFilter, lessonFilter, limit, offset)
     fun getDashboardStats(): DashboardStats
+    fun getDailyPlanStatus(): DailyPlanStatus? = null
     fun getLessonSummaries(): List<LessonSummary>
     fun getDueCards(lessonFilter: Int, newLimit: Int, totalLimit: Int): List<VocabEntry>
     fun getDueCardsByLevel(
@@ -71,6 +81,27 @@ interface KotoRepository {
     fun toggleGrammarMastered(grammarId: String): Boolean = false
     fun listMasteredGrammarIds(): List<String> = emptyList()
     fun generateGrammarQuiz(jlptLevel: String, count: Int): List<QuizQuestion> = emptyList()
+    fun generateGrammarQuizByMode(jlptLevel: String, mode: String, count: Int): List<QuizQuestion> =
+        generateGrammarQuiz(jlptLevel, count)
+    fun grammarDueCount(jlptLevel: String): Int = 0
+    fun getDueGrammarCards(jlptLevel: String, newLimit: Int, totalLimit: Int): List<GrammarCardEntry> = emptyList()
+    fun previewGrammarSchedule(grammarId: String): SchedulePreview? = null
+    fun submitGrammarReview(grammarId: String, rating: ReviewRating, durationMs: Long): SrsCardRecord? = null
+    fun readingCount(): Int = 0
+    fun listReadingPassages(jlptLevel: String, limit: Int): List<ReadingPassageSummary> = emptyList()
+    fun getReadingPassage(readingId: String): ReadingPassageDetail? = null
+    fun submitReadingResult(readingId: String, score: Int, total: Int) {}
+    fun generateJlptMockExam(jlptLevel: String, preset: String): ExamSession? = null
+    fun evaluateJlptMockExam(
+        level: String,
+        questions: List<ExamQuestion>,
+        selectedIndices: List<Int>
+    ): ExamResult? = null
+    fun generatePlacementTest(): List<ExamQuestion> = emptyList()
+    fun evaluatePlacementTest(
+        questions: List<ExamQuestion>,
+        selectedIndices: List<Int>
+    ): PlacementResult? = null
     fun listKanaChart(script: String): List<KanaItem> = emptyList()
     fun exportAnkiTsv(jlptLevel: String, lessonFilter: Int): String = ""
     fun getSearchHistory(limit: Int): List<String>
@@ -81,6 +112,16 @@ interface KotoRepository {
     fun getCardMaturityStats(): MaturityStats
     fun exportBackupJson(): String
     fun importBackupJson(jsonStr: String): BackupImportResult
+    fun mergeCloudBackupAndExport(existingContent: String?, passphrase: String?): CloudSyncOutcome =
+        CloudSyncOutcome(
+            mergedContent = exportBackupJson(),
+            cardsMerged = 0,
+            cardsUpdated = 0,
+            logsAdded = 0,
+            grammarMerged = 0,
+            readingMerged = 0,
+            hadRemote = existingContent != null
+        )
     fun importLegacyProgressJson(jsonStr: String): Int
     fun getSetting(key: String): String?
     fun setSetting(key: String, value: String)
@@ -108,6 +149,7 @@ class CoreKotoRepository(private val core: KotoJpCore) : KotoRepository {
     ): QuickLookupResult = core.quickLookupWithLevel(query, sourceFilter, lessonFilter, jlptLevel, limit, offset)
 
     override fun getDashboardStats(): DashboardStats = core.getDashboardStats()
+    override fun getDailyPlanStatus(): DailyPlanStatus = core.getDailyPlanStatus()
     override fun getLessonSummaries(): List<LessonSummary> = core.getLessonSummaries()
 
     override fun getDueCards(lessonFilter: Int, newLimit: Int, totalLimit: Int): List<VocabEntry> =
@@ -161,6 +203,34 @@ class CoreKotoRepository(private val core: KotoJpCore) : KotoRepository {
     override fun listMasteredGrammarIds(): List<String> = core.listMasteredGrammarIds()
     override fun generateGrammarQuiz(jlptLevel: String, count: Int): List<QuizQuestion> =
         core.generateGrammarQuiz(jlptLevel, count)
+    override fun generateGrammarQuizByMode(jlptLevel: String, mode: String, count: Int): List<QuizQuestion> =
+        core.generateGrammarQuizByMode(jlptLevel, mode, count)
+    override fun grammarDueCount(jlptLevel: String): Int = core.grammarDueCount(jlptLevel)
+    override fun getDueGrammarCards(jlptLevel: String, newLimit: Int, totalLimit: Int): List<GrammarCardEntry> =
+        core.getDueGrammarCards(jlptLevel, newLimit, totalLimit)
+    override fun previewGrammarSchedule(grammarId: String): SchedulePreview =
+        core.previewGrammarSchedule(grammarId)
+    override fun submitGrammarReview(grammarId: String, rating: ReviewRating, durationMs: Long): SrsCardRecord =
+        core.submitGrammarReview(grammarId, rating, durationMs)
+    override fun readingCount(): Int = core.readingCount()
+    override fun listReadingPassages(jlptLevel: String, limit: Int): List<ReadingPassageSummary> =
+        core.listReadingPassages(jlptLevel, limit)
+    override fun getReadingPassage(readingId: String): ReadingPassageDetail? =
+        core.getReadingPassage(readingId)
+    override fun submitReadingResult(readingId: String, score: Int, total: Int) =
+        core.submitReadingResult(readingId, score, total)
+    override fun generateJlptMockExam(jlptLevel: String, preset: String): ExamSession =
+        core.generateJlptMockExam(jlptLevel, preset)
+    override fun evaluateJlptMockExam(
+        level: String,
+        questions: List<ExamQuestion>,
+        selectedIndices: List<Int>
+    ): ExamResult = core.evaluateJlptMockExam(level, questions, selectedIndices)
+    override fun generatePlacementTest(): List<ExamQuestion> = core.generatePlacementTest()
+    override fun evaluatePlacementTest(
+        questions: List<ExamQuestion>,
+        selectedIndices: List<Int>
+    ): PlacementResult = core.evaluatePlacementTest(questions, selectedIndices)
     override fun listKanaChart(script: String): List<KanaItem> = coreListKanaChart(script)
     override fun exportAnkiTsv(jlptLevel: String, lessonFilter: Int): String =
         core.exportAnkiTsv(jlptLevel, lessonFilter)
@@ -173,6 +243,8 @@ class CoreKotoRepository(private val core: KotoJpCore) : KotoRepository {
     override fun getCardMaturityStats(): MaturityStats = core.getCardMaturityStats()
     override fun exportBackupJson(): String = core.exportBackupJson()
     override fun importBackupJson(jsonStr: String): BackupImportResult = core.importBackupJson(jsonStr)
+    override fun mergeCloudBackupAndExport(existingContent: String?, passphrase: String?): CloudSyncOutcome =
+        core.mergeCloudBackupAndExport(existingContent, passphrase)
     override fun importLegacyProgressJson(jsonStr: String): Int = core.importLegacyProgressJson(jsonStr)
     override fun getSetting(key: String): String? = core.getSetting(key)
     override fun setSetting(key: String, value: String) = core.setSetting(key, value)

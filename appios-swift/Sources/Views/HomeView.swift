@@ -6,6 +6,7 @@ struct HomeView: View {
 
     @State private var onboardingLevel: TargetJlptOption = .n5
     @State private var onboardingGoal: Int = 20
+    @State private var showPlacementTest = false
 
     var body: some View {
         let palette = KotoPalette.forScheme(colorScheme)
@@ -18,6 +19,8 @@ struct HomeView: View {
                     } else {
                         heroBanner(palette: palette)
                     }
+
+                    dailyChecklistCard(palette: palette)
 
                     kpiRow(palette: palette)
 
@@ -47,6 +50,10 @@ struct HomeView: View {
             }
             .refreshable {
                 await vm.refreshAllData()
+            }
+            .sheet(isPresented: $showPlacementTest) {
+                PlacementTestSheetView()
+                    .environmentObject(vm)
             }
         }
     }
@@ -143,6 +150,18 @@ struct HomeView: View {
                     .background(palette.primaryButton, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .buttonStyle(.plain)
+
+            Button {
+                showPlacementTest = true
+            } label: {
+                Label("Placement Test 2 phút (Gợi ý trình độ)", systemImage: "checklist")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.primary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(palette.primaryContainer, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(.plain)
         }
         .kotoCard(palette)
     }
@@ -214,27 +233,137 @@ struct HomeView: View {
                 }
             }
 
-            Button {
-                if reviewed == 0 && due == 0 && isBeginner {
-                    vm.openKanaChart()
-                } else {
-                    Task { await vm.startTargetDailyReview() }
+            HStack(spacing: 10) {
+                Button {
+                    if reviewed == 0 && due == 0 && isBeginner {
+                        vm.openKanaChart()
+                    } else {
+                        Task { await vm.startTargetDailyReview() }
+                    }
+                } label: {
+                    HStack {
+                        Image(systemName: "play.fill")
+                        Text(ctaLabel)
+                            .fontWeight(.semibold)
+                    }
+                    .foregroundStyle(palette.onPrimary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(palette.primaryButton, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
-            } label: {
-                HStack {
-                    Image(systemName: "play.fill")
-                    Text(ctaLabel)
-                        .fontWeight(.semibold)
+                .buttonStyle(.plain)
+
+                Button {
+                    showPlacementTest = true
+                } label: {
+                    Image(systemName: "slider.horizontal.below.rectangle")
+                        .font(.headline)
+                        .foregroundStyle(palette.onPrimaryContainer)
+                        .frame(width: 46, height: 44)
+                        .background(palette.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
-                .foregroundStyle(palette.onPrimary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .background(palette.primaryButton, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .buttonStyle(.plain)
+                .accessibilityLabel("Kiểm tra đầu vào 2 phút")
             }
-            .buttonStyle(.plain)
         }
         .padding(18)
         .background(palette.primaryContainer, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    // MARK: - 3-Step Daily Checklist
+
+    @ViewBuilder
+    private func dailyChecklistCard(palette: KotoPalette) -> some View {
+        let p = vm.dailyPlan
+        let vocabDone = p.reviewedToday >= max(1, p.dailyGoal)
+        let grammarDone = p.grammarReviewedToday > 0 || p.grammarDue == 0
+        let readingDone = p.readingDoneToday > 0
+        let completedSteps = (vocabDone ? 1 : 0) + (grammarDone ? 1 : 0) + (readingDone ? 1 : 0)
+
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Lộ trình 3 bước hôm nay")
+                    .font(.headline)
+                    .foregroundStyle(palette.textPrimary)
+                Spacer()
+                Text("\(completedSteps)/3")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(completedSteps == 3 ? palette.good.color : palette.primary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(completedSteps == 3 ? palette.good.container : palette.primaryContainer, in: Capsule())
+            }
+
+            checklistRow(
+                done: vocabDone,
+                title: "Ôn từ vựng hôm nay",
+                subtitle: "\(p.reviewedToday)/\(max(1, p.dailyGoal)) thẻ",
+                actionTitle: "Ôn từ",
+                palette: palette
+            ) {
+                Task { await vm.startTargetDailyReview() }
+            }
+
+            checklistRow(
+                done: grammarDone,
+                title: "Ôn ngữ pháp SRS",
+                subtitle: p.grammarDue > 0 ? "Còn \(p.grammarDue) mẫu đến hạn" : "Đã ôn \(p.grammarReviewedToday) mẫu hôm nay",
+                actionTitle: "Mở",
+                palette: palette
+            ) {
+                vm.courseSegment = .grammar
+                vm.selectedTab = .courses
+            }
+
+            checklistRow(
+                done: readingDone,
+                title: "Đọc hiểu 1 bài Dokkai",
+                subtitle: readingDone ? "Đã hoàn thành \(p.readingDoneToday) bài hôm nay" : "Rèn kỹ năng đọc hiểu thực tế",
+                actionTitle: "Đọc",
+                palette: palette
+            ) {
+                vm.courseSegment = .reading
+                vm.selectedTab = .courses
+            }
+        }
+        .kotoCard(palette, cornerRadius: 16, padding: 14)
+    }
+
+    @ViewBuilder
+    private func checklistRow(
+        done: Bool,
+        title: String,
+        subtitle: String,
+        actionTitle: String,
+        palette: KotoPalette,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(done ? palette.good.color : palette.borderStrong)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(palette.textPrimary)
+                        .strikethrough(done, color: palette.textMuted)
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(palette.textMuted)
+                }
+                Spacer()
+                if !done {
+                    Text(actionTitle)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(palette.primary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(palette.primaryContainer, in: Capsule())
+                }
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - 3 KPI Cards
@@ -243,37 +372,73 @@ struct HomeView: View {
     private func kpiRow(palette: KotoPalette) -> some View {
         let retentionPct = vm.stats.retentionRate > 0 ? "\(Int((vm.stats.retentionRate * 100).rounded()))%" : "—"
 
-        HStack(spacing: 10) {
-            kpiCard(
-                icon: "flame.fill",
-                iconColor: palette.favorite,
-                value: "\(vm.stats.streakDays)",
-                label: "Chuỗi ngày",
-                palette: palette
-            )
-            kpiCard(
-                icon: "checkmark.seal.fill",
-                iconColor: palette.good.color,
-                value: "\(vm.stats.masteredCount)",
-                label: "Đã thuộc",
-                palette: palette
-            )
-            kpiCard(
-                icon: "brain.head.profile",
-                iconColor: palette.primary,
-                value: retentionPct,
-                label: "Độ nhớ",
-                palette: palette
-            )
+        VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                kpiCard(
+                    icon: "flame.fill",
+                    iconColor: palette.favorite,
+                    value: "\(vm.stats.streakDays)",
+                    label: "Chuỗi ngày",
+                    badgeText: vm.dailyPlan.streakFreezes > 0 ? "🛡 \(vm.dailyPlan.streakFreezes)" : nil,
+                    palette: palette
+                )
+                kpiCard(
+                    icon: "checkmark.seal.fill",
+                    iconColor: palette.good.color,
+                    value: "\(vm.stats.masteredCount)",
+                    label: "Đã thuộc",
+                    badgeText: nil,
+                    palette: palette
+                )
+                kpiCard(
+                    icon: "brain.head.profile",
+                    iconColor: palette.primary,
+                    value: retentionPct,
+                    label: "Độ nhớ",
+                    badgeText: nil,
+                    palette: palette
+                )
+            }
+
+            if vm.dailyPlan.freezeUsedRecently {
+                HStack(spacing: 6) {
+                    Image(systemName: "shield.checkered")
+                        .foregroundStyle(palette.primary)
+                    Text("Khiên bảo vệ chuỗi học vừa được sử dụng để giữ vững chuỗi của bạn!")
+                        .font(.caption)
+                        .foregroundStyle(palette.textSecondary)
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(palette.primaryContainer, in: RoundedRectangle(cornerRadius: 10))
+            }
         }
     }
 
     @ViewBuilder
-    private func kpiCard(icon: String, iconColor: Color, value: String, label: String, palette: KotoPalette) -> some View {
+    private func kpiCard(
+        icon: String,
+        iconColor: Color,
+        value: String,
+        label: String,
+        badgeText: String?,
+        palette: KotoPalette
+    ) -> some View {
         VStack(spacing: 6) {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(iconColor)
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.title3)
+                    .foregroundStyle(iconColor)
+                if let badgeText {
+                    Text(badgeText)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(palette.primary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(palette.primaryContainer, in: Capsule())
+                }
+            }
             Text(value)
                 .font(.title3.bold())
                 .foregroundStyle(palette.textPrimary)
@@ -387,6 +552,168 @@ struct HomeView: View {
                     }
                     .buttonStyle(.plain)
                 }
+            }
+        }
+    }
+}
+
+// MARK: - Placement Test 2 phút Sheet
+
+private struct PlacementTestSheetView: View {
+    @EnvironmentObject private var vm: KotoViewModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var questions: [ExamQuestion] = []
+    @State private var selectedIndices: [Int32] = []
+    @State private var currentIndex = 0
+    @State private var result: PlacementResult?
+    @State private var isLoading = true
+
+    var body: some View {
+        let palette = KotoPalette.forScheme(colorScheme)
+
+        NavigationStack {
+            VStack(spacing: 16) {
+                if isLoading {
+                    Spacer()
+                    ProgressView("Đang chuẩn bị bài kiểm tra...")
+                    Spacer()
+                } else if let res = result {
+                    Spacer()
+                    Image(systemName: "sparkles.rectangle.stack.fill")
+                        .font(.system(size: 52))
+                        .foregroundStyle(palette.primary)
+                    Text("Trình độ gợi ý: \(res.recommendedLevel)")
+                        .font(.title2.bold())
+                        .foregroundStyle(palette.textPrimary)
+                    Text("Đúng \(res.score) / \(res.total) câu")
+                        .font(.headline)
+                        .foregroundStyle(palette.good.color)
+                    Text(res.summaryVi)
+                        .font(.subheadline)
+                        .foregroundStyle(palette.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+
+                    Button {
+                        Task {
+                            await vm.applyPlacementResult(res)
+                            dismiss()
+                        }
+                    } label: {
+                        Text("Áp dụng lộ trình \(res.recommendedLevel)")
+                            .font(.headline)
+                            .foregroundStyle(palette.onPrimary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(palette.primaryButton, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 8)
+                    Spacer()
+                } else if currentIndex < questions.count {
+                    let q = questions[currentIndex]
+                    HStack {
+                        Text("Câu \(currentIndex + 1) / \(questions.count)")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(palette.textMuted)
+                        Spacer()
+                        Text(q.section.uppercased())
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(palette.primary)
+                    }
+                    ProgressView(value: Double(currentIndex + 1) / Double(max(1, questions.count)))
+                        .tint(palette.primary)
+
+                    VStack(spacing: 8) {
+                        if !q.passageContext.isEmpty {
+                            Text(q.passageContext)
+                                .font(.footnote)
+                                .foregroundStyle(palette.textSecondary)
+                                .multilineTextAlignment(.leading)
+                        }
+                        Text(q.prompt)
+                            .font(.title3.bold())
+                            .foregroundStyle(palette.textPrimary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .kotoCard(palette)
+
+                    VStack(spacing: 10) {
+                        ForEach(Array(q.options.enumerated()), id: \.offset) { idx, opt in
+                            let chosen = selectedIndices.count > currentIndex && selectedIndices[currentIndex] == Int32(idx)
+                            Button {
+                                if selectedIndices.count > currentIndex {
+                                    selectedIndices[currentIndex] = Int32(idx)
+                                }
+                            } label: {
+                                HStack {
+                                    Text(opt)
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(palette.textPrimary)
+                                        .multilineTextAlignment(.leading)
+                                    Spacer()
+                                    if chosen {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundStyle(palette.primary)
+                                    }
+                                }
+                                .padding(13)
+                                .background(chosen ? palette.primaryContainer : palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(chosen ? palette.primary : palette.border, lineWidth: 1.2))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        if currentIndex > 0 {
+                            Button("← Trước") {
+                                currentIndex -= 1
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        Spacer()
+                        if currentIndex + 1 < questions.count {
+                            Button("Câu tiếp →") {
+                                currentIndex += 1
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(selectedIndices.count <= currentIndex || selectedIndices[currentIndex] < 0)
+                        } else {
+                            Button("Xem kết quả") {
+                                Task {
+                                    result = await vm.evaluatePlacement(questions: questions, selectedIndices: selectedIndices)
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(selectedIndices.count <= currentIndex || selectedIndices[currentIndex] < 0)
+                        }
+                    }
+                    Spacer()
+                } else {
+                    Spacer()
+                    Text("Chưa tạo được bài kiểm tra đầu vào.")
+                        .foregroundStyle(palette.textMuted)
+                    Spacer()
+                }
+            }
+            .padding(16)
+            .background(palette.background.ignoresSafeArea())
+            .navigationTitle("Placement Test 2 phút")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Đóng") { dismiss() }
+                }
+            }
+            .task {
+                let qs = await vm.generatePlacementTestQuestions()
+                questions = qs
+                selectedIndices = Array(repeating: -1, count: qs.count)
+                isLoading = false
             }
         }
     }

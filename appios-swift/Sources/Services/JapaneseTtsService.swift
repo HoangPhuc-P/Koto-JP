@@ -14,7 +14,7 @@ final class JapaneseTtsService: NSObject, ObservableObject {
         synthesizer.delegate = self
     }
 
-    func speak(_ text: String, slow: Bool = false) {
+    func speak(_ text: String, slow: Bool = false, rateMultiplier: Double = 1.0) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
@@ -23,9 +23,13 @@ final class JapaneseTtsService: NSObject, ObservableObject {
             synthesizer.stopSpeaking(at: .immediate)
         }
 
+        let baseRate: Float = slow ? 0.32 : 0.48
+        let clampedMultiplier = Float(min(max(rateMultiplier, 0.5), 1.5))
+        let finalRate = min(max(baseRate * clampedMultiplier, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
+
         let utterance = AVSpeechUtterance(string: trimmed)
         utterance.voice = preferredJapaneseVoice()
-        utterance.rate = slow ? 0.32 : 0.48
+        utterance.rate = finalRate
         utterance.pitchMultiplier = 1.0
         utterance.preUtteranceDelay = 0.0
         utterance.postUtteranceDelay = 0.05

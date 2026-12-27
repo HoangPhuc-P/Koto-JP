@@ -88,7 +88,15 @@ pub(super) fn render_quiz(
     let body = if let Some(q) = app.state.quiz_questions.get(app.state.quiz_index).cloned() {
         let prompt_block = if app.state.quiz_mode == "listening" {
             let p_txt = q.prompt.clone();
-            div()
+            let p_loop = q.prompt.clone();
+            let rate = app.state.quiz_audio_rate;
+            let rate_lbl = if (rate - 0.75).abs() < 0.05 {
+                "Tốc độ: 0.75x"
+            } else {
+                "Tốc độ: 1.0x"
+            };
+            let show_jp_text = !app.state.quiz_hide_text || app.state.quiz_chosen_idx.is_some();
+            let mut blk = div()
                 .flex()
                 .flex_col()
                 .gap(px(10.0))
@@ -98,23 +106,110 @@ pub(super) fn render_quiz(
                         .text_size(px(18.0))
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(theme.text_primary)
-                        .child("Nghe phát âm và chọn nghĩa đúng:"),
+                        .child("Nghe phát âm (Shadowing) và chọn nghĩa đúng:"),
                 )
                 .child(
-                    div().flex().flex_row().child(
-                        koto_button(
-                            "quiz-listen-play",
-                            Some(icons::SPEAKER),
-                            "Nghe lại",
-                            ButtonVariant::Primary,
-                            36.0,
-                            theme,
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(px(8.0))
+                        .child(
+                            koto_button(
+                                "quiz-listen-play",
+                                Some(icons::SPEAKER),
+                                "Nghe lại",
+                                ButtonVariant::Primary,
+                                36.0,
+                                theme,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, _| {
+                                    let r = this.state.quiz_audio_rate;
+                                    this.platform.speak_japanese(&p_txt, r);
+                                },
+                            )),
                         )
-                        .on_click(cx.listener(move |this, _, _, _| {
-                            this.platform.speak_japanese(&p_txt, 1.0);
-                        })),
+                        .child(
+                            koto_chip(
+                                "quiz-listen-rate",
+                                Some(icons::SPEAKER_SLOW),
+                                rate_lbl,
+                                (rate - 0.75).abs() < 0.05,
+                                theme,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.state.toggle_quiz_audio_rate();
+                                    this.platform
+                                        .speak_japanese(&p_loop, this.state.quiz_audio_rate);
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                        .child(
+                            koto_chip(
+                                "quiz-listen-loop",
+                                Some(icons::SYNC),
+                                if app.state.quiz_audio_loop {
+                                    "Lặp lại: Bật"
+                                } else {
+                                    "Lặp lại: Tắt"
+                                },
+                                app.state.quiz_audio_loop,
+                                theme,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.state.toggle_quiz_audio_loop();
+                                if this.state.quiz_audio_loop
+                                    && let Some(cur_q) =
+                                        this.state.quiz_questions.get(this.state.quiz_index)
+                                {
+                                    this.platform
+                                        .speak_japanese(&cur_q.prompt, this.state.quiz_audio_rate);
+                                }
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            koto_chip(
+                                "quiz-listen-hide-text",
+                                None,
+                                if app.state.quiz_hide_text {
+                                    "Đang ẩn chữ Nhật"
+                                } else {
+                                    "Ẩn chữ Nhật"
+                                },
+                                app.state.quiz_hide_text,
+                                theme,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.state.toggle_quiz_hide_text();
+                                cx.notify();
+                            })),
+                        ),
+                );
+            if show_jp_text {
+                blk = blk.child(
+                    koto_soft_card(theme.surface_var, theme.border).child(
+                        div()
+                            .font_family(FONT_JP_FAMILY)
+                            .text_size(px(22.0))
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_color(theme.text_primary)
+                            .child(q.prompt.clone()),
                     ),
-                )
+                );
+            } else {
+                blk = blk.child(
+                    div()
+                        .font_family(FONT_UI_FAMILY)
+                        .text_size(px(12.5))
+                        .text_color(theme.text_muted)
+                        .child("Chữ Nhật đang ẩn cho đến khi bạn trả lời câu hỏi."),
+                );
+            }
+            blk
         } else {
             let mut d = div().flex().flex_col().gap(px(4.0)).child(
                 div()

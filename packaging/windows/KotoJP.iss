@@ -1,11 +1,11 @@
 ; KotoJP Windows Installer (Inno Setup 6)
 ; Build example:
-;   iscc /DAppVersion=4.1.0 /DSourceExe=..\..\dist\KotoJP.exe /DOutputDir=..\..\dist packaging\windows\KotoJP.iss
+;   iscc /DAppVersion=4.2.0 /DSourceExe=..\..\dist\KotoJP.exe /DOutputDir=..\..\dist packaging\windows\KotoJP.iss
 ; Silent install:
 ;   KotoJP-windows-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
 
 #ifndef AppVersion
-  #define AppVersion "4.1.0"
+  #define AppVersion "4.2.0"
 #endif
 #ifndef SourceExe
   #define SourceExe "..\..\dist\KotoJP.exe"

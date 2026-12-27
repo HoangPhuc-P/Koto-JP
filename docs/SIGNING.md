@@ -1,6 +1,6 @@
 # App Signing & Release Guide (4 OS: Windows · macOS · Android · iOS)
 
-This document covers every cryptographic signing layer for **KotoJP v4.1.0**, locally and in GitHub Actions CI/CD:
+This document covers every cryptographic signing layer for **KotoJP v4.2.0**, locally and in GitHub Actions CI/CD:
 1. **Ed25519 Update Manifest Signing** (cross-platform verification for auto-updates)
 2. **Windows Authenticode Code Signing & Installer** (`KotoJP.exe`, `KotoJP-windows-x64-setup.exe`, Winget)
 3. **macOS Developer ID Signing & Notarization** (`KotoJP.app`, `KotoJP-macos.dmg`)
@@ -38,7 +38,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\sign-windows.ps1 `
   -PfxPassword "<your-password>"
 
 # Build Inno Setup installer
-iscc /DAppVersion=4.1.0 /DSourceExe=..\..\dist\KotoJP.exe /DOutputDir=..\..\dist packaging\windows\KotoJP.iss
+iscc /DAppVersion=4.2.0 /DSourceExe=..\..\dist\KotoJP.exe /DOutputDir=..\..\dist packaging\windows\KotoJP.iss
 
 # Sign installer
 powershell -ExecutionPolicy Bypass -File .\scripts\sign-windows.ps1 `
@@ -59,8 +59,8 @@ When `MACOS_CERT_BASE64` and `MACOS_CERT_PASSWORD` are unset, `package-macos-dmg
 bash scripts/package-macos-dmg.sh \
   --bin target/release/kotojp-desktop \
   --out dist/KotoJP-macos.dmg \
-  --version 4.1.0 \
-  --build 14
+  --version 4.2.0 \
+  --build 15
 ```
 
 ---
@@ -73,13 +73,13 @@ bash scripts/package-macos-dmg.sh \
 # Generate a local keystore (first time only; back up offline!)
 powershell -ExecutionPolicy Bypass -File .\scripts\generate-android-keystore.ps1
 
-# Build native Rust core + signed APK/AAB
+# Build native Rust core + signed Play AAB & Sideload APK
 cargo ndk -t arm64-v8a -t x86_64 -o appandroid-kt/app/src/main/jniLibs build -p kotojp-core --release
 cd appandroid-kt
-.\gradlew.bat testReleaseUnitTest assembleRelease bundleRelease --no-daemon
+.\gradlew.bat testPlayReleaseUnitTest testSideloadReleaseUnitTest bundlePlayRelease assembleSideloadRelease --no-daemon
 ```
 
-Play Store metadata (vi-VN & en-US) and changelog (`changelogs/14.txt`) are maintained under `appandroid-kt/fastlane/metadata/android/`.
+Play Store metadata (vi-VN & en-US) and changelog (`changelogs/15.txt`) are maintained under `appandroid-kt/fastlane/metadata/android/`. `bundlePlayRelease` produces `app-play-release.aab` without `REQUEST_INSTALL_PACKAGES`; `assembleSideloadRelease` produces `app-sideload-release.apk` (`KotoJP-android.apk`) with the in-app Ed25519 updater.
 
 ---
 

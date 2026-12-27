@@ -22,6 +22,12 @@ pub fn render_overlays(
     if app.state.spotlight_open {
         out.push(render_quick_dictionary_modal(app, theme, window, cx));
     }
+    if app.state.placement_open {
+        out.push(render_placement_modal(app, theme, cx));
+    }
+    if app.state.legal_modal_open {
+        out.push(render_legal_modal(app, theme, cx));
+    }
     out
 }
 
@@ -576,5 +582,420 @@ fn render_quick_dictionary_modal(
             }),
         )
         .child(modal)
+        .into_any_element()
+}
+
+fn render_placement_modal(
+    app: &KotoAppView,
+    theme: &KotoTheme,
+    cx: &mut Context<KotoAppView>,
+) -> AnyElement {
+    let mut card = div()
+        .id("placement-card")
+        .w_full()
+        .max_w(px(640.0))
+        .rounded(px(18.0))
+        .bg(theme.surface)
+        .border_1()
+        .border_color(theme.border_strong)
+        .p(px(22.0))
+        .shadow(vec![BoxShadow {
+            color: hsla(0.0, 0.0, 0.0, 0.25),
+            offset: point(px(0.0), px(12.0)),
+            blur_radius: px(28.0),
+            spread_radius: px(0.0),
+            inset: false,
+        }])
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .flex()
+        .flex_col()
+        .gap(px(14.0))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .font_family(FONT_UI_FAMILY)
+                        .text_size(px(18.0))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_color(theme.text_primary)
+                        .child("Kiểm tra trình độ nhanh (2 phút)"),
+                )
+                .child(
+                    koto_button(
+                        "placement-close",
+                        Some(icons::CLOSE),
+                        "Đóng",
+                        ButtonVariant::Ghost,
+                        30.0,
+                        theme,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.state.close_placement_test();
+                        cx.notify();
+                    })),
+                ),
+        );
+
+    if let Some(res) = app.state.placement_result.clone() {
+        let hint_lesson = res.first_lesson_hint.max(1);
+        card = card
+            .child(
+                koto_soft_card(theme.good_bg, theme.good)
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .child(
+                        div()
+                            .font_family(FONT_UI_FAMILY)
+                            .text_size(px(20.0))
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_color(theme.good_fg)
+                            .child(format!(
+                                "Trình độ đề xuất: {} ({}/{})",
+                                res.recommended_level, res.score, res.total
+                            )),
+                    )
+                    .child(
+                        div()
+                            .font_family(FONT_UI_FAMILY)
+                            .text_size(px(13.5))
+                            .text_color(theme.good_fg)
+                            .child(res.summary_vi),
+                    )
+                    .child(
+                        div()
+                            .font_family(FONT_UI_FAMILY)
+                            .text_size(px(12.5))
+                            .text_color(theme.good_fg)
+                            .child(format!(
+                                "Đã tự động đặt mục tiêu JLPT {} cho bạn!",
+                                res.recommended_level
+                            )),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(10.0))
+                    .child(
+                        koto_button(
+                            "placement-jump-lesson",
+                            Some(icons::PLAY),
+                            format!("Học ngay Bài {hint_lesson}"),
+                            ButtonVariant::Primary,
+                            36.0,
+                            theme,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.state.close_placement_test();
+                            this.state.start_lesson_practice_session(hint_lesson);
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        koto_button(
+                            "placement-done-close",
+                            None,
+                            "Về Trang chủ",
+                            ButtonVariant::Secondary,
+                            36.0,
+                            theme,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.state.close_placement_test();
+                            cx.notify();
+                        })),
+                    ),
+            );
+    } else if let Some(q) = app
+        .state
+        .placement_questions
+        .get(app.state.placement_index)
+        .cloned()
+    {
+        let idx = app.state.placement_index;
+        let total = app.state.placement_questions.len();
+        let chosen = app.state.placement_answers.get(idx).copied().unwrap_or(-1);
+        card = card
+            .child(koto_badge(
+                None,
+                format!("Câu {}/{total}", idx + 1),
+                theme.primary_soft,
+                theme.on_primary_soft,
+                None,
+            ))
+            .child(
+                div()
+                    .font_family(FONT_JP_FAMILY)
+                    .text_size(px(20.0))
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_color(theme.text_primary)
+                    .child(q.prompt),
+            );
+        let mut opts = div().flex().flex_col().gap(px(8.0));
+        for (oi, opt) in q.options.iter().enumerate() {
+            let is_sel = chosen == oi as i32;
+            opts = opts.child(
+                div()
+                    .id(("placement-opt", oi))
+                    .px(px(14.0))
+                    .py(px(10.0))
+                    .rounded(px(10.0))
+                    .bg(if is_sel {
+                        theme.primary_soft
+                    } else {
+                        theme.surface_var
+                    })
+                    .border_2()
+                    .border_color(if is_sel {
+                        theme.primary
+                    } else {
+                        theme.border_strong
+                    })
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.state.answer_placement_question(oi);
+                        cx.notify();
+                    }))
+                    .font_family(FONT_UI_FAMILY)
+                    .text_size(px(14.0))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(if is_sel {
+                        theme.on_primary_soft
+                    } else {
+                        theme.text_primary
+                    })
+                    .child(opt.clone()),
+            );
+        }
+        card = card.child(opts).child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    koto_button(
+                        "placement-prev",
+                        None,
+                        "Trước",
+                        ButtonVariant::Secondary,
+                        34.0,
+                        theme,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if this.state.placement_index > 0 {
+                            this.state.placement_index -= 1;
+                        }
+                        cx.notify();
+                    })),
+                )
+                .child(if idx + 1 >= total {
+                    koto_button(
+                        "placement-submit",
+                        Some(icons::CHECK),
+                        "Xem kết quả",
+                        ButtonVariant::Primary,
+                        34.0,
+                        theme,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.state.finish_placement_test();
+                        cx.notify();
+                    }))
+                } else {
+                    koto_button(
+                        "placement-next",
+                        Some(icons::CHEVRON_RIGHT),
+                        "Câu tiếp",
+                        ButtonVariant::Primary,
+                        34.0,
+                        theme,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.state.placement_index + 1 < total {
+                            this.state.placement_index += 1;
+                        }
+                        cx.notify();
+                    }))
+                }),
+        );
+    } else {
+        card = card.child(
+            div()
+                .font_family(FONT_UI_FAMILY)
+                .text_size(px(13.5))
+                .text_color(theme.text_muted)
+                .child("Không có câu hỏi kiểm tra trình độ."),
+        );
+    }
+
+    div()
+        .id("placement-backdrop")
+        .absolute()
+        .inset_0()
+        .bg(hsla(0.0, 0.0, 0.0, 0.52))
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(px(16.0))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                this.state.close_placement_test();
+                cx.notify();
+            }),
+        )
+        .child(card)
+        .into_any_element()
+}
+
+fn render_legal_modal(
+    app: &KotoAppView,
+    theme: &KotoTheme,
+    cx: &mut Context<KotoAppView>,
+) -> AnyElement {
+    let licenses = kotojp_core::third_party_licenses_text();
+    let privacy = kotojp_core::privacy_policy_vi_text();
+
+    let card = div()
+        .id("legal-card")
+        .w_full()
+        .max_w(px(720.0))
+        .max_h(px(620.0))
+        .rounded(px(18.0))
+        .bg(theme.surface)
+        .border_1()
+        .border_color(theme.border_strong)
+        .p(px(22.0))
+        .shadow(vec![BoxShadow {
+            color: hsla(0.0, 0.0, 0.0, 0.25),
+            offset: point(px(0.0), px(12.0)),
+            blur_radius: px(28.0),
+            spread_radius: px(0.0),
+            inset: false,
+        }])
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .font_family(FONT_UI_FAMILY)
+                        .text_size(px(18.0))
+                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_color(theme.text_primary)
+                        .child("Giới thiệu, Giấy phép & Quyền riêng tư"),
+                )
+                .child(
+                    koto_button(
+                        "legal-close",
+                        Some(icons::CLOSE),
+                        "Đóng",
+                        ButtonVariant::Ghost,
+                        30.0,
+                        theme,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.state.legal_modal_open = false;
+                        cx.notify();
+                    })),
+                ),
+        )
+        .child(
+            div()
+                .id("legal-scroll")
+                .flex_1()
+                .min_h(px(0.0))
+                .max_h(px(440.0))
+                .overflow_y_scrollbar()
+                .pr(px(10.0))
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                .child(
+                    koto_soft_card(theme.surface_var, theme.border).child(
+                        div()
+                            .font_family(FONT_UI_FAMILY)
+                            .text_size(px(12.5))
+                            .line_height(px(19.0))
+                            .text_color(theme.text_primary)
+                            .child(licenses),
+                    ),
+                )
+                .child(
+                    koto_soft_card(theme.primary_soft, theme.primary).child(
+                        div()
+                            .font_family(FONT_UI_FAMILY)
+                            .text_size(px(12.5))
+                            .line_height(px(19.0))
+                            .text_color(theme.on_primary_soft)
+                            .child(privacy),
+                    ),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .child(
+                    koto_button(
+                        "legal-export-diag",
+                        Some(icons::DOWNLOAD),
+                        "Xuất nhật ký chẩn đoán",
+                        ButtonVariant::Secondary,
+                        34.0,
+                        theme,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.state.export_diagnostic_log_via(this.platform.as_ref());
+                        cx.notify();
+                    })),
+                )
+                .child(if !app.state.diagnostic_export_status.is_empty() {
+                    div()
+                        .font_family(FONT_UI_FAMILY)
+                        .text_size(px(12.0))
+                        .text_color(theme.good)
+                        .child(app.state.diagnostic_export_status.clone())
+                        .into_any_element()
+                } else {
+                    div().into_any_element()
+                }),
+        );
+
+    div()
+        .id("legal-backdrop")
+        .absolute()
+        .inset_0()
+        .bg(hsla(0.0, 0.0, 0.0, 0.52))
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(px(16.0))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                this.state.legal_modal_open = false;
+                cx.notify();
+            }),
+        )
+        .child(card)
         .into_any_element()
 }

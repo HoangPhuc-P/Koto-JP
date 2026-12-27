@@ -215,6 +215,20 @@ pub struct GrammarEntry {
     pub example_vi: String,
     pub example2_jp: String,
     pub example2_vi: String,
+    #[serde(default)]
+    pub blank_prompt_jp: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct GrammarCardEntry {
+    pub entry: GrammarEntry,
+    pub srs_state: CardState,
+    pub due_at: i64,
+    pub reps: i32,
+    pub lapses: i32,
+    pub stability: f64,
+    pub difficulty: f64,
+    pub is_mastered: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
@@ -264,4 +278,135 @@ pub struct KanaItem {
     pub script: String,
     pub group_name: String,
     pub mnemonic_vi: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct ReadingQuestion {
+    #[serde(alias = "questionJp")]
+    pub question_jp: String,
+    #[serde(alias = "questionVi", default)]
+    pub question_vi: String,
+    #[serde(default)]
+    pub options: Vec<String>,
+    #[serde(alias = "correctIndex", default)]
+    pub correct_index: i32,
+    #[serde(alias = "explanationVi", default)]
+    pub explanation_vi: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct ReadingPassageSummary {
+    pub id: String,
+    pub level: String,
+    pub title_jp: String,
+    pub title_vi: String,
+    pub question_count: i32,
+    pub best_score: i32,
+    pub total_questions: i32,
+    pub attempts: i32,
+    pub completed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct ReadingPassageDetail {
+    pub id: String,
+    pub level: String,
+    pub title_jp: String,
+    pub title_vi: String,
+    pub passage_jp: String,
+    pub passage_furigana: String,
+    pub translation_vi: String,
+    pub key_vocab: Vec<String>,
+    pub questions: Vec<ReadingQuestion>,
+    pub best_score: i32,
+    pub attempts: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct ExamQuestion {
+    pub id: String,
+    pub section: String,
+    pub source_id: String,
+    pub prompt: String,
+    pub passage_context: String,
+    pub audio_text: String,
+    pub options: Vec<String>,
+    pub correct_index: i32,
+    pub explanation_vi: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct ExamSession {
+    pub level: String,
+    pub preset: String,
+    pub duration_secs: i32,
+    pub questions: Vec<ExamQuestion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct ExamSectionScore {
+    pub section: String,
+    pub label_vi: String,
+    pub correct: i32,
+    pub total: i32,
+    pub score_pct: i32,
+    pub passed_section: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct ExamResult {
+    pub level: String,
+    pub total_correct: i32,
+    pub total_questions: i32,
+    pub score_100: i32,
+    pub passed: bool,
+    pub sections: Vec<ExamSectionScore>,
+    pub wrong_vocab_ids: Vec<String>,
+    pub wrong_grammar_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct PlacementResult {
+    pub recommended_level: String,
+    pub score: i32,
+    pub total: i32,
+    pub summary_vi: String,
+    pub first_lesson_hint: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, uniffi::Record)]
+pub struct StrokePoint {
+    pub x: f32,
+    pub y: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct StrokeEvaluation {
+    pub accepted: bool,
+    pub score: i32,
+    pub direction_ok: bool,
+    pub feedback_vi: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct CloudSyncOutcome {
+    pub merged_content: String,
+    pub cards_merged: i32,
+    pub cards_updated: i32,
+    pub logs_added: i32,
+    pub grammar_merged: i32,
+    pub reading_merged: i32,
+    pub had_remote: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct DailyPlanStatus {
+    pub reviewed_today: i32,
+    pub daily_goal: i32,
+    pub grammar_due: i32,
+    pub grammar_reviewed_today: i32,
+    pub reading_done_today: i32,
+    pub streak_days: i32,
+    pub streak_freezes: i32,
+    pub freeze_used_recently: bool,
 }

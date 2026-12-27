@@ -1,6 +1,6 @@
 use super::{
     escape_like, map_dict_row, map_vocab_row, next_prefix_bound, normalize_jlpt_filter,
-    now_unix_ms, Database,
+    now_unix_ms, BulkImportGuard, Database,
 };
 use crate::deinflect;
 use crate::error::KotoJpError;
@@ -121,6 +121,7 @@ impl Database {
         let json_str = sync::gunzip_utf8(gz_bytes)?;
         let items: Vec<RawDictEntry> = serde_json::from_str(&json_str)?;
 
+        let _bulk_guard = BulkImportGuard::new(&self.conn);
         let tx = self.conn.unchecked_transaction()?;
         tx.execute("DELETE FROM dict_entries", [])?;
         tx.execute("DELETE FROM dict_fts", [])?;
@@ -200,6 +201,7 @@ impl Database {
         let json_str = sync::gunzip_utf8(gz_bytes)?;
         let items: Vec<RawKanjiEntry> = serde_json::from_str(&json_str)?;
 
+        let _bulk_guard = BulkImportGuard::new(&self.conn);
         let tx = self.conn.unchecked_transaction()?;
         tx.execute("DELETE FROM kanji_entries", [])?;
         {

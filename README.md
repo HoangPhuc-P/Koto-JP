@@ -4,7 +4,7 @@
 
 # KotoJP
 
-**Ứng dụng học tiếng Nhật & từ điển Việt–Nhật offline (7.115 từ N5–N1 · 237 bài học · 150 mẫu ngữ pháp · Bảng chữ cái · 23.000 từ điển & 2.136 Kanji Jōyō)**
+**Ứng dụng học tiếng Nhật & từ điển Việt–Nhật offline (7.115 từ N5–N1 · 238 bài học · 450 ngữ pháp FSRS · 50 bài Đọc hiểu Dokkai · 23.000 từ điển & 2.136 Kanji Jōyō)**
 
 [![CI](https://github.com/HoangPhuc-P/Koto-JP/actions/workflows/ci.yml/badge.svg)](https://github.com/HoangPhuc-P/Koto-JP/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/HoangPhuc-P/Koto-JP?label=release&color=4F46E5)](https://github.com/HoangPhuc-P/Koto-JP/releases/latest)
@@ -52,23 +52,26 @@ Every tagged release is built in GitHub Actions and publishes Ed25519-signed `ma
 
 ---
 
-## Có gì mới ở v4.1.0
+## Có gì mới ở v4.2.0
 
-**KotoJP** là ứng dụng học từ vựng và tra từ điển tiếng Nhật offline, không quảng cáo, không theo dõi, dùng chung lõi Rust (`kotojp-core`). Bản `4.1.0` bổ sung các cải thiện thiết thực cho người học phổ thông và thêm mã nguồn hỗ trợ macOS / iOS (được build qua GitHub Actions CI):
+**KotoJP** là ứng dụng học tiếng Nhật và tra từ điển offline, không quảng cáo, không theo dõi, dùng chung lõi Rust (`kotojp-core`). Các nâng cấp lớn trong chu kỳ **v4.2.0**:
 
-- **Dữ liệu offline được làm sạch (`3,57 MB` vocab + dict + kanji + `22 KB` grammar):**
-  - `data/vocab_data.json.gz` (811.4 KB): **7.115 từ vựng chia thành 237 bài học theo chủ đề** (`1..237`) — N5: 666 từ (`1..27`), N4: 601 từ (`28..50`), N3: 807 từ biên soạn sẵn (`51..70`, giữ nguyên ID gốc), N2: 1.737 từ (`71..131`), N1: 3.304 từ (`132..237`). Đã sửa lỗi Hán Việt (`会 → HỘI`, `会社 → HỘI XÃ`, ...), sửa lỗi từ loại Katakana, chuẩn hóa NFC, sửa thêm một số Romaji ngày/thứ và bỏ ghi chú khuôn mẫu `"Từ vựng N*"`.
-  - `data/dict_core.json.gz` (1,913.4 KB): **23.000 mục từ**, `100%` nghĩa tiếng Việt, **8.788** ví dụ JP+VI, **17.865** Pitch Accent, **503** từ mượn Gairaigo.
-  - `data/kanji_joyo.json.gz` (927.7 KB): **2.136 Kanji Jōyō** có âm Hán Việt chuẩn hóa, nghĩa tiếng Việt và thứ tự nét KanjiVG.
-  - `data/grammar_n5_n1.json.gz` (22.0 KB): **150 mẫu ngữ pháp** (`N5: 40, N4: 35, N3: 30, N2: 25, N1: 20`).
-- **Hỗ trợ 4 nền tảng (Windows & Android đã test cục bộ; macOS & iOS build qua CI):**
-  - **Windows & macOS (`apppc-rs` + `kotojp-ui`):** GPUI 0.3 (`Direct3D 11` / `Metal`). Windows có nút mở cài giọng đọc (`ms-settings:speech`), tùy chọn audio dự phòng qua mạng (mặc định tắt), phím tắt `Ctrl+K` / `Ctrl+Shift+J`, gói ZIP portable và script Inno Setup / Winget. macOS dùng `say` TTS có sẵn, phím tắt `Cmd+K` trong app và script đóng gói `.dmg`.
-  - **Android (`appandroid-kt`):** Kotlin + Jetpack Compose, `Tra KotoJP`, Widget, nhắc ôn theo giờ tự chọn, tự động sao lưu vào thư mục Cloud qua SAF, và metadata Fastlane.
-  - **iOS (`appios-swift`):** Mã nguồn SwiftUI + WidgetKit + `KotoJPCore.xcframework`, `AVSpeechSynthesizer`, đồng bộ QR nội bộ, sao lưu iCloud Drive / Tệp, nhắc ôn tùy chỉnh giờ. *(Cần runner macOS trên CI để biên dịch và kiểm thử.)*
-- **Dễ dùng hơn cho người mới:** Chọn trình độ mục tiêu (`Chưa biết chữ` / `N5`–`N1` / `Tất cả`) ngay khi mở app, sửa dòng trạng thái ngày đầu tiên, lọc JLPT trong Tra cứu & Luyện tập, nhóm danh sách 237 bài học theo cấp độ, thêm tab **Bảng chữ cái** (Hiragana/Katakana + mini-quiz), tìm kiếm + đánh dấu đã thuộc + trắc nghiệm Ngữ pháp.
-- **Đồng bộ & sao lưu:** Đồng bộ QR qua Wi-Fi nội bộ (TLS + AES-256-GCM, gồm cả tiến độ ngữ pháp), tự sao lưu `.kotojp` ra thư mục OneDrive/Google Drive/iCloud sẵn có và xuất **Anki `.tsv`**.
+- **Mở rộng & làm sạch sâu dữ liệu offline (`4,07 MB` vocab + dict + kanji + `111,8 KB` grammar & reading):**
+  - `data/grammar_n5_n1.json.gz` (69.9 KB): **450 mẫu ngữ pháp N5–N1** (`N5: 80, N4: 85, N3: 105, N2: 100, N1: 80`, bảo toàn nguyên vẹn 150 ID cũ), **395/450 (87,8%)** có `blankPromptJp`, tích hợp **SRS FSRS v5** riêng.
+  - `data/reading_n5_n1.json.gz` (41.9 KB): **50 bài Đọc hiểu Dokkai** (10 bài/cấp N5–N1) & **112 câu hỏi trắc nghiệm** có Furigana, bản dịch Việt và từ vựng trọng tâm.
+  - `data/vocab_data.json.gz` (812.1 KB): **7.115 từ vựng / 238 bài học** (giữ nguyên 807 ID N3, SHA-256 `f1b8d98fdfbe41e018099d4501537abe95b8482d30f92640948ffa08f68b965a`), **96,56%** câu `fill_blank`, đáp án nhiễu thông minh theo từ loại.
+  - `data/dict_core.json.gz` (2.428.2 KB): **23.000 mục từ**, `100%` nghĩa Việt, **0** trùng lặp hoa/thường (giảm từ 203), **17.698 (76,9%)** ví dụ JP+VI (tăng từ 38,2%), thêm cờ build `--strict-open-license`.
+- **Tính năng học tập toàn diện 1:1 trên 4 nền tảng:**
+  - **Thi thử JLPT (4 phần)** (`Nhanh 20 câu` / `Đầy đủ 40 câu`, đếm ngược, `Choukai`, chấm điểm đạt & `+ Thêm câu sai vào SRS`) + **Placement Test 2 phút**.
+  - **Tập viết KanjiVG chấm điểm trực tiếp** (phát hiện nét ngược, nhận xét tiếng Việt) + **Lộ trình 3 bước hôm nay** + **Streak Freeze** (tối đa 3 khiên).
+  - **Đồng bộ Cloud 2 chiều thực sự** (đọc → gộp LWW → ghi nguyên tử, hỗ trợ mã hóa mật khẩu `.kotojp.enc` AES-256-GCM) + **Giới thiệu, Giấy phép & Quyền riêng tư** ngay trong app.
+- **Nâng cấp kỹ thuật nền tảng:**
+  - **Rust Core:** Tách kết nối SQLite **WAL R/W split** chống nghẽn khi tìm kiếm song song với ghi/đồng bộ & tăng tốc nạp pack bằng `BulkImportGuard`.
+  - **Windows / macOS Desktop:** Phát âm nội tiến trình **`rodio`** (xóa bỏ PowerShell WPF), ưu tiên giọng **OneCore**, bộ đệm offline **100 MB**, macOS **`libc::statvfs`**, xuất log chẩn đoán cục bộ.
+  - **Android:** Tách flavor **`play`** (`app-play-release.aab`, CI xác minh **0** `REQUEST_INSTALL_PACKAGES`) vs **`sideload`** (`app-sideload-release.apk`).
+  - **iOS:** Đủ tính năng 1:1 SwiftUI + `CloudFolderSyncManager` (iCloud Drive / Files security-scoped bookmark + `NSFileCoordinator`).
 
-*Lưu ý trung thực:* Bản phát hành trên Windows/macOS/iOS chưa ký chứng chỉ trả phí (nên Windows có thể hiện cảnh báo SmartScreen, macOS Gatekeeper). Dữ liệu N5/N4/N2/N1 và một số câu ví dụ Romaji tự động vẫn còn điểm cần trau chuốt thêm ở các bản sau.
+*Lưu ý trung thực:* Bản phát hành trên Windows/macOS/iOS chưa ký chứng chỉ trả phí (nên Windows có thể hiện cảnh báo SmartScreen, macOS Gatekeeper). Các tính năng Android/iOS mới được biên dịch và kiểm chứng qua GitHub Actions CI.
 
 ---
 
@@ -76,11 +79,11 @@ Every tagged release is built in GitHub Actions and publishes Ed25519-signed `ma
 
 | Tab | Focus |
 | :--- | :--- |
-| **1. Hôm nay** | JLPT target & daily goal onboarding, accurate Hero card (`Sẵn sàng bắt đầu buổi học hôm nay!` on Day 0), 3 KPI cards, Leech nudge, and 3 target-scoped suggested lessons |
-| **2. Tra cứu** | 23,000-word offline dictionary + 7,115 N5–N1 curriculum words + 2,136 Jōyō Kanji (KanjiVG strokes); JLPT filter chips, Latin/Romaji/VI/EN/Gairaigo search, deinflection, Pitch Accent contour, Kanji breakdown + compound jump, 10-form Conjugation, search history, `+ Thêm vào SRS`, and Quick Dictionary |
-| **3. Luyện tập** | **Thẻ ghi nhớ** (hide ratings until flip, **Hoàn tác**, Shuffle, personal notes, auto-speak), **Trắc nghiệm** (4 modes linked to daily goal & streak), & **Gõ đáp án** (live Romaji→Hiragana IME), with JLPT filters and grouped lesson picker |
-| **4. Khóa học** | **Từ vựng** (237 bài học theo chủ đề từ N5–N1 + **Từ của tôi**), **Ngữ pháp** (150 mẫu có tìm kiếm, `Đã thuộc`, thanh tiến độ & Grammar Quiz), và **Bảng chữ cái** (Hiragana/Katakana + mini-quiz) |
-| **5. Thống kê** | 30-day activity heatmap, 14-day SRS Review Forecast, Maturity bar, clickable Leech words, Study Settings, Audio settings (incl. Windows speech settings / optional online fallback), custom reminder time, **1-Tap QR Code LAN Sync**, Cloud folder auto-backup, **Anki `.tsv` Export**, `.kotojp` Backup/Restore, and passive daily Auto-Update |
+| **1. Hôm nay** | Placement Test 2 phút, onboarding JLPT, 3-step Daily Checklist, Streak Freeze shields (max 3), KPI cards, Leech nudge & 3 suggested lessons |
+| **2. Tra cứu** | 23,000-word dict (76.9% examples, 0 dup-case) + 7,115 vocab + 2,136 Jōyō Kanji with interactive **KanjiVG stroke drawing grader**, JLPT filters, deinflection, Pitch Accent, 10-form Conjugation, `+ Thêm vào SRS` |
+| **3. Luyện tập** | **Flashcard** (Hoàn tác, Shuffle, notes), **Quiz** (`0.75x/1.0x`, replay, hide-text, 96.56% `fill_blank`), **Typing** (live Romaji→Hiragana IME), & **Thi thử JLPT** (4 sections incl. `choukai`, quick/full, timer, `+ Thêm câu sai vào SRS`) |
+| **4. Khóa học** | **Từ vựng** (238 themed lessons + **Từ của tôi**), **Ngữ pháp** (450 patterns, **FSRS v5 SRS**, `fill_blank` quiz), **Đọc hiểu Dokkai** (50 passages / 112 MCQs, Furigana & translation toggles), & **Bảng chữ cái** (Hiragana/Katakana + mini-quiz) |
+| **5. Thống kê** | 30-day heatmap, 14-day Forecast, Maturity bar, Leech list, collapsible **Cài đặt SRS nâng cao**, `rodio` audio + 100 MB offline cache (Win), **2-Way Cloud Sync** (`.kotojp`/`.kotojp.enc`), **QR LAN Sync**, **Anki `.tsv`**, and in-app **Licenses & Privacy Policy** |
 
 ---
 
@@ -88,8 +91,8 @@ Every tagged release is built in GitHub Actions and publishes Ed25519-signed `ma
 
 ```text
 +-------------------------------------------------------------------------+
-|       shared-design/ & data/{vocab,dict_core,kanji_joyo,grammar}        |
-|  WCAG AA+/AAA tokens · 32 icons · 7,115/237 lessons · 23k dict · 2,136  |
+|   shared-design/ & data/{vocab,dict_core,kanji_joyo,grammar,reading}    |
+|  7,115/238 lessons · 450 grammar · 50 dokkai · 23k dict · 2,136 kanji   |
 +------------------------------------+------------------------------------+
                                      |
         +----------------------------+----------------------------+
@@ -121,10 +124,10 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed module documentati
 
 | Path | Description |
 | :--- | :--- |
-| `data/*.json.gz` | Canonical offline packs: `vocab_data` (811.4 KB, 7,115 words / 237 lessons), `dict_core` (1,913.4 KB, 23,000 entries), `kanji_joyo` (927.7 KB, 2,136 kanji), `grammar_n5_n1` (22.0 KB, 150 patterns) |
+| `data/*.json.gz` | Canonical offline packs: `vocab_data` (812.1 KB, 7,115 words / 238 lessons), `dict_core` (2,428.2 KB, 23,000 entries / 76.9% examples), `kanji_joyo` (927.7 KB, 2,136 kanji), `grammar_n5_n1` (69.9 KB, 450 patterns), `reading_n5_n1` (41.9 KB, 50 passages / 112 MCQs) |
 | `kotojp-core/` | Shared Rust library (`db/`, `fsrs`, `kana`, `japanese`, `romaji`, `deinflect`, `conjugate`, `sync`, `models`, `error`, `uniffi-bindgen`) |
 | `kotojp-ui/` | Pure Rust **GPUI 0.3** (`gpui-component`) Zen-Clean desktop UI, 2-pane Quick Dictionary, Kana & Grammar tabs, QR renderer & headless `#[gpui::test]` E2E flows |
-| `apppc-rs/` | Native Windows & macOS Desktop host (`KotoJP.exe` / `KotoJP.app`, SAPI/say TTS, QR LAN sync host, signed `updater/`) |
+| `apppc-rs/` | Native Windows & macOS Desktop host (`KotoJP.exe` / `KotoJP.app`, `rodio`/OneCore/say TTS, 100 MB offline cache, 2-way Cloud Sync, diagnostics, QR LAN sync host, signed `updater/`) |
 | `appandroid-kt/` | Native Android app (`vn.kotojp.app`, Jetpack Compose M3, Glance Widget, WorkManager, Play Store `fastlane/` metadata) |
 | `appios-swift/` | Native iOS app (`vn.kotojp.app`, SwiftUI, WidgetKit, `KotoJPCore.xcframework`, App Store `fastlane/` metadata) |
 | `packaging/` | Windows Inno Setup script (`windows/KotoJP.iss`) & Winget manifests (`winget/*.yaml`) |
@@ -155,9 +158,9 @@ cargo test --workspace
 cargo build -p kotojp-desktop --release
 .\target\release\kotojp-desktop.exe --self-test --self-test-out "$env:TEMP\selftest.txt"
 
-# Android build
+# Android build (play & sideload flavors)
 cargo ndk -t arm64-v8a -t x86_64 -o appandroid-kt/app/src/main/jniLibs build -p kotojp-core --release
-cd appandroid-kt; .\gradlew.bat testDebugUnitTest lintDebug assembleDebug
+cd appandroid-kt; .\gradlew.bat testPlayDebugUnitTest testSideloadDebugUnitTest lintPlayDebug assemblePlayDebug assembleSideloadDebug
 ```
 
 ```bash

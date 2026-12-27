@@ -14,6 +14,7 @@ const VOCAB_GZ: &[u8] = include_bytes!("../../data/vocab_data.json.gz");
 const DICT_GZ: &[u8] = include_bytes!("../../data/dict_core.json.gz");
 const KANJI_GZ: &[u8] = include_bytes!("../../data/kanji_joyo.json.gz");
 const GRAMMAR_GZ: &[u8] = include_bytes!("../../data/grammar_n5_n1.json.gz");
+const READING_GZ: &[u8] = include_bytes!("../../data/reading_n5_n1.json.gz");
 
 fn setup_core() -> Arc<KotoJpCore> {
     let core = Arc::new(KotoJpCore::open(":memory:".into()).expect("open in-memory core"));
@@ -32,7 +33,11 @@ fn setup_core() -> Arc<KotoJpCore> {
     let gc = core
         .import_grammar_pack_gzip(GRAMMAR_GZ.to_vec())
         .expect("import grammar");
-    assert!(gc >= 150);
+    assert!(gc >= 450, "expected >=450 grammar patterns, got {gc}");
+    let rc = core
+        .import_reading_pack_gzip(READING_GZ.to_vec())
+        .expect("import reading");
+    assert!(rc >= 50, "expected >=50 reading passages, got {rc}");
     core
 }
 
@@ -71,7 +76,7 @@ fn flow_01_onboarding_and_stats_daily_goal(cx: &mut TestAppContext) {
         assert!(!v.state.onboarding_done);
         assert_eq!(v.state.daily_goal, 20);
         assert_eq!(v.state.stats.total_vocab, 7115);
-        assert_eq!(v.state.stats.total_lessons, 237);
+        assert_eq!(v.state.stats.total_lessons, 238);
         assert_eq!(v.state.stats.retention_rate, 0.0);
     });
 
@@ -762,6 +767,238 @@ fn flow_15_v5_audio_fallback_autobackup_anki_tsv_and_daily_update(cx: &mut TestA
         assert!(v.platform.is_macos());
         *mock.is_macos_override.lock().unwrap() = Some(false);
         assert!(!v.platform.is_macos());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn flow_placement_test_applies_target_level(cx: &mut TestAppContext) {
+    let (view, vcx, _) = mount_app(cx, setup_core());
+
+    view.update(vcx, |v, cx| {
+        v.state.start_placement_test();
+        assert!(v.state.placement_open);
+        assert_eq!(v.state.placement_questions.len(), 10);
+
+        for i in 0..v.state.placement_questions.len() {
+            v.state.placement_index = i;
+            let correct = v.state.placement_questions[i].correct_index.max(0) as usize;
+            v.state.answer_placement_question(correct);
+        }
+        v.state.finish_placement_test();
+        let res = v.state.placement_result.as_ref().expect("placement result");
+        assert_eq!(res.score, 10);
+        assert_eq!(v.state.target_jlpt_level, res.recommended_level);
+        assert!(v.state.onboarding_done);
+        assert!(!res.summary_vi.is_empty());
+
+        v.state.close_placement_test();
+        assert!(!v.state.placement_open);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn flow_grammar_srs_and_fill_blank_quiz(cx: &mut TestAppContext) {
+    let (view, vcx, _) = mount_app(cx, setup_core());
+
+    view.update(vcx, |v, cx| {
+        v.state.courses_sub_tab = kotojp_ui::CoursesSubTab::Grammar;
+        v.state.courses_level_filter = Some("N5");
+        v.state.reload_grammar();
+        assert_eq!(v.state.grammar_due_count, 0);
+
+        v.state.start_grammar_srs();
+        assert!(v.state.grammar_srs_active);
+        assert!(!v.state.grammar_srs_queue.is_empty());
+        assert!(v.state.grammar_srs_preview.is_some());
+
+        v.state.grammar_srs_flipped = true;
+        v.state.submit_grammar_srs_rating(ReviewRating::Good);
+        assert_eq!(v.state.grammar_srs_total, 1);
+        assert_eq!(v.state.grammar_srs_correct, 1);
+        assert!(v.state.daily_plan.grammar_reviewed_today >= 1);
+        v.state.close_grammar_srs();
+        assert!(!v.state.grammar_srs_active);
+
+        v.state.start_grammar_quiz_by_mode("fill_blank");
+        assert!(v.state.grammar_quiz_active);
+        assert_eq!(v.state.grammar_quiz_mode, "fill_blank");
+        assert!(!v.state.grammar_quiz_questions.is_empty());
+        v.state.close_grammar_quiz();
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn flow_reading_dokkai_passage_and_submit(cx: &mut TestAppContext) {
+    let (view, vcx, _) = mount_app(cx, setup_core());
+
+    view.update(vcx, |v, cx| {
+        v.state.courses_sub_tab = kotojp_ui::CoursesSubTab::Reading;
+        v.state.courses_level_filter = Some("N5");
+        v.state.reload_reading_list();
+        assert!(!v.state.reading_summaries.is_empty());
+
+        let first_id = v.state.reading_summaries[0].id.clone();
+        v.state.open_reading_passage(&first_id);
+        let detail = v.state.active_reading.as_ref().expect("reading detail");
+        let correct_indices: Vec<usize> = detail
+            .questions
+            .iter()
+            .map(|q| q.correct_index.max(0) as usize)
+            .collect();
+        let qcount = correct_indices.len();
+        assert!(qcount > 0);
+
+        v.state.reading_show_furigana = false;
+        v.state.reading_show_translation = true;
+
+        for (qi, correct) in correct_indices.into_iter().enumerate() {
+            v.state.answer_reading_question(qi, correct);
+        }
+        v.state.submit_reading_answers();
+        assert!(v.state.reading_submitted);
+        assert_eq!(
+            v.state.reading_last_score,
+            Some((qcount as i32, qcount as i32))
+        );
+        assert!(v.state.daily_plan.reading_done_today >= 1);
+
+        v.state.close_reading_passage();
+        assert!(v.state.active_reading.is_none());
+        let updated = v
+            .state
+            .reading_summaries
+            .iter()
+            .find(|r| r.id == first_id)
+            .expect("updated summary");
+        assert!(updated.completed);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn flow_jlpt_mock_exam_start_evaluate_and_mine(cx: &mut TestAppContext) {
+    let (view, vcx, _) = mount_app(cx, setup_core());
+
+    view.update(vcx, |v, cx| {
+        v.state.practice_mode = PracticeSubMode::MockExam;
+        v.state.start_mock_exam("N5", "quick");
+        let sess = v.state.exam_session.as_ref().expect("exam session");
+        assert_eq!(sess.level, "N5");
+        assert_eq!(sess.preset, "quick");
+        assert!(!sess.questions.is_empty());
+        let wrong_indices: Vec<usize> = sess
+            .questions
+            .iter()
+            .map(|q| ((q.correct_index + 1) % 4) as usize)
+            .collect();
+        assert!(v.state.exam_remaining_secs() > 0);
+
+        // Deliberately pick wrong index on all items to test wrong_vocab_ids mining
+        for (i, wrong) in wrong_indices.into_iter().enumerate() {
+            v.state.exam_index = i;
+            v.state.answer_mock_exam(wrong);
+        }
+        v.state.finish_mock_exam();
+        let res = v.state.exam_result.as_ref().expect("exam result");
+        assert_eq!(res.sections.len(), 4);
+        assert!(!res.passed);
+        if !res.wrong_vocab_ids.is_empty() {
+            let mined = v.state.mine_wrong_exam_vocab();
+            assert!(mined > 0);
+        }
+
+        v.state.reset_mock_exam();
+        assert!(v.state.exam_session.is_none());
+        assert!(v.state.exam_result.is_none());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn flow_legal_modal_and_diagnostic_export(cx: &mut TestAppContext) {
+    let (view, vcx, mock) = mount_app(cx, setup_core());
+
+    view.update(vcx, |v, cx| {
+        v.state.active_tab = AppTab::Stats;
+        v.state.legal_modal_open = true;
+        assert!(!kotojp_core::third_party_licenses_text().is_empty());
+        assert!(!kotojp_core::privacy_policy_vi_text().is_empty());
+
+        v.state.export_diagnostic_log_via(v.platform.as_ref());
+        assert_eq!(mock.exported_diagnostic_logs.lock().unwrap().len(), 1);
+        assert!(!v.state.diagnostic_export_status.is_empty());
+
+        v.state.legal_modal_open = false;
+        assert!(!v.state.legal_modal_open);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn flow_two_way_cloud_sync_audio_pack_and_advanced_srs(cx: &mut TestAppContext) {
+    let (view, vcx, mock) = mount_app(cx, setup_core());
+
+    view.update(vcx, |v, cx| {
+        v.state.active_tab = AppTab::Stats;
+
+        // Progressive disclosure setting persistence
+        assert!(!v.state.advanced_srs_expanded);
+        v.state.toggle_advanced_srs_expanded();
+        assert!(v.state.advanced_srs_expanded);
+        assert_eq!(
+            v.state
+                .core
+                .get_setting("advanced_srs_expanded".into())
+                .unwrap()
+                .as_deref(),
+            Some("true")
+        );
+
+        // 2-way Cloud Sync with passphrase (.kotojp.enc)
+        v.state.auto_backup_dir = "C:/Cloud/KotoJP".into();
+        v.state.cloud_sync_encrypt = true;
+        v.state.cloud_sync_passphrase = "secret-passphrase-42".into();
+        v.state.sync_cloud_dir_via(v.platform.as_ref());
+        assert!(!v.state.backup_is_error, "{}", v.state.backup_status);
+        assert!(!v.state.cloud_sync_summary.is_empty());
+        assert_eq!(mock.cloud_sync_calls.lock().unwrap().len(), 1);
+        assert_eq!(
+            mock.cloud_sync_calls.lock().unwrap()[0].1.as_deref(),
+            Some("secret-passphrase-42")
+        );
+        assert_eq!(mock.written_auto_backups.lock().unwrap().len(), 1);
+
+        // Offline audio pack prefetch & cache clear
+        v.state.prefetch_audio_level_via("N5", v.platform.as_ref());
+        assert_eq!(mock.prefetched_audio_texts.lock().unwrap().len(), 1);
+        for ev in v.platform.poll_events() {
+            v.state.apply_platform_event(ev);
+        }
+        assert!(!v.state.audio_prefetch_active);
+
+        *mock.mock_tts_cache_stats.lock().unwrap() = (2_048_000, 12);
+        v.state.refresh_audio_cache_stats(v.platform.as_ref());
+        assert_eq!(v.state.audio_cache_files, 12);
+        v.state.clear_audio_cache_via(v.platform.as_ref());
+        assert_eq!(*mock.clear_tts_cache_calls.lock().unwrap(), 1);
+        assert_eq!(v.state.audio_cache_files, 0);
+
+        // Listening shadowing toggles
+        v.state.toggle_quiz_audio_rate();
+        assert!((v.state.quiz_audio_rate - 0.75).abs() < 0.01);
+        v.state.toggle_quiz_hide_text();
+        assert!(v.state.quiz_hide_text);
+        v.state.toggle_quiz_audio_loop();
+        assert!(v.state.quiz_audio_loop);
         cx.notify();
     });
     vcx.run_until_parked();

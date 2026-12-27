@@ -289,8 +289,24 @@ impl KotoUiState {
             && let Some(p) = platform
             && let Some(first) = self.quiz_questions.first()
         {
-            p.speak_japanese(&first.prompt, 1.0);
+            p.speak_japanese(&first.prompt, self.quiz_audio_rate);
         }
+    }
+
+    pub fn toggle_quiz_audio_rate(&mut self) {
+        self.quiz_audio_rate = if (self.quiz_audio_rate - 0.75).abs() < 0.05 {
+            1.0
+        } else {
+            0.75
+        };
+    }
+
+    pub fn toggle_quiz_audio_loop(&mut self) {
+        self.quiz_audio_loop = !self.quiz_audio_loop;
+    }
+
+    pub fn toggle_quiz_hide_text(&mut self) {
+        self.quiz_hide_text = !self.quiz_hide_text;
     }
 
     pub fn answer_quiz(&mut self, idx: usize) {
@@ -326,8 +342,111 @@ impl KotoUiState {
                 && let Some(p) = platform
                 && let Some(q) = self.quiz_questions.get(self.quiz_index)
             {
-                p.speak_japanese(&q.prompt, 1.0);
+                p.speak_japanese(&q.prompt, self.quiz_audio_rate);
             }
         }
+    }
+
+    pub fn start_mock_exam(&mut self, level: &str, preset: &str) {
+        let lvl = match level.to_ascii_uppercase().as_str() {
+            "N5" | "N4" | "N3" | "N2" | "N1" => level.to_ascii_uppercase(),
+            _ => "N5".to_string(),
+        };
+        let pre = if preset == "standard" {
+            "standard".to_string()
+        } else {
+            "quick".to_string()
+        };
+        self.exam_level = lvl.clone();
+        self.exam_preset = pre.clone();
+        if let Ok(sess) = self.core.generate_jlpt_mock_exam(lvl, pre) {
+            let n = sess.questions.len();
+            self.exam_session = Some(sess);
+            self.exam_index = 0;
+            self.exam_answers = vec![-1; n];
+            self.exam_started_at = Some(Instant::now());
+            self.exam_result = None;
+            self.exam_mined_count = 0;
+        }
+    }
+
+    pub fn exam_remaining_secs(&self) -> u64 {
+        let Some(sess) = self.exam_session.as_ref() else {
+            return 0;
+        };
+        let total = sess.duration_secs.max(0) as u64;
+        let elapsed = self
+            .exam_started_at
+            .map(|t| t.elapsed().as_secs())
+            .unwrap_or(0);
+        total.saturating_sub(elapsed)
+    }
+
+    pub fn answer_mock_exam(&mut self, opt_idx: usize) {
+        if self.exam_result.is_some() {
+            return;
+        }
+        if let Some(slot) = self.exam_answers.get_mut(self.exam_index) {
+            *slot = opt_idx as i32;
+        }
+    }
+
+    pub fn next_mock_exam(&mut self) {
+        if let Some(sess) = self.exam_session.as_ref()
+            && self.exam_index + 1 < sess.questions.len()
+        {
+            self.exam_index += 1;
+        }
+    }
+
+    pub fn prev_mock_exam(&mut self) {
+        if self.exam_index > 0 {
+            self.exam_index -= 1;
+        }
+    }
+
+    pub fn finish_mock_exam(&mut self) {
+        let Some(sess) = self.exam_session.as_ref() else {
+            return;
+        };
+        if self.exam_result.is_some() {
+            return;
+        }
+        let res = self.core.evaluate_jlpt_mock_exam(
+            sess.level.clone(),
+            sess.questions.clone(),
+            self.exam_answers.clone(),
+        );
+        self.exam_result = Some(res);
+    }
+
+    pub fn reset_mock_exam(&mut self) {
+        self.exam_session = None;
+        self.exam_index = 0;
+        self.exam_answers.clear();
+        self.exam_started_at = None;
+        self.exam_result = None;
+        self.exam_mined_count = 0;
+    }
+
+    pub fn mine_wrong_exam_vocab(&mut self) -> usize {
+        let Some(res) = self.exam_result.as_ref() else {
+            return 0;
+        };
+        let mut added = 0_usize;
+        for vid in &res.wrong_vocab_ids {
+            if self
+                .core
+                .submit_review(vid.clone(), ReviewRating::Again, 0)
+                .is_ok()
+            {
+                added += 1;
+            }
+        }
+        self.exam_mined_count = added;
+        if added > 0 {
+            self.refresh_stats();
+        }
+        added
     }
 }

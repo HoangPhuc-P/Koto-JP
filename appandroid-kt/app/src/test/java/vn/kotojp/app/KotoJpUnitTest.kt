@@ -124,7 +124,7 @@ class KotoJpUnitTest {
                 assertEquals("Conflicting title in lesson $lesson", prev, title)
             }
         }
-        assertEquals((1..237).toSet(), lessons)
+        assertEquals((1..238).toSet(), lessons)
         assertTrue("Expected >= 600 N5 words", (levelCounts["N5"] ?: 0) >= 600)
         assertTrue("Expected >= 550 N4 words", (levelCounts["N4"] ?: 0) >= 550)
         assertEquals(807, levelCounts["N3"])
@@ -168,5 +168,19 @@ class KotoJpUnitTest {
             assertTrue("Empty meaningVi in grammar", g.getString("meaningVi").isNotBlank())
         }
         assertEquals(setOf("N5", "N4", "N3", "N2", "N1"), gLevels)
+
+        val readingFile = File("../../data/reading_n5_n1.json.gz")
+        assertTrue("Missing reading_n5_n1.json.gz", readingFile.isFile)
+        val readingJson = java.util.zip.GZIPInputStream(readingFile.inputStream()).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val readingArr = JSONArray(readingJson)
+        assertEquals(50, readingArr.length())
+        val rLevels = mutableMapOf<String, Int>()
+        for (i in 0 until readingArr.length()) {
+            val r = readingArr.getJSONObject(i)
+            val lvl = r.getString("level")
+            rLevels[lvl] = (rLevels[lvl] ?: 0) + 1
+            assertTrue("Empty passageJp", r.getString("passageJp").isNotBlank())
+        }
+        assertEquals(mapOf("N5" to 10, "N4" to 10, "N3" to 10, "N2" to 10, "N1" to 10), rLevels)
     }
 }

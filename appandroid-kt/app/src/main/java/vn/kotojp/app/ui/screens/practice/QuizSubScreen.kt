@@ -87,6 +87,8 @@ internal fun QuizSubScreen(state: UiState, vm: KotoJpViewModel) {
     var idx by remember { mutableIntStateOf(0) }
     var score by remember { mutableIntStateOf(0) }
     var selectedIdx by remember { mutableIntStateOf(-1) }
+    var slowAudio by rememberSaveable { mutableStateOf(false) }
+    var hideListeningText by rememberSaveable { mutableStateOf(true) }
     var questionShownAt by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var reloadNonce by remember { mutableIntStateOf(0) }
     val kotoColors = LocalKotoColors.current
@@ -101,7 +103,8 @@ internal fun QuizSubScreen(state: UiState, vm: KotoJpViewModel) {
         questionShownAt = SystemClock.elapsedRealtime()
         loading = false
         if (mode == "listening" && loaded.isNotEmpty()) {
-            vm.speak(loaded[0].prompt)
+            hideListeningText = true
+            vm.speakWithRate(loaded[0].prompt, if (slowAudio) 0.75f else 1.0f)
         }
     }
 
@@ -217,14 +220,52 @@ internal fun QuizSubScreen(state: UiState, vm: KotoJpViewModel) {
 
                     if (mode == "listening") {
                         Text("Nghe phát âm và chọn nghĩa đúng:", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        Button(
-                            onClick = { vm.speak(q.prompt) },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(12.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(painterResource(R.drawable.ic_ui_speaker), contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Nghe lại")
+                            Button(
+                                onClick = { vm.speakWithRate(q.prompt, if (slowAudio) 0.75f else 1.0f) },
+                                modifier = Modifier.heightIn(min = 46.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(painterResource(R.drawable.ic_ui_speaker), contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Nghe lại")
+                            }
+                            FilterChip(
+                                selected = slowAudio,
+                                onClick = {
+                                    slowAudio = !slowAudio
+                                    vm.speakWithRate(q.prompt, if (slowAudio) 0.75f else 1.0f)
+                                },
+                                label = { Text(if (slowAudio) "0.75x" else "1.0x", maxLines = 1, softWrap = false) }
+                            )
+                            FilterChip(
+                                selected = !hideListeningText || answered,
+                                onClick = { hideListeningText = !hideListeningText },
+                                label = {
+                                    Text(
+                                        if (hideListeningText && !answered) "Hiện chữ" else "Ẩn chữ",
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            )
+                        }
+                        if (!hideListeningText || answered) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(q.prompt, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                    if (q.subPrompt.isNotBlank()) {
+                                        Text(q.subPrompt, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
                         }
                     } else {
                         Text(q.prompt, fontSize = 23.sp, fontWeight = FontWeight.Bold, lineHeight = 30.sp)
@@ -319,7 +360,10 @@ internal fun QuizSubScreen(state: UiState, vm: KotoJpViewModel) {
                                 selectedIdx = -1
                                 questionShownAt = SystemClock.elapsedRealtime()
                                 if (mode == "listening") {
-                                    questions.getOrNull(nextIdx)?.let { vm.speak(it.prompt) }
+                                    hideListeningText = true
+                                    questions.getOrNull(nextIdx)?.let {
+                                        vm.speakWithRate(it.prompt, if (slowAudio) 0.75f else 1.0f)
+                                    }
                                 }
                             },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),

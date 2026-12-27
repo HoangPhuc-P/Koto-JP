@@ -297,10 +297,23 @@ class MainActivity : ComponentActivity() {
                                             onSetDailyGoal = { goal -> vm.setDailyGoal(goal) },
                                             onSetTargetLevel = { lvl -> vm.setTargetJlptLevel(lvl) },
                                             onOpenKanaChart = {
+                                                coursesInitialSubTab = 3
+                                                coursesNavNonce += 1
+                                                currentTab = 3
+                                            },
+                                            onOpenGrammarTab = {
+                                                coursesInitialSubTab = 1
+                                                coursesNavNonce += 1
+                                                currentTab = 3
+                                            },
+                                            onOpenReadingTab = {
                                                 coursesInitialSubTab = 2
                                                 coursesNavNonce += 1
                                                 currentTab = 3
                                             },
+                                            onGeneratePlacementTest = { vm.generatePlacementTest() },
+                                            onEvaluatePlacementTest = { qs, ans -> vm.evaluatePlacementTest(qs, ans) },
+                                            onApplyPlacementLevel = { lvl -> vm.setTargetJlptLevel(lvl, markOnboardingDone = true) },
                                             onStartQuickReview = {
                                                 vm.loadDueCards(-1)
                                                 practiceInitialMode = 0
@@ -352,7 +365,19 @@ class MainActivity : ComponentActivity() {
                                             navNonce = coursesNavNonce,
                                             onSearchGrammar = { q, lvl -> vm.searchGrammar(q, lvl) },
                                             onToggleGrammarMastered = { id -> vm.toggleGrammarMastered(id) },
-                                            onGenerateGrammarQuiz = { lvl, count -> vm.generateGrammarQuiz(lvl, count) },
+                                            onGenerateGrammarQuiz = { lvl, count, mode -> vm.generateGrammarQuiz(lvl, count, mode) },
+                                            onGetDueGrammarCards = { lvl -> vm.getDueGrammarCards(lvl) },
+                                            onPreviewGrammarSchedule = { gid -> vm.previewGrammarSchedule(gid) },
+                                            onSubmitGrammarReview = { gid, rating, dur -> vm.submitGrammarReview(gid, rating, dur) },
+                                            onLoadReadingPassages = { lvl -> vm.loadReadingPassages(lvl) },
+                                            onGetReadingPassage = { rid -> vm.getReadingPassage(rid) },
+                                            onSubmitReadingResult = { rid, score, total -> vm.submitReadingResult(rid, score, total) },
+                                            onOpenWordInDict = { word ->
+                                                dictInitialQuery = word
+                                                dictInitialLesson = -1
+                                                dictNavNonce += 1
+                                                currentTab = 1
+                                            },
                                             onSpeak = { text -> vm.speak(text) }
                                         )
                                         4 -> StatsScreen(

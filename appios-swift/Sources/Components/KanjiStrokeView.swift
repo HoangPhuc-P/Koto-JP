@@ -205,15 +205,35 @@ enum KanjiSvgParser {
     }
 }
 
-/// Interactive KanjiVG stroke-order diagram with animated playback & step controls.
+/// Interactive KanjiVG stroke-order diagram with animated playback, step controls, and live stroke drawing practice.
 struct KanjiStrokeView: View {
     let strokePaths: String
     var diagramSize: CGFloat = 152
 
+    private enum StrokeMode: Int {
+        case watch = 0
+        case draw = 1
+    }
+
+    @State private var mode: StrokeMode = .watch
     @State private var visibleCount: Int = 0
     @State private var isStepping: Bool = false
     @State private var isPlaying: Bool = false
+
+    // Drawing mode state (KanjiVG 0..109 coordinates)
+    @State private var targetStrokeIndex: Int = 0
+    @State private var activeStrokePoints: [StrokePoint] = []
+    @State private var completedUserStrokes: [[StrokePoint]] = []
+    @State private var lastEvaluation: StrokeEvaluation?
+
     @Environment(\.colorScheme) private var colorScheme
+
+    private var rawStrokeLines: [String] {
+        strokePaths
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
 
     private var strokes: [ParsedKanjiStroke] {
         KanjiSvgParser.parseAll(strokePaths)
@@ -221,143 +241,43 @@ struct KanjiStrokeView: View {
 
     var body: some View {
         let parsed = strokes
+        let rawLines = rawStrokeLines
         let total = parsed.count
         let palette = KotoPalette.forScheme(colorScheme)
 
         if total == 0 {
             EmptyView()
         } else {
-            let effectiveVisible = visibleCount == 0 ? total : min(visibleCount, total)
-            let pad: CGFloat = 10
-            let inner = max(24, diagramSize - pad * 2)
-            let scale = inner / 109.0
-
-            HStack(alignment: .center, spacing: 14) {
-                ZStack(alignment: .topLeading) {
-                    Canvas { context, size in
-                        let guideColor = palette.border
-                        let dashStyle = StrokeStyle(lineWidth: 1, dash: [5, 5])
-
-                        var vLine = Path()
-                        vLine.move(to: CGPoint(x: size.width / 2, y: 6))
-                        vLine.addLine(to: CGPoint(x: size.width / 2, y: size.height - 6))
-                        context.stroke(vLine, with: .color(guideColor), style: dashStyle)
-
-                        var hLine = Path()
-                        hLine.move(to: CGPoint(x: 6, y: size.height / 2))
-                        hLine.addLine(to: CGPoint(x: size.width - 6, y: size.height / 2))
-                        context.stroke(hLine, with: .color(guideColor), style: dashStyle)
-
-                        let transform = CGAffineTransform(translationX: pad, y: pad)
-                            .scaledBy(x: scale, y: scale)
-
-                        // Faint guide strokes for upcoming strokes
-                        for i in effectiveVisible..<total {
-                            let scaledPath = parsed[i].path.applying(transform)
-                            context.stroke(
-                                scaledPath,
-                                with: .color(guideColor.opacity(0.65)),
-                                style: StrokeStyle(lineWidth: 3.2, lineCap: .round, lineJoin: .round)
-                            )
-                        }
-
-                        // Drawn strokes
-                        for i in 0..<effectiveVisible {
-                            let isActive = isStepping && i == effectiveVisible - 1
-                            let scaledPath = parsed[i].path.applying(transform)
-                            context.stroke(
-                                scaledPath,
-                                with: .color(isActive ? palette.accent : palette.textPrimary),
-                                style: StrokeStyle(
-                                    lineWidth: isActive ? 5.2 : 4.0,
-                                    lineCap: .round,
-                                    lineJoin: .round
-                                )
-                            )
-                        }
-                    }
-
-                    // Stroke start number markers
-                    ForEach(0..<effectiveVisible, id: \.self) { i in
-                        let isActive = isStepping && i == effectiveVisible - 1
-                        let sx = min(max(pad + parsed[i].startPoint.x * scale - 7, 1), diagramSize - 16)
-                        let sy = min(max(pad + parsed[i].startPoint.y * scale - 7, 1), diagramSize - 16)
-
-                        Text("\(i + 1)")
-                            .font(.system(size: 8.5, weight: .bold))
-                            .foregroundStyle(isActive ? palette.onPrimary : palette.onPrimaryContainer)
-                            .frame(width: 15, height: 15)
-                            .background(
-                                isActive ? palette.accent : palette.primaryContainer,
-                                in: Circle()
-                            )
-                            .offset(x: sx, y: sy)
+            VStack(alignment: .leading, spacing: 10) {
+                Picker("Chế độ nét chữ", selection: $mode) {
+                    Text("Xem nét").tag(StrokeMode.watch)
+                    Text("Tập viết").tag(StrokeMode.draw)
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: mode) { newMode in
+                    isPlaying = false
+                    if newMode == .draw {
+                        resetDrawing()
                     }
                 }
-                .frame(width: diagramSize, height: diagramSize)
-                .background(palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(palette.border, lineWidth: 1)
-                )
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Nét \(effectiveVisible) / \(total)")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(palette.textPrimary)
-
-                    HStack(spacing: 6) {
-                        Button("Trước") {
-                            isPlaying = false
-                            isStepping = true
-                            visibleCount = max(1, effectiveVisible - 1)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-
-                        Button(isPlaying ? "Dừng" : "Phát") {
-                            if isPlaying {
-                                isPlaying = false
-                            } else {
-                                isStepping = true
-                                if effectiveVisible >= total {
-                                    visibleCount = 1
-                                }
-                                isPlaying = true
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                    }
-
-                    HStack(spacing: 6) {
-                        Button("Tiếp") {
-                            isPlaying = false
-                            isStepping = true
-                            visibleCount = effectiveVisible >= total ? 1 : effectiveVisible + 1
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-
-                        Button("Tất cả") {
-                            isPlaying = false
-                            isStepping = false
-                            visibleCount = total
-                        }
-                        .buttonStyle(.borderless)
-                        .controlSize(.small)
-                    }
+                if mode == .watch {
+                    watchBody(parsed: parsed, total: total, palette: palette)
+                } else {
+                    drawBody(parsed: parsed, rawLines: rawLines, total: total, palette: palette)
                 }
             }
             .onAppear {
                 visibleCount = total
                 isStepping = false
                 isPlaying = false
+                resetDrawing()
             }
             .onChange(of: strokePaths) { _ in
                 visibleCount = strokes.count
                 isStepping = false
                 isPlaying = false
+                resetDrawing()
             }
             .task(id: isPlaying) {
                 guard isPlaying else { return }
@@ -372,5 +292,312 @@ struct KanjiStrokeView: View {
                 }
             }
         }
+    }
+
+    private func resetDrawing() {
+        targetStrokeIndex = 0
+        activeStrokePoints = []
+        completedUserStrokes = []
+        lastEvaluation = nil
+    }
+
+    @ViewBuilder
+    private func watchBody(parsed: [ParsedKanjiStroke], total: Int, palette: KotoPalette) -> some View {
+        let effectiveVisible = visibleCount == 0 ? total : min(visibleCount, total)
+        let pad: CGFloat = 10
+        let inner = max(24, diagramSize - pad * 2)
+        let scale = inner / 109.0
+
+        HStack(alignment: .center, spacing: 14) {
+            ZStack(alignment: .topLeading) {
+                Canvas { context, size in
+                    let guideColor = palette.border
+                    let dashStyle = StrokeStyle(lineWidth: 1, dash: [5, 5])
+
+                    var vLine = Path()
+                    vLine.move(to: CGPoint(x: size.width / 2, y: 6))
+                    vLine.addLine(to: CGPoint(x: size.width / 2, y: size.height - 6))
+                    context.stroke(vLine, with: .color(guideColor), style: dashStyle)
+
+                    var hLine = Path()
+                    hLine.move(to: CGPoint(x: 6, y: size.height / 2))
+                    hLine.addLine(to: CGPoint(x: size.width - 6, y: size.height / 2))
+                    context.stroke(hLine, with: .color(guideColor), style: dashStyle)
+
+                    let transform = CGAffineTransform(translationX: pad, y: pad)
+                        .scaledBy(x: scale, y: scale)
+
+                    for i in effectiveVisible..<total {
+                        let scaledPath = parsed[i].path.applying(transform)
+                        context.stroke(
+                            scaledPath,
+                            with: .color(guideColor.opacity(0.65)),
+                            style: StrokeStyle(lineWidth: 3.2, lineCap: .round, lineJoin: .round)
+                        )
+                    }
+
+                    for i in 0..<effectiveVisible {
+                        let isActive = isStepping && i == effectiveVisible - 1
+                        let scaledPath = parsed[i].path.applying(transform)
+                        context.stroke(
+                            scaledPath,
+                            with: .color(isActive ? palette.accent : palette.textPrimary),
+                            style: StrokeStyle(
+                                lineWidth: isActive ? 5.2 : 4.0,
+                                lineCap: .round,
+                                lineJoin: .round
+                            )
+                        )
+                    }
+                }
+
+                ForEach(0..<effectiveVisible, id: \.self) { i in
+                    let isActive = isStepping && i == effectiveVisible - 1
+                    let sx = min(max(pad + parsed[i].startPoint.x * scale - 7, 1), diagramSize - 16)
+                    let sy = min(max(pad + parsed[i].startPoint.y * scale - 7, 1), diagramSize - 16)
+
+                    Text("\(i + 1)")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(isActive ? palette.onPrimary : palette.onPrimaryContainer)
+                        .frame(width: 15, height: 15)
+                        .background(
+                            isActive ? palette.accent : palette.primaryContainer,
+                            in: Circle()
+                        )
+                        .offset(x: sx, y: sy)
+                }
+            }
+            .frame(width: diagramSize, height: diagramSize)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(palette.border, lineWidth: 1)
+            )
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Nét \(effectiveVisible) / \(total)")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(palette.textPrimary)
+
+                HStack(spacing: 6) {
+                    Button("Trước") {
+                        isPlaying = false
+                        isStepping = true
+                        visibleCount = max(1, effectiveVisible - 1)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button(isPlaying ? "Dừng" : "Phát") {
+                        if isPlaying {
+                            isPlaying = false
+                        } else {
+                            isStepping = true
+                            if effectiveVisible >= total {
+                                visibleCount = 1
+                            }
+                            isPlaying = true
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+
+                HStack(spacing: 6) {
+                    Button("Tiếp") {
+                        isPlaying = false
+                        isStepping = true
+                        visibleCount = effectiveVisible >= total ? 1 : effectiveVisible + 1
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button("Tất cả") {
+                        isPlaying = false
+                        isStepping = false
+                        visibleCount = total
+                    }
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func drawBody(parsed: [ParsedKanjiStroke], rawLines: [String], total: Int, palette: KotoPalette) -> some View {
+        let canvasSize = max(diagramSize, 176)
+        let pad: CGFloat = 12
+        let inner = max(24, canvasSize - pad * 2)
+        let scale = inner / 109.0
+        let finished = targetStrokeIndex >= total
+
+        HStack(alignment: .center, spacing: 14) {
+            ZStack(alignment: .topLeading) {
+                Canvas { context, size in
+                    let guideColor = palette.border
+                    let dashStyle = StrokeStyle(lineWidth: 1, dash: [5, 5])
+
+                    var vLine = Path()
+                    vLine.move(to: CGPoint(x: size.width / 2, y: 6))
+                    vLine.addLine(to: CGPoint(x: size.width / 2, y: size.height - 6))
+                    context.stroke(vLine, with: .color(guideColor), style: dashStyle)
+
+                    var hLine = Path()
+                    hLine.move(to: CGPoint(x: 6, y: size.height / 2))
+                    hLine.addLine(to: CGPoint(x: size.width - 6, y: size.height / 2))
+                    context.stroke(hLine, with: .color(guideColor), style: dashStyle)
+
+                    let transform = CGAffineTransform(translationX: pad, y: pad)
+                        .scaledBy(x: scale, y: scale)
+
+                    // Faint guide for full character
+                    for i in 0..<total {
+                        let scaledPath = parsed[i].path.applying(transform)
+                        let isCurrent = !finished && i == targetStrokeIndex
+                        context.stroke(
+                            scaledPath,
+                            with: .color(isCurrent ? palette.accent.opacity(0.45) : guideColor.opacity(0.45)),
+                            style: StrokeStyle(
+                                lineWidth: isCurrent ? 5.0 : 3.0,
+                                lineCap: .round,
+                                lineJoin: .round,
+                                dash: isCurrent ? [6, 5] : []
+                            )
+                        )
+                    }
+
+                    // Completed user strokes
+                    for stroke in completedUserStrokes {
+                        if let p = Self.path(from: stroke, pad: pad, scale: scale) {
+                            context.stroke(
+                                p,
+                                with: .color(palette.good.color),
+                                style: StrokeStyle(lineWidth: 5.0, lineCap: .round, lineJoin: .round)
+                            )
+                        }
+                    }
+
+                    // In-progress user stroke
+                    if let activePath = Self.path(from: activeStrokePoints, pad: pad, scale: scale) {
+                        context.stroke(
+                            activePath,
+                            with: .color(palette.primary),
+                            style: StrokeStyle(lineWidth: 5.2, lineCap: .round, lineJoin: .round)
+                        )
+                    }
+                }
+
+                // Target stroke start dot
+                if !finished && targetStrokeIndex < total {
+                    let sx = min(max(pad + parsed[targetStrokeIndex].startPoint.x * scale - 9, 1), canvasSize - 19)
+                    let sy = min(max(pad + parsed[targetStrokeIndex].startPoint.y * scale - 9, 1), canvasSize - 19)
+                    Text("\(targetStrokeIndex + 1)")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(palette.onPrimary)
+                        .frame(width: 18, height: 18)
+                        .background(palette.accent, in: Circle())
+                        .offset(x: sx, y: sy)
+                }
+            }
+            .frame(width: canvasSize, height: canvasSize)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(finished ? palette.good.color : palette.borderStrong, lineWidth: 1.5)
+            )
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        guard !finished else { return }
+                        let gx = Float(min(max((value.location.x - pad) / scale, 0), 109))
+                        let gy = Float(min(max((value.location.y - pad) / scale, 0), 109))
+                        activeStrokePoints.append(StrokePoint(x: gx, y: gy))
+                    }
+                    .onEnded { _ in
+                        guard !finished, targetStrokeIndex < rawLines.count else {
+                            activeStrokePoints = []
+                            return
+                        }
+                        let eval = evaluateKanjiStroke(
+                            expectedSvgPath: rawLines[targetStrokeIndex],
+                            userPoints: activeStrokePoints
+                        )
+                        lastEvaluation = eval
+                        if eval.accepted {
+                            completedUserStrokes.append(activeStrokePoints)
+                            targetStrokeIndex += 1
+                        }
+                        activeStrokePoints = []
+                    }
+            )
+
+            VStack(alignment: .leading, spacing: 8) {
+                if finished {
+                    Label("Hoàn thành!", systemImage: "checkmark.seal.fill")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(palette.good.color)
+                    Text("Bạn đã viết đúng đủ \(total) nét.")
+                        .font(.caption)
+                        .foregroundStyle(palette.textSecondary)
+                } else {
+                    Text("Viết nét \(targetStrokeIndex + 1) / \(total)")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(palette.textPrimary)
+                    Text("Bắt đầu tại chấm số \(targetStrokeIndex + 1) và kéo theo nét đứt.")
+                        .font(.caption)
+                        .foregroundStyle(palette.textMuted)
+                }
+
+                if let eval = lastEvaluation {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 4) {
+                            Image(systemName: eval.accepted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            Text("\(eval.score) điểm")
+                                .fontWeight(.bold)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(eval.accepted ? palette.good.color : palette.again.color)
+                        Text(eval.feedbackVi)
+                            .font(.caption2)
+                            .foregroundStyle(palette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(8)
+                    .background(
+                        eval.accepted ? palette.good.container : palette.again.container,
+                        in: RoundedRectangle(cornerRadius: 8)
+                    )
+                }
+
+                HStack(spacing: 6) {
+                    Button("Viết lại") {
+                        resetDrawing()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    if !finished && targetStrokeIndex < total {
+                        Button("Bỏ qua nét") {
+                            targetStrokeIndex += 1
+                            activeStrokePoints = []
+                            lastEvaluation = nil
+                        }
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                    }
+                }
+            }
+        }
+    }
+
+    private static func path(from points: [StrokePoint], pad: CGFloat, scale: CGFloat) -> Path? {
+        guard let first = points.first else { return nil }
+        var p = Path()
+        p.move(to: CGPoint(x: pad + CGFloat(first.x) * scale, y: pad + CGFloat(first.y) * scale))
+        for pt in points.dropFirst() {
+            p.addLine(to: CGPoint(x: pad + CGFloat(pt.x) * scale, y: pad + CGFloat(pt.y) * scale))
+        }
+        return p
     }
 }

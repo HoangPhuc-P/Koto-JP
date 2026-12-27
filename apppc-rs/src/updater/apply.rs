@@ -60,7 +60,22 @@ fn available_disk_space(dir: &Path) -> Result<u64, String> {
     Ok(free_to_caller)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn available_disk_space(dir: &Path) -> Result<u64, String> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    let c_path = CString::new(dir.as_os_str().as_bytes())
+        .map_err(|_| "Đường dẫn kiểm tra dung lượng ổ đĩa không hợp lệ.".to_string())?;
+    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+    let rc = unsafe { libc::statvfs(c_path.as_ptr(), &mut stat) };
+    if rc != 0 {
+        return Err("Không kiểm tra được dung lượng ổ đĩa trống.".into());
+    }
+    Ok((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn available_disk_space(_dir: &Path) -> Result<u64, String> {
     Ok(u64::MAX)
 }

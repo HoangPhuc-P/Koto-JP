@@ -22,6 +22,30 @@ impl MacOsTtsHandle {
         // macOS ships built-in offline Japanese voices via `say`.
     }
 
+    pub fn prefetch_audio_pack(
+        &self,
+        texts: Vec<String>,
+        ev_tx: &mpsc::Sender<PlatformEvent>,
+        sig_tx: &async_channel::Sender<()>,
+    ) {
+        let total = texts.len();
+        let _ = ev_tx.send(PlatformEvent::AudioPrefetchProgress {
+            done: total,
+            total,
+            finished: true,
+            message: "macOS đã có sẵn giọng đọc ngoại tuyến qua hệ thống `say`.".into(),
+        });
+        let _ = sig_tx.try_send(());
+    }
+
+    pub fn tts_cache_stats(&self) -> (u64, usize) {
+        (0, 0)
+    }
+
+    pub fn clear_tts_cache(&self) -> Result<(), String> {
+        Ok(())
+    }
+
     pub fn speak(
         &self,
         text: &str,

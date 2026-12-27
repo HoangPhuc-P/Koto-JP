@@ -1,8 +1,10 @@
 mod flashcard;
+mod mock_exam;
 mod quiz;
 mod typing;
 
 use self::flashcard::render_flashcard;
+use self::mock_exam::render_mock_exam;
 use self::quiz::render_quiz;
 use self::typing::render_typing;
 use crate::app::KotoAppView;
@@ -30,12 +32,13 @@ pub fn render_practice(
         .w_full()
         .min_w(px(0.0));
 
-    // Mode switcher: Thẻ ghi nhớ / Trắc nghiệm / Gõ đáp án
+    // Mode switcher: Thẻ ghi nhớ / Trắc nghiệm / Gõ đáp án / Thi thử JLPT
     let mut mode_row = div().flex().flex_row().flex_wrap().gap(px(8.0));
     for (pm, ico, label) in [
         (PracticeSubMode::Flashcard, icons::LAYERS, "Thẻ ghi nhớ"),
         (PracticeSubMode::Quiz, icons::QUIZ, "Trắc nghiệm"),
         (PracticeSubMode::Typing, icons::KEYBOARD, "Gõ đáp án"),
+        (PracticeSubMode::MockExam, icons::TARGET, "Thi thử JLPT"),
     ] {
         mode_row = mode_row.child(
             koto_chip(
@@ -60,29 +63,32 @@ pub fn render_practice(
     root = root.child(mode_row);
 
     // JLPT level filter chips (scoped to get_due_cards_by_level / generate_quiz_by_level)
-    let mut lvl_row = div().flex().flex_row().flex_wrap().gap(px(6.0));
-    for (idx, (code, label)) in JLPT_FILTER_OPTIONS.iter().enumerate() {
-        let code_str = *code;
-        lvl_row = lvl_row.child(
-            koto_chip(
-                ("practice-lvl", idx),
-                None,
-                *label,
-                app.state.practice_level_filter == code_str,
-                theme,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.state
-                    .set_practice_level_filter(code_str, Some(this.platform.as_ref()));
-                cx.notify();
-            })),
-        );
+    if app.state.practice_mode != PracticeSubMode::MockExam {
+        let mut lvl_row = div().flex().flex_row().flex_wrap().gap(px(6.0));
+        for (idx, (code, label)) in JLPT_FILTER_OPTIONS.iter().enumerate() {
+            let code_str = *code;
+            lvl_row = lvl_row.child(
+                koto_chip(
+                    ("practice-lvl", idx),
+                    None,
+                    *label,
+                    app.state.practice_level_filter == code_str,
+                    theme,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.state
+                        .set_practice_level_filter(code_str, Some(this.platform.as_ref()));
+                    cx.notify();
+                })),
+            );
+        }
+        root = root.child(lvl_row);
     }
-    root = root.child(lvl_row);
 
     let body = match app.state.practice_mode {
         PracticeSubMode::Quiz => render_quiz(app, theme, content_w, cx),
         PracticeSubMode::Typing => render_typing(app, theme, cx),
+        PracticeSubMode::MockExam => render_mock_exam(app, theme, content_w, cx),
         PracticeSubMode::Flashcard => render_flashcard(app, theme, content_w, cx),
     };
 

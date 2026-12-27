@@ -431,6 +431,22 @@ fileprivate struct FfiConverterInt64: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterFloat: FfiConverterPrimitive {
+    typealias FfiType = Float
+    typealias SwiftType = Float
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Float {
+        return try lift(readFloat(&buf))
+    }
+
+    public static func write(_ value: Float, into buf: inout [UInt8]) {
+        writeFloat(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterDouble: FfiConverterPrimitive {
     typealias FfiType = Double
     typealias SwiftType = Double
@@ -542,6 +558,10 @@ public protocol KotoJpCoreProtocol : AnyObject {
     
     func dictCount() throws  -> Int32
     
+    func evaluateJlptMockExam(level: String, questions: [ExamQuestion], selectedIndices: [Int32])  -> ExamResult
+    
+    func evaluatePlacementTest(questions: [ExamQuestion], selectedIndices: [Int32])  -> PlacementResult
+    
     func exportAnkiTsv(jlptLevel: String, lessonFilter: Int32) throws  -> String
     
     func exportBackupJson() throws  -> String
@@ -549,6 +569,12 @@ public protocol KotoJpCoreProtocol : AnyObject {
     func findKanjiCompounds(kanjiCh: String, limit: Int32) throws  -> [DictEntry]
     
     func generateGrammarQuiz(jlptLevel: String, count: Int32) throws  -> [QuizQuestion]
+    
+    func generateGrammarQuizByMode(jlptLevel: String, mode: String, count: Int32) throws  -> [QuizQuestion]
+    
+    func generateJlptMockExam(jlptLevel: String, preset: String) throws  -> ExamSession
+    
+    func generatePlacementTest() throws  -> [ExamQuestion]
     
     func generateQuiz(lessonFilter: Int32, mode: String, count: Int32) throws  -> [QuizQuestion]
     
@@ -558,6 +584,8 @@ public protocol KotoJpCoreProtocol : AnyObject {
     
     func getCustomVocabCards(limit: Int32) throws  -> [VocabEntry]
     
+    func getDailyPlanStatus() throws  -> DailyPlanStatus
+    
     func getDashboardStats() throws  -> DashboardStats
     
     func getDictEntryById(id: String) throws  -> DictEntry?
@@ -566,11 +594,15 @@ public protocol KotoJpCoreProtocol : AnyObject {
     
     func getDueCardsByLevel(jlptLevel: String, lessonFilter: Int32, newLimit: Int32, totalLimit: Int32) throws  -> [VocabEntry]
     
+    func getDueGrammarCards(jlptLevel: String, newLimit: Int32, totalLimit: Int32) throws  -> [GrammarCardEntry]
+    
     func getLeechWords(limit: Int32) throws  -> [VocabEntry]
     
     func getLessonPracticeCards(lesson: Int32, limit: Int32) throws  -> [VocabEntry]
     
     func getLessonSummaries() throws  -> [LessonSummary]
+    
+    func getReadingPassage(readingId: String) throws  -> ReadingPassageDetail?
     
     func getReviewForecast(days: Int32) throws  -> [DailyStat]
     
@@ -584,6 +616,8 @@ public protocol KotoJpCoreProtocol : AnyObject {
     
     func grammarCount() throws  -> Int32
     
+    func grammarDueCount(jlptLevel: String) throws  -> Int32
+    
     func importBackupJson(jsonStr: String) throws  -> BackupImportResult
     
     func importDictionaryPackGzip(gzBytes: Data) throws  -> Int32
@@ -594,6 +628,8 @@ public protocol KotoJpCoreProtocol : AnyObject {
     
     func importLegacyProgressJson(jsonStr: String) throws  -> Int32
     
+    func importReadingPackGzip(gzBytes: Data) throws  -> Int32
+    
     func importVocabJson(jsonStr: String) throws  -> Int32
     
     func importVocabJsonGzip(gzBytes: Data) throws  -> Int32
@@ -602,17 +638,25 @@ public protocol KotoJpCoreProtocol : AnyObject {
     
     func listMasteredGrammarIds() throws  -> [String]
     
+    func listReadingPassages(jlptLevel: String, limit: Int32) throws  -> [ReadingPassageSummary]
+    
     func lookupKanjiBreakdown(text: String) throws  -> [KanjiInfo]
+    
+    func mergeCloudBackupAndExport(existingContent: String?, passphrase: String?) throws  -> CloudSyncOutcome
     
     func mineDictEntryToSrs(dictId: String) throws  -> VocabEntry
     
     func previewCardSchedule(vocabId: String) throws  -> SchedulePreview
+    
+    func previewGrammarSchedule(grammarId: String) throws  -> SchedulePreview
     
     func quickLookup(query: String, sourceFilter: Int32, limit: Int32, offset: Int32) throws  -> QuickLookupResult
     
     func quickLookupFiltered(query: String, sourceFilter: Int32, lessonFilter: Int32, limit: Int32, offset: Int32) throws  -> QuickLookupResult
     
     func quickLookupWithLevel(query: String, sourceFilter: Int32, lessonFilter: Int32, jlptLevel: String, limit: Int32, offset: Int32) throws  -> QuickLookupResult
+    
+    func readingCount() throws  -> Int32
     
     func recordSearchHistory(query: String) throws 
     
@@ -624,7 +668,11 @@ public protocol KotoJpCoreProtocol : AnyObject {
     
     func setUserNote(vocabId: String, note: String) throws 
     
+    func submitGrammarReview(grammarId: String, rating: ReviewRating, durationMs: Int64) throws  -> SrsCardRecord
+    
     func submitQuizAnswer(vocabId: String, isCorrect: Bool, durationMs: Int64) throws  -> SrsCardRecord
+    
+    func submitReadingResult(readingId: String, score: Int32, total: Int32) throws 
     
     func submitReview(vocabId: String, rating: ReviewRating, durationMs: Int64) throws  -> SrsCardRecord
     
@@ -731,6 +779,25 @@ open func dictCount()throws  -> Int32 {
 })
 }
     
+open func evaluateJlptMockExam(level: String, questions: [ExamQuestion], selectedIndices: [Int32]) -> ExamResult {
+    return try!  FfiConverterTypeExamResult.lift(try! rustCall() {
+    uniffi_kotojp_core_fn_method_kotojpcore_evaluate_jlpt_mock_exam(self.uniffiClonePointer(),
+        FfiConverterString.lower(level),
+        FfiConverterSequenceTypeExamQuestion.lower(questions),
+        FfiConverterSequenceInt32.lower(selectedIndices),$0
+    )
+})
+}
+    
+open func evaluatePlacementTest(questions: [ExamQuestion], selectedIndices: [Int32]) -> PlacementResult {
+    return try!  FfiConverterTypePlacementResult.lift(try! rustCall() {
+    uniffi_kotojp_core_fn_method_kotojpcore_evaluate_placement_test(self.uniffiClonePointer(),
+        FfiConverterSequenceTypeExamQuestion.lower(questions),
+        FfiConverterSequenceInt32.lower(selectedIndices),$0
+    )
+})
+}
+    
 open func exportAnkiTsv(jlptLevel: String, lessonFilter: Int32)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
     uniffi_kotojp_core_fn_method_kotojpcore_export_anki_tsv(self.uniffiClonePointer(),
@@ -761,6 +828,32 @@ open func generateGrammarQuiz(jlptLevel: String, count: Int32)throws  -> [QuizQu
     uniffi_kotojp_core_fn_method_kotojpcore_generate_grammar_quiz(self.uniffiClonePointer(),
         FfiConverterString.lower(jlptLevel),
         FfiConverterInt32.lower(count),$0
+    )
+})
+}
+    
+open func generateGrammarQuizByMode(jlptLevel: String, mode: String, count: Int32)throws  -> [QuizQuestion] {
+    return try  FfiConverterSequenceTypeQuizQuestion.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_generate_grammar_quiz_by_mode(self.uniffiClonePointer(),
+        FfiConverterString.lower(jlptLevel),
+        FfiConverterString.lower(mode),
+        FfiConverterInt32.lower(count),$0
+    )
+})
+}
+    
+open func generateJlptMockExam(jlptLevel: String, preset: String)throws  -> ExamSession {
+    return try  FfiConverterTypeExamSession.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_generate_jlpt_mock_exam(self.uniffiClonePointer(),
+        FfiConverterString.lower(jlptLevel),
+        FfiConverterString.lower(preset),$0
+    )
+})
+}
+    
+open func generatePlacementTest()throws  -> [ExamQuestion] {
+    return try  FfiConverterSequenceTypeExamQuestion.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_generate_placement_test(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -801,6 +894,13 @@ open func getCustomVocabCards(limit: Int32)throws  -> [VocabEntry] {
 })
 }
     
+open func getDailyPlanStatus()throws  -> DailyPlanStatus {
+    return try  FfiConverterTypeDailyPlanStatus.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_get_daily_plan_status(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
 open func getDashboardStats()throws  -> DashboardStats {
     return try  FfiConverterTypeDashboardStats.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
     uniffi_kotojp_core_fn_method_kotojpcore_get_dashboard_stats(self.uniffiClonePointer(),$0
@@ -837,6 +937,16 @@ open func getDueCardsByLevel(jlptLevel: String, lessonFilter: Int32, newLimit: I
 })
 }
     
+open func getDueGrammarCards(jlptLevel: String, newLimit: Int32, totalLimit: Int32)throws  -> [GrammarCardEntry] {
+    return try  FfiConverterSequenceTypeGrammarCardEntry.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_get_due_grammar_cards(self.uniffiClonePointer(),
+        FfiConverterString.lower(jlptLevel),
+        FfiConverterInt32.lower(newLimit),
+        FfiConverterInt32.lower(totalLimit),$0
+    )
+})
+}
+    
 open func getLeechWords(limit: Int32)throws  -> [VocabEntry] {
     return try  FfiConverterSequenceTypeVocabEntry.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
     uniffi_kotojp_core_fn_method_kotojpcore_get_leech_words(self.uniffiClonePointer(),
@@ -857,6 +967,14 @@ open func getLessonPracticeCards(lesson: Int32, limit: Int32)throws  -> [VocabEn
 open func getLessonSummaries()throws  -> [LessonSummary] {
     return try  FfiConverterSequenceTypeLessonSummary.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
     uniffi_kotojp_core_fn_method_kotojpcore_get_lesson_summaries(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func getReadingPassage(readingId: String)throws  -> ReadingPassageDetail? {
+    return try  FfiConverterOptionTypeReadingPassageDetail.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_get_reading_passage(self.uniffiClonePointer(),
+        FfiConverterString.lower(readingId),$0
     )
 })
 }
@@ -908,6 +1026,14 @@ open func grammarCount()throws  -> Int32 {
 })
 }
     
+open func grammarDueCount(jlptLevel: String)throws  -> Int32 {
+    return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_grammar_due_count(self.uniffiClonePointer(),
+        FfiConverterString.lower(jlptLevel),$0
+    )
+})
+}
+    
 open func importBackupJson(jsonStr: String)throws  -> BackupImportResult {
     return try  FfiConverterTypeBackupImportResult.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
     uniffi_kotojp_core_fn_method_kotojpcore_import_backup_json(self.uniffiClonePointer(),
@@ -948,6 +1074,14 @@ open func importLegacyProgressJson(jsonStr: String)throws  -> Int32 {
 })
 }
     
+open func importReadingPackGzip(gzBytes: Data)throws  -> Int32 {
+    return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_import_reading_pack_gzip(self.uniffiClonePointer(),
+        FfiConverterData.lower(gzBytes),$0
+    )
+})
+}
+    
 open func importVocabJson(jsonStr: String)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
     uniffi_kotojp_core_fn_method_kotojpcore_import_vocab_json(self.uniffiClonePointer(),
@@ -978,10 +1112,28 @@ open func listMasteredGrammarIds()throws  -> [String] {
 })
 }
     
+open func listReadingPassages(jlptLevel: String, limit: Int32)throws  -> [ReadingPassageSummary] {
+    return try  FfiConverterSequenceTypeReadingPassageSummary.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_list_reading_passages(self.uniffiClonePointer(),
+        FfiConverterString.lower(jlptLevel),
+        FfiConverterInt32.lower(limit),$0
+    )
+})
+}
+    
 open func lookupKanjiBreakdown(text: String)throws  -> [KanjiInfo] {
     return try  FfiConverterSequenceTypeKanjiInfo.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
     uniffi_kotojp_core_fn_method_kotojpcore_lookup_kanji_breakdown(self.uniffiClonePointer(),
         FfiConverterString.lower(text),$0
+    )
+})
+}
+    
+open func mergeCloudBackupAndExport(existingContent: String?, passphrase: String?)throws  -> CloudSyncOutcome {
+    return try  FfiConverterTypeCloudSyncOutcome.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_merge_cloud_backup_and_export(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(existingContent),
+        FfiConverterOptionString.lower(passphrase),$0
     )
 })
 }
@@ -998,6 +1150,14 @@ open func previewCardSchedule(vocabId: String)throws  -> SchedulePreview {
     return try  FfiConverterTypeSchedulePreview.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
     uniffi_kotojp_core_fn_method_kotojpcore_preview_card_schedule(self.uniffiClonePointer(),
         FfiConverterString.lower(vocabId),$0
+    )
+})
+}
+    
+open func previewGrammarSchedule(grammarId: String)throws  -> SchedulePreview {
+    return try  FfiConverterTypeSchedulePreview.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_preview_grammar_schedule(self.uniffiClonePointer(),
+        FfiConverterString.lower(grammarId),$0
     )
 })
 }
@@ -1034,6 +1194,13 @@ open func quickLookupWithLevel(query: String, sourceFilter: Int32, lessonFilter:
         FfiConverterString.lower(jlptLevel),
         FfiConverterInt32.lower(limit),
         FfiConverterInt32.lower(offset),$0
+    )
+})
+}
+    
+open func readingCount()throws  -> Int32 {
+    return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_reading_count(self.uniffiClonePointer(),$0
     )
 })
 }
@@ -1082,6 +1249,16 @@ open func setUserNote(vocabId: String, note: String)throws  {try rustCallWithErr
 }
 }
     
+open func submitGrammarReview(grammarId: String, rating: ReviewRating, durationMs: Int64)throws  -> SrsCardRecord {
+    return try  FfiConverterTypeSrsCardRecord.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_submit_grammar_review(self.uniffiClonePointer(),
+        FfiConverterString.lower(grammarId),
+        FfiConverterTypeReviewRating.lower(rating),
+        FfiConverterInt64.lower(durationMs),$0
+    )
+})
+}
+    
 open func submitQuizAnswer(vocabId: String, isCorrect: Bool, durationMs: Int64)throws  -> SrsCardRecord {
     return try  FfiConverterTypeSrsCardRecord.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
     uniffi_kotojp_core_fn_method_kotojpcore_submit_quiz_answer(self.uniffiClonePointer(),
@@ -1090,6 +1267,15 @@ open func submitQuizAnswer(vocabId: String, isCorrect: Bool, durationMs: Int64)t
         FfiConverterInt64.lower(durationMs),$0
     )
 })
+}
+    
+open func submitReadingResult(readingId: String, score: Int32, total: Int32)throws  {try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_submit_reading_result(self.uniffiClonePointer(),
+        FfiConverterString.lower(readingId),
+        FfiConverterInt32.lower(score),
+        FfiConverterInt32.lower(total),$0
+    )
+}
 }
     
 open func submitReview(vocabId: String, rating: ReviewRating, durationMs: Int64)throws  -> SrsCardRecord {
@@ -1274,6 +1460,112 @@ public func FfiConverterTypeBackupImportResult_lift(_ buf: RustBuffer) throws ->
 #endif
 public func FfiConverterTypeBackupImportResult_lower(_ value: BackupImportResult) -> RustBuffer {
     return FfiConverterTypeBackupImportResult.lower(value)
+}
+
+
+public struct CloudSyncOutcome {
+    public var mergedContent: String
+    public var cardsMerged: Int32
+    public var cardsUpdated: Int32
+    public var logsAdded: Int32
+    public var grammarMerged: Int32
+    public var readingMerged: Int32
+    public var hadRemote: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(mergedContent: String, cardsMerged: Int32, cardsUpdated: Int32, logsAdded: Int32, grammarMerged: Int32, readingMerged: Int32, hadRemote: Bool) {
+        self.mergedContent = mergedContent
+        self.cardsMerged = cardsMerged
+        self.cardsUpdated = cardsUpdated
+        self.logsAdded = logsAdded
+        self.grammarMerged = grammarMerged
+        self.readingMerged = readingMerged
+        self.hadRemote = hadRemote
+    }
+}
+
+
+
+extension CloudSyncOutcome: Equatable, Hashable {
+    public static func ==(lhs: CloudSyncOutcome, rhs: CloudSyncOutcome) -> Bool {
+        if lhs.mergedContent != rhs.mergedContent {
+            return false
+        }
+        if lhs.cardsMerged != rhs.cardsMerged {
+            return false
+        }
+        if lhs.cardsUpdated != rhs.cardsUpdated {
+            return false
+        }
+        if lhs.logsAdded != rhs.logsAdded {
+            return false
+        }
+        if lhs.grammarMerged != rhs.grammarMerged {
+            return false
+        }
+        if lhs.readingMerged != rhs.readingMerged {
+            return false
+        }
+        if lhs.hadRemote != rhs.hadRemote {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(mergedContent)
+        hasher.combine(cardsMerged)
+        hasher.combine(cardsUpdated)
+        hasher.combine(logsAdded)
+        hasher.combine(grammarMerged)
+        hasher.combine(readingMerged)
+        hasher.combine(hadRemote)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCloudSyncOutcome: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CloudSyncOutcome {
+        return
+            try CloudSyncOutcome(
+                mergedContent: FfiConverterString.read(from: &buf), 
+                cardsMerged: FfiConverterInt32.read(from: &buf), 
+                cardsUpdated: FfiConverterInt32.read(from: &buf), 
+                logsAdded: FfiConverterInt32.read(from: &buf), 
+                grammarMerged: FfiConverterInt32.read(from: &buf), 
+                readingMerged: FfiConverterInt32.read(from: &buf), 
+                hadRemote: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CloudSyncOutcome, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.mergedContent, into: &buf)
+        FfiConverterInt32.write(value.cardsMerged, into: &buf)
+        FfiConverterInt32.write(value.cardsUpdated, into: &buf)
+        FfiConverterInt32.write(value.logsAdded, into: &buf)
+        FfiConverterInt32.write(value.grammarMerged, into: &buf)
+        FfiConverterInt32.write(value.readingMerged, into: &buf)
+        FfiConverterBool.write(value.hadRemote, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCloudSyncOutcome_lift(_ buf: RustBuffer) throws -> CloudSyncOutcome {
+    return try FfiConverterTypeCloudSyncOutcome.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCloudSyncOutcome_lower(_ value: CloudSyncOutcome) -> RustBuffer {
+    return FfiConverterTypeCloudSyncOutcome.lower(value)
 }
 
 
@@ -1510,6 +1802,120 @@ public func FfiConverterTypeCustomVocabRecord_lift(_ buf: RustBuffer) throws -> 
 #endif
 public func FfiConverterTypeCustomVocabRecord_lower(_ value: CustomVocabRecord) -> RustBuffer {
     return FfiConverterTypeCustomVocabRecord.lower(value)
+}
+
+
+public struct DailyPlanStatus {
+    public var reviewedToday: Int32
+    public var dailyGoal: Int32
+    public var grammarDue: Int32
+    public var grammarReviewedToday: Int32
+    public var readingDoneToday: Int32
+    public var streakDays: Int32
+    public var streakFreezes: Int32
+    public var freezeUsedRecently: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(reviewedToday: Int32, dailyGoal: Int32, grammarDue: Int32, grammarReviewedToday: Int32, readingDoneToday: Int32, streakDays: Int32, streakFreezes: Int32, freezeUsedRecently: Bool) {
+        self.reviewedToday = reviewedToday
+        self.dailyGoal = dailyGoal
+        self.grammarDue = grammarDue
+        self.grammarReviewedToday = grammarReviewedToday
+        self.readingDoneToday = readingDoneToday
+        self.streakDays = streakDays
+        self.streakFreezes = streakFreezes
+        self.freezeUsedRecently = freezeUsedRecently
+    }
+}
+
+
+
+extension DailyPlanStatus: Equatable, Hashable {
+    public static func ==(lhs: DailyPlanStatus, rhs: DailyPlanStatus) -> Bool {
+        if lhs.reviewedToday != rhs.reviewedToday {
+            return false
+        }
+        if lhs.dailyGoal != rhs.dailyGoal {
+            return false
+        }
+        if lhs.grammarDue != rhs.grammarDue {
+            return false
+        }
+        if lhs.grammarReviewedToday != rhs.grammarReviewedToday {
+            return false
+        }
+        if lhs.readingDoneToday != rhs.readingDoneToday {
+            return false
+        }
+        if lhs.streakDays != rhs.streakDays {
+            return false
+        }
+        if lhs.streakFreezes != rhs.streakFreezes {
+            return false
+        }
+        if lhs.freezeUsedRecently != rhs.freezeUsedRecently {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(reviewedToday)
+        hasher.combine(dailyGoal)
+        hasher.combine(grammarDue)
+        hasher.combine(grammarReviewedToday)
+        hasher.combine(readingDoneToday)
+        hasher.combine(streakDays)
+        hasher.combine(streakFreezes)
+        hasher.combine(freezeUsedRecently)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDailyPlanStatus: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DailyPlanStatus {
+        return
+            try DailyPlanStatus(
+                reviewedToday: FfiConverterInt32.read(from: &buf), 
+                dailyGoal: FfiConverterInt32.read(from: &buf), 
+                grammarDue: FfiConverterInt32.read(from: &buf), 
+                grammarReviewedToday: FfiConverterInt32.read(from: &buf), 
+                readingDoneToday: FfiConverterInt32.read(from: &buf), 
+                streakDays: FfiConverterInt32.read(from: &buf), 
+                streakFreezes: FfiConverterInt32.read(from: &buf), 
+                freezeUsedRecently: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DailyPlanStatus, into buf: inout [UInt8]) {
+        FfiConverterInt32.write(value.reviewedToday, into: &buf)
+        FfiConverterInt32.write(value.dailyGoal, into: &buf)
+        FfiConverterInt32.write(value.grammarDue, into: &buf)
+        FfiConverterInt32.write(value.grammarReviewedToday, into: &buf)
+        FfiConverterInt32.write(value.readingDoneToday, into: &buf)
+        FfiConverterInt32.write(value.streakDays, into: &buf)
+        FfiConverterInt32.write(value.streakFreezes, into: &buf)
+        FfiConverterBool.write(value.freezeUsedRecently, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDailyPlanStatus_lift(_ buf: RustBuffer) throws -> DailyPlanStatus {
+    return try FfiConverterTypeDailyPlanStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDailyPlanStatus_lower(_ value: DailyPlanStatus) -> RustBuffer {
+    return FfiConverterTypeDailyPlanStatus.lower(value)
 }
 
 
@@ -1977,6 +2383,536 @@ public func FfiConverterTypeDictEntry_lower(_ value: DictEntry) -> RustBuffer {
 }
 
 
+public struct ExamQuestion {
+    public var id: String
+    public var section: String
+    public var sourceId: String
+    public var prompt: String
+    public var passageContext: String
+    public var audioText: String
+    public var options: [String]
+    public var correctIndex: Int32
+    public var explanationVi: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, section: String, sourceId: String, prompt: String, passageContext: String, audioText: String, options: [String], correctIndex: Int32, explanationVi: String) {
+        self.id = id
+        self.section = section
+        self.sourceId = sourceId
+        self.prompt = prompt
+        self.passageContext = passageContext
+        self.audioText = audioText
+        self.options = options
+        self.correctIndex = correctIndex
+        self.explanationVi = explanationVi
+    }
+}
+
+
+
+extension ExamQuestion: Equatable, Hashable {
+    public static func ==(lhs: ExamQuestion, rhs: ExamQuestion) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.section != rhs.section {
+            return false
+        }
+        if lhs.sourceId != rhs.sourceId {
+            return false
+        }
+        if lhs.prompt != rhs.prompt {
+            return false
+        }
+        if lhs.passageContext != rhs.passageContext {
+            return false
+        }
+        if lhs.audioText != rhs.audioText {
+            return false
+        }
+        if lhs.options != rhs.options {
+            return false
+        }
+        if lhs.correctIndex != rhs.correctIndex {
+            return false
+        }
+        if lhs.explanationVi != rhs.explanationVi {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(section)
+        hasher.combine(sourceId)
+        hasher.combine(prompt)
+        hasher.combine(passageContext)
+        hasher.combine(audioText)
+        hasher.combine(options)
+        hasher.combine(correctIndex)
+        hasher.combine(explanationVi)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeExamQuestion: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ExamQuestion {
+        return
+            try ExamQuestion(
+                id: FfiConverterString.read(from: &buf), 
+                section: FfiConverterString.read(from: &buf), 
+                sourceId: FfiConverterString.read(from: &buf), 
+                prompt: FfiConverterString.read(from: &buf), 
+                passageContext: FfiConverterString.read(from: &buf), 
+                audioText: FfiConverterString.read(from: &buf), 
+                options: FfiConverterSequenceString.read(from: &buf), 
+                correctIndex: FfiConverterInt32.read(from: &buf), 
+                explanationVi: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ExamQuestion, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.section, into: &buf)
+        FfiConverterString.write(value.sourceId, into: &buf)
+        FfiConverterString.write(value.prompt, into: &buf)
+        FfiConverterString.write(value.passageContext, into: &buf)
+        FfiConverterString.write(value.audioText, into: &buf)
+        FfiConverterSequenceString.write(value.options, into: &buf)
+        FfiConverterInt32.write(value.correctIndex, into: &buf)
+        FfiConverterString.write(value.explanationVi, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExamQuestion_lift(_ buf: RustBuffer) throws -> ExamQuestion {
+    return try FfiConverterTypeExamQuestion.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExamQuestion_lower(_ value: ExamQuestion) -> RustBuffer {
+    return FfiConverterTypeExamQuestion.lower(value)
+}
+
+
+public struct ExamResult {
+    public var level: String
+    public var totalCorrect: Int32
+    public var totalQuestions: Int32
+    public var score100: Int32
+    public var passed: Bool
+    public var sections: [ExamSectionScore]
+    public var wrongVocabIds: [String]
+    public var wrongGrammarIds: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(level: String, totalCorrect: Int32, totalQuestions: Int32, score100: Int32, passed: Bool, sections: [ExamSectionScore], wrongVocabIds: [String], wrongGrammarIds: [String]) {
+        self.level = level
+        self.totalCorrect = totalCorrect
+        self.totalQuestions = totalQuestions
+        self.score100 = score100
+        self.passed = passed
+        self.sections = sections
+        self.wrongVocabIds = wrongVocabIds
+        self.wrongGrammarIds = wrongGrammarIds
+    }
+}
+
+
+
+extension ExamResult: Equatable, Hashable {
+    public static func ==(lhs: ExamResult, rhs: ExamResult) -> Bool {
+        if lhs.level != rhs.level {
+            return false
+        }
+        if lhs.totalCorrect != rhs.totalCorrect {
+            return false
+        }
+        if lhs.totalQuestions != rhs.totalQuestions {
+            return false
+        }
+        if lhs.score100 != rhs.score100 {
+            return false
+        }
+        if lhs.passed != rhs.passed {
+            return false
+        }
+        if lhs.sections != rhs.sections {
+            return false
+        }
+        if lhs.wrongVocabIds != rhs.wrongVocabIds {
+            return false
+        }
+        if lhs.wrongGrammarIds != rhs.wrongGrammarIds {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(level)
+        hasher.combine(totalCorrect)
+        hasher.combine(totalQuestions)
+        hasher.combine(score100)
+        hasher.combine(passed)
+        hasher.combine(sections)
+        hasher.combine(wrongVocabIds)
+        hasher.combine(wrongGrammarIds)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeExamResult: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ExamResult {
+        return
+            try ExamResult(
+                level: FfiConverterString.read(from: &buf), 
+                totalCorrect: FfiConverterInt32.read(from: &buf), 
+                totalQuestions: FfiConverterInt32.read(from: &buf), 
+                score100: FfiConverterInt32.read(from: &buf), 
+                passed: FfiConverterBool.read(from: &buf), 
+                sections: FfiConverterSequenceTypeExamSectionScore.read(from: &buf), 
+                wrongVocabIds: FfiConverterSequenceString.read(from: &buf), 
+                wrongGrammarIds: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ExamResult, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.level, into: &buf)
+        FfiConverterInt32.write(value.totalCorrect, into: &buf)
+        FfiConverterInt32.write(value.totalQuestions, into: &buf)
+        FfiConverterInt32.write(value.score100, into: &buf)
+        FfiConverterBool.write(value.passed, into: &buf)
+        FfiConverterSequenceTypeExamSectionScore.write(value.sections, into: &buf)
+        FfiConverterSequenceString.write(value.wrongVocabIds, into: &buf)
+        FfiConverterSequenceString.write(value.wrongGrammarIds, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExamResult_lift(_ buf: RustBuffer) throws -> ExamResult {
+    return try FfiConverterTypeExamResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExamResult_lower(_ value: ExamResult) -> RustBuffer {
+    return FfiConverterTypeExamResult.lower(value)
+}
+
+
+public struct ExamSectionScore {
+    public var section: String
+    public var labelVi: String
+    public var correct: Int32
+    public var total: Int32
+    public var scorePct: Int32
+    public var passedSection: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(section: String, labelVi: String, correct: Int32, total: Int32, scorePct: Int32, passedSection: Bool) {
+        self.section = section
+        self.labelVi = labelVi
+        self.correct = correct
+        self.total = total
+        self.scorePct = scorePct
+        self.passedSection = passedSection
+    }
+}
+
+
+
+extension ExamSectionScore: Equatable, Hashable {
+    public static func ==(lhs: ExamSectionScore, rhs: ExamSectionScore) -> Bool {
+        if lhs.section != rhs.section {
+            return false
+        }
+        if lhs.labelVi != rhs.labelVi {
+            return false
+        }
+        if lhs.correct != rhs.correct {
+            return false
+        }
+        if lhs.total != rhs.total {
+            return false
+        }
+        if lhs.scorePct != rhs.scorePct {
+            return false
+        }
+        if lhs.passedSection != rhs.passedSection {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(section)
+        hasher.combine(labelVi)
+        hasher.combine(correct)
+        hasher.combine(total)
+        hasher.combine(scorePct)
+        hasher.combine(passedSection)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeExamSectionScore: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ExamSectionScore {
+        return
+            try ExamSectionScore(
+                section: FfiConverterString.read(from: &buf), 
+                labelVi: FfiConverterString.read(from: &buf), 
+                correct: FfiConverterInt32.read(from: &buf), 
+                total: FfiConverterInt32.read(from: &buf), 
+                scorePct: FfiConverterInt32.read(from: &buf), 
+                passedSection: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ExamSectionScore, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.section, into: &buf)
+        FfiConverterString.write(value.labelVi, into: &buf)
+        FfiConverterInt32.write(value.correct, into: &buf)
+        FfiConverterInt32.write(value.total, into: &buf)
+        FfiConverterInt32.write(value.scorePct, into: &buf)
+        FfiConverterBool.write(value.passedSection, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExamSectionScore_lift(_ buf: RustBuffer) throws -> ExamSectionScore {
+    return try FfiConverterTypeExamSectionScore.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExamSectionScore_lower(_ value: ExamSectionScore) -> RustBuffer {
+    return FfiConverterTypeExamSectionScore.lower(value)
+}
+
+
+public struct ExamSession {
+    public var level: String
+    public var preset: String
+    public var durationSecs: Int32
+    public var questions: [ExamQuestion]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(level: String, preset: String, durationSecs: Int32, questions: [ExamQuestion]) {
+        self.level = level
+        self.preset = preset
+        self.durationSecs = durationSecs
+        self.questions = questions
+    }
+}
+
+
+
+extension ExamSession: Equatable, Hashable {
+    public static func ==(lhs: ExamSession, rhs: ExamSession) -> Bool {
+        if lhs.level != rhs.level {
+            return false
+        }
+        if lhs.preset != rhs.preset {
+            return false
+        }
+        if lhs.durationSecs != rhs.durationSecs {
+            return false
+        }
+        if lhs.questions != rhs.questions {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(level)
+        hasher.combine(preset)
+        hasher.combine(durationSecs)
+        hasher.combine(questions)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeExamSession: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ExamSession {
+        return
+            try ExamSession(
+                level: FfiConverterString.read(from: &buf), 
+                preset: FfiConverterString.read(from: &buf), 
+                durationSecs: FfiConverterInt32.read(from: &buf), 
+                questions: FfiConverterSequenceTypeExamQuestion.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ExamSession, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.level, into: &buf)
+        FfiConverterString.write(value.preset, into: &buf)
+        FfiConverterInt32.write(value.durationSecs, into: &buf)
+        FfiConverterSequenceTypeExamQuestion.write(value.questions, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExamSession_lift(_ buf: RustBuffer) throws -> ExamSession {
+    return try FfiConverterTypeExamSession.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExamSession_lower(_ value: ExamSession) -> RustBuffer {
+    return FfiConverterTypeExamSession.lower(value)
+}
+
+
+public struct GrammarCardEntry {
+    public var entry: GrammarEntry
+    public var srsState: CardState
+    public var dueAt: Int64
+    public var reps: Int32
+    public var lapses: Int32
+    public var stability: Double
+    public var difficulty: Double
+    public var isMastered: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(entry: GrammarEntry, srsState: CardState, dueAt: Int64, reps: Int32, lapses: Int32, stability: Double, difficulty: Double, isMastered: Bool) {
+        self.entry = entry
+        self.srsState = srsState
+        self.dueAt = dueAt
+        self.reps = reps
+        self.lapses = lapses
+        self.stability = stability
+        self.difficulty = difficulty
+        self.isMastered = isMastered
+    }
+}
+
+
+
+extension GrammarCardEntry: Equatable, Hashable {
+    public static func ==(lhs: GrammarCardEntry, rhs: GrammarCardEntry) -> Bool {
+        if lhs.entry != rhs.entry {
+            return false
+        }
+        if lhs.srsState != rhs.srsState {
+            return false
+        }
+        if lhs.dueAt != rhs.dueAt {
+            return false
+        }
+        if lhs.reps != rhs.reps {
+            return false
+        }
+        if lhs.lapses != rhs.lapses {
+            return false
+        }
+        if lhs.stability != rhs.stability {
+            return false
+        }
+        if lhs.difficulty != rhs.difficulty {
+            return false
+        }
+        if lhs.isMastered != rhs.isMastered {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(entry)
+        hasher.combine(srsState)
+        hasher.combine(dueAt)
+        hasher.combine(reps)
+        hasher.combine(lapses)
+        hasher.combine(stability)
+        hasher.combine(difficulty)
+        hasher.combine(isMastered)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeGrammarCardEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> GrammarCardEntry {
+        return
+            try GrammarCardEntry(
+                entry: FfiConverterTypeGrammarEntry.read(from: &buf), 
+                srsState: FfiConverterTypeCardState.read(from: &buf), 
+                dueAt: FfiConverterInt64.read(from: &buf), 
+                reps: FfiConverterInt32.read(from: &buf), 
+                lapses: FfiConverterInt32.read(from: &buf), 
+                stability: FfiConverterDouble.read(from: &buf), 
+                difficulty: FfiConverterDouble.read(from: &buf), 
+                isMastered: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: GrammarCardEntry, into buf: inout [UInt8]) {
+        FfiConverterTypeGrammarEntry.write(value.entry, into: &buf)
+        FfiConverterTypeCardState.write(value.srsState, into: &buf)
+        FfiConverterInt64.write(value.dueAt, into: &buf)
+        FfiConverterInt32.write(value.reps, into: &buf)
+        FfiConverterInt32.write(value.lapses, into: &buf)
+        FfiConverterDouble.write(value.stability, into: &buf)
+        FfiConverterDouble.write(value.difficulty, into: &buf)
+        FfiConverterBool.write(value.isMastered, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGrammarCardEntry_lift(_ buf: RustBuffer) throws -> GrammarCardEntry {
+    return try FfiConverterTypeGrammarCardEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGrammarCardEntry_lower(_ value: GrammarCardEntry) -> RustBuffer {
+    return FfiConverterTypeGrammarCardEntry.lower(value)
+}
+
+
 public struct GrammarEntry {
     public var id: String
     public var level: String
@@ -1989,10 +2925,11 @@ public struct GrammarEntry {
     public var exampleVi: String
     public var example2Jp: String
     public var example2Vi: String
+    public var blankPromptJp: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, level: String, pattern: String, romaji: String, meaningVi: String, formation: String, explanationVi: String, exampleJp: String, exampleVi: String, example2Jp: String, example2Vi: String) {
+    public init(id: String, level: String, pattern: String, romaji: String, meaningVi: String, formation: String, explanationVi: String, exampleJp: String, exampleVi: String, example2Jp: String, example2Vi: String, blankPromptJp: String) {
         self.id = id
         self.level = level
         self.pattern = pattern
@@ -2004,6 +2941,7 @@ public struct GrammarEntry {
         self.exampleVi = exampleVi
         self.example2Jp = example2Jp
         self.example2Vi = example2Vi
+        self.blankPromptJp = blankPromptJp
     }
 }
 
@@ -2044,6 +2982,9 @@ extension GrammarEntry: Equatable, Hashable {
         if lhs.example2Vi != rhs.example2Vi {
             return false
         }
+        if lhs.blankPromptJp != rhs.blankPromptJp {
+            return false
+        }
         return true
     }
 
@@ -2059,6 +3000,7 @@ extension GrammarEntry: Equatable, Hashable {
         hasher.combine(exampleVi)
         hasher.combine(example2Jp)
         hasher.combine(example2Vi)
+        hasher.combine(blankPromptJp)
     }
 }
 
@@ -2080,7 +3022,8 @@ public struct FfiConverterTypeGrammarEntry: FfiConverterRustBuffer {
                 exampleJp: FfiConverterString.read(from: &buf), 
                 exampleVi: FfiConverterString.read(from: &buf), 
                 example2Jp: FfiConverterString.read(from: &buf), 
-                example2Vi: FfiConverterString.read(from: &buf)
+                example2Vi: FfiConverterString.read(from: &buf), 
+                blankPromptJp: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -2096,6 +3039,7 @@ public struct FfiConverterTypeGrammarEntry: FfiConverterRustBuffer {
         FfiConverterString.write(value.exampleVi, into: &buf)
         FfiConverterString.write(value.example2Jp, into: &buf)
         FfiConverterString.write(value.example2Vi, into: &buf)
+        FfiConverterString.write(value.blankPromptJp, into: &buf)
     }
 }
 
@@ -2531,6 +3475,96 @@ public func FfiConverterTypeMaturityStats_lower(_ value: MaturityStats) -> RustB
 }
 
 
+public struct PlacementResult {
+    public var recommendedLevel: String
+    public var score: Int32
+    public var total: Int32
+    public var summaryVi: String
+    public var firstLessonHint: Int32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(recommendedLevel: String, score: Int32, total: Int32, summaryVi: String, firstLessonHint: Int32) {
+        self.recommendedLevel = recommendedLevel
+        self.score = score
+        self.total = total
+        self.summaryVi = summaryVi
+        self.firstLessonHint = firstLessonHint
+    }
+}
+
+
+
+extension PlacementResult: Equatable, Hashable {
+    public static func ==(lhs: PlacementResult, rhs: PlacementResult) -> Bool {
+        if lhs.recommendedLevel != rhs.recommendedLevel {
+            return false
+        }
+        if lhs.score != rhs.score {
+            return false
+        }
+        if lhs.total != rhs.total {
+            return false
+        }
+        if lhs.summaryVi != rhs.summaryVi {
+            return false
+        }
+        if lhs.firstLessonHint != rhs.firstLessonHint {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(recommendedLevel)
+        hasher.combine(score)
+        hasher.combine(total)
+        hasher.combine(summaryVi)
+        hasher.combine(firstLessonHint)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePlacementResult: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PlacementResult {
+        return
+            try PlacementResult(
+                recommendedLevel: FfiConverterString.read(from: &buf), 
+                score: FfiConverterInt32.read(from: &buf), 
+                total: FfiConverterInt32.read(from: &buf), 
+                summaryVi: FfiConverterString.read(from: &buf), 
+                firstLessonHint: FfiConverterInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PlacementResult, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.recommendedLevel, into: &buf)
+        FfiConverterInt32.write(value.score, into: &buf)
+        FfiConverterInt32.write(value.total, into: &buf)
+        FfiConverterString.write(value.summaryVi, into: &buf)
+        FfiConverterInt32.write(value.firstLessonHint, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePlacementResult_lift(_ buf: RustBuffer) throws -> PlacementResult {
+    return try FfiConverterTypePlacementResult.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePlacementResult_lower(_ value: PlacementResult) -> RustBuffer {
+    return FfiConverterTypePlacementResult.lower(value)
+}
+
+
 public struct QuickLookupResult {
     public var query: String
     public var deinflections: [DeinflectionMatch]
@@ -2716,6 +3750,356 @@ public func FfiConverterTypeQuizQuestion_lift(_ buf: RustBuffer) throws -> QuizQ
 #endif
 public func FfiConverterTypeQuizQuestion_lower(_ value: QuizQuestion) -> RustBuffer {
     return FfiConverterTypeQuizQuestion.lower(value)
+}
+
+
+public struct ReadingPassageDetail {
+    public var id: String
+    public var level: String
+    public var titleJp: String
+    public var titleVi: String
+    public var passageJp: String
+    public var passageFurigana: String
+    public var translationVi: String
+    public var keyVocab: [String]
+    public var questions: [ReadingQuestion]
+    public var bestScore: Int32
+    public var attempts: Int32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, level: String, titleJp: String, titleVi: String, passageJp: String, passageFurigana: String, translationVi: String, keyVocab: [String], questions: [ReadingQuestion], bestScore: Int32, attempts: Int32) {
+        self.id = id
+        self.level = level
+        self.titleJp = titleJp
+        self.titleVi = titleVi
+        self.passageJp = passageJp
+        self.passageFurigana = passageFurigana
+        self.translationVi = translationVi
+        self.keyVocab = keyVocab
+        self.questions = questions
+        self.bestScore = bestScore
+        self.attempts = attempts
+    }
+}
+
+
+
+extension ReadingPassageDetail: Equatable, Hashable {
+    public static func ==(lhs: ReadingPassageDetail, rhs: ReadingPassageDetail) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.level != rhs.level {
+            return false
+        }
+        if lhs.titleJp != rhs.titleJp {
+            return false
+        }
+        if lhs.titleVi != rhs.titleVi {
+            return false
+        }
+        if lhs.passageJp != rhs.passageJp {
+            return false
+        }
+        if lhs.passageFurigana != rhs.passageFurigana {
+            return false
+        }
+        if lhs.translationVi != rhs.translationVi {
+            return false
+        }
+        if lhs.keyVocab != rhs.keyVocab {
+            return false
+        }
+        if lhs.questions != rhs.questions {
+            return false
+        }
+        if lhs.bestScore != rhs.bestScore {
+            return false
+        }
+        if lhs.attempts != rhs.attempts {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(level)
+        hasher.combine(titleJp)
+        hasher.combine(titleVi)
+        hasher.combine(passageJp)
+        hasher.combine(passageFurigana)
+        hasher.combine(translationVi)
+        hasher.combine(keyVocab)
+        hasher.combine(questions)
+        hasher.combine(bestScore)
+        hasher.combine(attempts)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReadingPassageDetail: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReadingPassageDetail {
+        return
+            try ReadingPassageDetail(
+                id: FfiConverterString.read(from: &buf), 
+                level: FfiConverterString.read(from: &buf), 
+                titleJp: FfiConverterString.read(from: &buf), 
+                titleVi: FfiConverterString.read(from: &buf), 
+                passageJp: FfiConverterString.read(from: &buf), 
+                passageFurigana: FfiConverterString.read(from: &buf), 
+                translationVi: FfiConverterString.read(from: &buf), 
+                keyVocab: FfiConverterSequenceString.read(from: &buf), 
+                questions: FfiConverterSequenceTypeReadingQuestion.read(from: &buf), 
+                bestScore: FfiConverterInt32.read(from: &buf), 
+                attempts: FfiConverterInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ReadingPassageDetail, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.level, into: &buf)
+        FfiConverterString.write(value.titleJp, into: &buf)
+        FfiConverterString.write(value.titleVi, into: &buf)
+        FfiConverterString.write(value.passageJp, into: &buf)
+        FfiConverterString.write(value.passageFurigana, into: &buf)
+        FfiConverterString.write(value.translationVi, into: &buf)
+        FfiConverterSequenceString.write(value.keyVocab, into: &buf)
+        FfiConverterSequenceTypeReadingQuestion.write(value.questions, into: &buf)
+        FfiConverterInt32.write(value.bestScore, into: &buf)
+        FfiConverterInt32.write(value.attempts, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadingPassageDetail_lift(_ buf: RustBuffer) throws -> ReadingPassageDetail {
+    return try FfiConverterTypeReadingPassageDetail.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadingPassageDetail_lower(_ value: ReadingPassageDetail) -> RustBuffer {
+    return FfiConverterTypeReadingPassageDetail.lower(value)
+}
+
+
+public struct ReadingPassageSummary {
+    public var id: String
+    public var level: String
+    public var titleJp: String
+    public var titleVi: String
+    public var questionCount: Int32
+    public var bestScore: Int32
+    public var totalQuestions: Int32
+    public var attempts: Int32
+    public var completed: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, level: String, titleJp: String, titleVi: String, questionCount: Int32, bestScore: Int32, totalQuestions: Int32, attempts: Int32, completed: Bool) {
+        self.id = id
+        self.level = level
+        self.titleJp = titleJp
+        self.titleVi = titleVi
+        self.questionCount = questionCount
+        self.bestScore = bestScore
+        self.totalQuestions = totalQuestions
+        self.attempts = attempts
+        self.completed = completed
+    }
+}
+
+
+
+extension ReadingPassageSummary: Equatable, Hashable {
+    public static func ==(lhs: ReadingPassageSummary, rhs: ReadingPassageSummary) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.level != rhs.level {
+            return false
+        }
+        if lhs.titleJp != rhs.titleJp {
+            return false
+        }
+        if lhs.titleVi != rhs.titleVi {
+            return false
+        }
+        if lhs.questionCount != rhs.questionCount {
+            return false
+        }
+        if lhs.bestScore != rhs.bestScore {
+            return false
+        }
+        if lhs.totalQuestions != rhs.totalQuestions {
+            return false
+        }
+        if lhs.attempts != rhs.attempts {
+            return false
+        }
+        if lhs.completed != rhs.completed {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(level)
+        hasher.combine(titleJp)
+        hasher.combine(titleVi)
+        hasher.combine(questionCount)
+        hasher.combine(bestScore)
+        hasher.combine(totalQuestions)
+        hasher.combine(attempts)
+        hasher.combine(completed)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReadingPassageSummary: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReadingPassageSummary {
+        return
+            try ReadingPassageSummary(
+                id: FfiConverterString.read(from: &buf), 
+                level: FfiConverterString.read(from: &buf), 
+                titleJp: FfiConverterString.read(from: &buf), 
+                titleVi: FfiConverterString.read(from: &buf), 
+                questionCount: FfiConverterInt32.read(from: &buf), 
+                bestScore: FfiConverterInt32.read(from: &buf), 
+                totalQuestions: FfiConverterInt32.read(from: &buf), 
+                attempts: FfiConverterInt32.read(from: &buf), 
+                completed: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ReadingPassageSummary, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.level, into: &buf)
+        FfiConverterString.write(value.titleJp, into: &buf)
+        FfiConverterString.write(value.titleVi, into: &buf)
+        FfiConverterInt32.write(value.questionCount, into: &buf)
+        FfiConverterInt32.write(value.bestScore, into: &buf)
+        FfiConverterInt32.write(value.totalQuestions, into: &buf)
+        FfiConverterInt32.write(value.attempts, into: &buf)
+        FfiConverterBool.write(value.completed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadingPassageSummary_lift(_ buf: RustBuffer) throws -> ReadingPassageSummary {
+    return try FfiConverterTypeReadingPassageSummary.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadingPassageSummary_lower(_ value: ReadingPassageSummary) -> RustBuffer {
+    return FfiConverterTypeReadingPassageSummary.lower(value)
+}
+
+
+public struct ReadingQuestion {
+    public var questionJp: String
+    public var questionVi: String
+    public var options: [String]
+    public var correctIndex: Int32
+    public var explanationVi: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(questionJp: String, questionVi: String, options: [String], correctIndex: Int32, explanationVi: String) {
+        self.questionJp = questionJp
+        self.questionVi = questionVi
+        self.options = options
+        self.correctIndex = correctIndex
+        self.explanationVi = explanationVi
+    }
+}
+
+
+
+extension ReadingQuestion: Equatable, Hashable {
+    public static func ==(lhs: ReadingQuestion, rhs: ReadingQuestion) -> Bool {
+        if lhs.questionJp != rhs.questionJp {
+            return false
+        }
+        if lhs.questionVi != rhs.questionVi {
+            return false
+        }
+        if lhs.options != rhs.options {
+            return false
+        }
+        if lhs.correctIndex != rhs.correctIndex {
+            return false
+        }
+        if lhs.explanationVi != rhs.explanationVi {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(questionJp)
+        hasher.combine(questionVi)
+        hasher.combine(options)
+        hasher.combine(correctIndex)
+        hasher.combine(explanationVi)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReadingQuestion: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReadingQuestion {
+        return
+            try ReadingQuestion(
+                questionJp: FfiConverterString.read(from: &buf), 
+                questionVi: FfiConverterString.read(from: &buf), 
+                options: FfiConverterSequenceString.read(from: &buf), 
+                correctIndex: FfiConverterInt32.read(from: &buf), 
+                explanationVi: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ReadingQuestion, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.questionJp, into: &buf)
+        FfiConverterString.write(value.questionVi, into: &buf)
+        FfiConverterSequenceString.write(value.options, into: &buf)
+        FfiConverterInt32.write(value.correctIndex, into: &buf)
+        FfiConverterString.write(value.explanationVi, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadingQuestion_lift(_ buf: RustBuffer) throws -> ReadingQuestion {
+    return try FfiConverterTypeReadingQuestion.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReadingQuestion_lower(_ value: ReadingQuestion) -> RustBuffer {
+    return FfiConverterTypeReadingQuestion.lower(value)
 }
 
 
@@ -3058,6 +4442,154 @@ public func FfiConverterTypeSrsCardRecord_lift(_ buf: RustBuffer) throws -> SrsC
 #endif
 public func FfiConverterTypeSrsCardRecord_lower(_ value: SrsCardRecord) -> RustBuffer {
     return FfiConverterTypeSrsCardRecord.lower(value)
+}
+
+
+public struct StrokeEvaluation {
+    public var accepted: Bool
+    public var score: Int32
+    public var directionOk: Bool
+    public var feedbackVi: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(accepted: Bool, score: Int32, directionOk: Bool, feedbackVi: String) {
+        self.accepted = accepted
+        self.score = score
+        self.directionOk = directionOk
+        self.feedbackVi = feedbackVi
+    }
+}
+
+
+
+extension StrokeEvaluation: Equatable, Hashable {
+    public static func ==(lhs: StrokeEvaluation, rhs: StrokeEvaluation) -> Bool {
+        if lhs.accepted != rhs.accepted {
+            return false
+        }
+        if lhs.score != rhs.score {
+            return false
+        }
+        if lhs.directionOk != rhs.directionOk {
+            return false
+        }
+        if lhs.feedbackVi != rhs.feedbackVi {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(accepted)
+        hasher.combine(score)
+        hasher.combine(directionOk)
+        hasher.combine(feedbackVi)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeStrokeEvaluation: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> StrokeEvaluation {
+        return
+            try StrokeEvaluation(
+                accepted: FfiConverterBool.read(from: &buf), 
+                score: FfiConverterInt32.read(from: &buf), 
+                directionOk: FfiConverterBool.read(from: &buf), 
+                feedbackVi: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: StrokeEvaluation, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.accepted, into: &buf)
+        FfiConverterInt32.write(value.score, into: &buf)
+        FfiConverterBool.write(value.directionOk, into: &buf)
+        FfiConverterString.write(value.feedbackVi, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStrokeEvaluation_lift(_ buf: RustBuffer) throws -> StrokeEvaluation {
+    return try FfiConverterTypeStrokeEvaluation.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStrokeEvaluation_lower(_ value: StrokeEvaluation) -> RustBuffer {
+    return FfiConverterTypeStrokeEvaluation.lower(value)
+}
+
+
+public struct StrokePoint {
+    public var x: Float
+    public var y: Float
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(x: Float, y: Float) {
+        self.x = x
+        self.y = y
+    }
+}
+
+
+
+extension StrokePoint: Equatable, Hashable {
+    public static func ==(lhs: StrokePoint, rhs: StrokePoint) -> Bool {
+        if lhs.x != rhs.x {
+            return false
+        }
+        if lhs.y != rhs.y {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(x)
+        hasher.combine(y)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeStrokePoint: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> StrokePoint {
+        return
+            try StrokePoint(
+                x: FfiConverterFloat.read(from: &buf), 
+                y: FfiConverterFloat.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: StrokePoint, into buf: inout [UInt8]) {
+        FfiConverterFloat.write(value.x, into: &buf)
+        FfiConverterFloat.write(value.y, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStrokePoint_lift(_ buf: RustBuffer) throws -> StrokePoint {
+    return try FfiConverterTypeStrokePoint.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeStrokePoint_lower(_ value: StrokePoint) -> RustBuffer {
+    return FfiConverterTypeStrokePoint.lower(value)
 }
 
 
@@ -3652,6 +5184,30 @@ fileprivate struct FfiConverterOptionTypeDictEntry: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeReadingPassageDetail: FfiConverterRustBuffer {
+    typealias SwiftType = ReadingPassageDetail?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeReadingPassageDetail.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeReadingPassageDetail.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeVocabEntry: FfiConverterRustBuffer {
     typealias SwiftType = VocabEntry?
 
@@ -3670,6 +5226,31 @@ fileprivate struct FfiConverterOptionTypeVocabEntry: FfiConverterRustBuffer {
         case 1: return try FfiConverterTypeVocabEntry.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceInt32: FfiConverterRustBuffer {
+    typealias SwiftType = [Int32]
+
+    public static func write(_ value: [Int32], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterInt32.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Int32] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Int32]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterInt32.read(from: &buf))
+        }
+        return seq
     }
 }
 
@@ -3793,6 +5374,81 @@ fileprivate struct FfiConverterSequenceTypeDictEntry: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeDictEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeExamQuestion: FfiConverterRustBuffer {
+    typealias SwiftType = [ExamQuestion]
+
+    public static func write(_ value: [ExamQuestion], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeExamQuestion.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ExamQuestion] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ExamQuestion]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeExamQuestion.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeExamSectionScore: FfiConverterRustBuffer {
+    typealias SwiftType = [ExamSectionScore]
+
+    public static func write(_ value: [ExamSectionScore], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeExamSectionScore.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ExamSectionScore] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ExamSectionScore]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeExamSectionScore.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeGrammarCardEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [GrammarCardEntry]
+
+    public static func write(_ value: [GrammarCardEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeGrammarCardEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [GrammarCardEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [GrammarCardEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeGrammarCardEntry.read(from: &buf))
         }
         return seq
     }
@@ -3926,6 +5582,56 @@ fileprivate struct FfiConverterSequenceTypeQuizQuestion: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeReadingPassageSummary: FfiConverterRustBuffer {
+    typealias SwiftType = [ReadingPassageSummary]
+
+    public static func write(_ value: [ReadingPassageSummary], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeReadingPassageSummary.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ReadingPassageSummary] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ReadingPassageSummary]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeReadingPassageSummary.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeReadingQuestion: FfiConverterRustBuffer {
+    typealias SwiftType = [ReadingQuestion]
+
+    public static func write(_ value: [ReadingQuestion], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeReadingQuestion.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ReadingQuestion] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ReadingQuestion]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeReadingQuestion.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeRubySegment: FfiConverterRustBuffer {
     typealias SwiftType = [RubySegment]
 
@@ -3943,6 +5649,31 @@ fileprivate struct FfiConverterSequenceTypeRubySegment: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeRubySegment.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeStrokePoint: FfiConverterRustBuffer {
+    typealias SwiftType = [StrokePoint]
+
+    public static func write(_ value: [StrokePoint], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeStrokePoint.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [StrokePoint] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [StrokePoint]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeStrokePoint.read(from: &buf))
         }
         return seq
     }
@@ -4003,6 +5734,14 @@ public func encryptSyncPayload(json: String, keyB64: String)throws  -> Data {
     )
 })
 }
+public func evaluateKanjiStroke(expectedSvgPath: String, userPoints: [StrokePoint]) -> StrokeEvaluation {
+    return try!  FfiConverterTypeStrokeEvaluation.lift(try! rustCall() {
+    uniffi_kotojp_core_fn_func_evaluate_kanji_stroke(
+        FfiConverterString.lower(expectedSvgPath),
+        FfiConverterSequenceTypeStrokePoint.lower(userPoints),$0
+    )
+})
+}
 public func grammarPackVersion() -> String {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_kotojp_core_fn_func_grammar_pack_version($0
@@ -4024,10 +5763,28 @@ public func parseFurigana(surface: String, reading: String) -> [RubySegment] {
     )
 })
 }
+public func privacyPolicyViText() -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_kotojp_core_fn_func_privacy_policy_vi_text($0
+    )
+})
+}
+public func readingPackVersion() -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_kotojp_core_fn_func_reading_pack_version($0
+    )
+})
+}
 public func romajiToKana(input: String) -> String {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_kotojp_core_fn_func_romaji_to_kana(
         FfiConverterString.lower(input),$0
+    )
+})
+}
+public func thirdPartyLicensesText() -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_kotojp_core_fn_func_third_party_licenses_text($0
     )
 })
 }
@@ -4065,6 +5822,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_kotojp_core_checksum_func_encrypt_sync_payload() != 53664) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_kotojp_core_checksum_func_evaluate_kanji_stroke() != 50075) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_kotojp_core_checksum_func_grammar_pack_version() != 36082) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -4074,7 +5834,16 @@ private var initializationResult: InitializationResult = {
     if (uniffi_kotojp_core_checksum_func_parse_furigana() != 5666) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_kotojp_core_checksum_func_privacy_policy_vi_text() != 63888) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kotojp_core_checksum_func_reading_pack_version() != 43243) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_kotojp_core_checksum_func_romaji_to_kana() != 48097) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kotojp_core_checksum_func_third_party_licenses_text() != 33487) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_func_vocab_dataset_version() != 24286) {
@@ -4095,6 +5864,12 @@ private var initializationResult: InitializationResult = {
     if (uniffi_kotojp_core_checksum_method_kotojpcore_dict_count() != 40946) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_evaluate_jlpt_mock_exam() != 29741) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_evaluate_placement_test() != 28298) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_export_anki_tsv() != 60255) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -4105,6 +5880,15 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_generate_grammar_quiz() != 32789) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_generate_grammar_quiz_by_mode() != 42661) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_generate_jlpt_mock_exam() != 31055) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_generate_placement_test() != 44574) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_generate_quiz() != 54116) {
@@ -4119,6 +5903,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_kotojp_core_checksum_method_kotojpcore_get_custom_vocab_cards() != 40370) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_get_daily_plan_status() != 45529) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_get_dashboard_stats() != 3236) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -4131,6 +5918,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_kotojp_core_checksum_method_kotojpcore_get_due_cards_by_level() != 31462) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_get_due_grammar_cards() != 29888) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_get_leech_words() != 9424) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -4138,6 +5928,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_get_lesson_summaries() != 8484) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_get_reading_passage() != 742) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_get_review_forecast() != 37328) {
@@ -4158,6 +5951,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_kotojp_core_checksum_method_kotojpcore_grammar_count() != 8579) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_grammar_due_count() != 61340) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_import_backup_json() != 2892) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -4173,6 +5969,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_kotojp_core_checksum_method_kotojpcore_import_legacy_progress_json() != 53288) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_import_reading_pack_gzip() != 50931) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_import_vocab_json() != 62834) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -4185,13 +5984,22 @@ private var initializationResult: InitializationResult = {
     if (uniffi_kotojp_core_checksum_method_kotojpcore_list_mastered_grammar_ids() != 17500) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_list_reading_passages() != 27285) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_lookup_kanji_breakdown() != 26164) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_merge_cloud_backup_and_export() != 24957) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_mine_dict_entry_to_srs() != 9825) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_preview_card_schedule() != 64029) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_preview_grammar_schedule() != 37551) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_quick_lookup() != 52419) {
@@ -4201,6 +6009,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_quick_lookup_with_level() != 40973) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_reading_count() != 26782) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_record_search_history() != 9338) {
@@ -4218,7 +6029,13 @@ private var initializationResult: InitializationResult = {
     if (uniffi_kotojp_core_checksum_method_kotojpcore_set_user_note() != 22464) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_submit_grammar_review() != 7453) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_submit_quiz_answer() != 9621) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_submit_reading_result() != 23669) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_submit_review() != 22590) {
