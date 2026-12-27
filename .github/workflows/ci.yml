@@ -108,7 +108,7 @@ jobs:
 
   desktop-macos:
     name: macOS Desktop (clippy, test, release self-test)
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -158,7 +158,7 @@ jobs:
 
   ios-swift:
     name: iOS App (XCFramework, XcodeGen & Simulator Tests)
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
