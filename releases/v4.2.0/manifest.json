@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "app": "KotoJP",
+  "repo": "HoangPhuc-P/Koto-JP",
+  "version": "4.2.0",
+  "tag": "v4.2.0",
+  "published_at": "2026-12-27T09:10:29Z",
+  "release_notes": "### Added\n- **450 Grammar Patterns & FSRS v5 Grammar SRS:** Expanded `data/grammar_n5_n1.json.gz` (69.9 KB) from 150 to **450** curated Vietnamese JLPT patterns (`N5: 80, N4: 85, N3: 105, N2: 100, N1: 80`, all 150 legacy IDs preserved byte-for-byte), `blankPromptJp` on 395/450 (87.8%), dedicated `grammar_srs` / `grammar_review_logs` tables, 4-rating FSRS v5 review, and `Chọn nghĩa` / `Điền vào câu` Grammar Quiz modes across all 4 OSes.\n- **50 Original Dokkai Reading Passages (`data/reading_n5_n1.json.gz`, 41.9 KB):** Added `scripts/build-reading-pack.py` generating 10 passages per JLPT level (N5–N1) and **112** MCQ comprehension questions with inline furigana, Vietnamese translations, clickable `keyVocab` quick-lookup chips, explanations, and LWW-synced `reading_progress`.\n- **4-Section JLPT Mock Exam & 2-Minute Placement Test (`kotojp-core/src/db/exam.rs`):** Added timed `quick` (20 Qs / 15m) and `full` (40 Qs / 35m) mock exams across `moji_goi`, `bunpou`, `dokkai`, and `choukai` (JLPT-style `>=60%` overall + `>=32%` per-section cutoff, `+ Thêm câu sai vào SRS`) plus a 10-question adaptive Placement Test (`BEGINNER`–`N1`).\n- **Interactive KanjiVG Stroke Grader (`kotojp-core/src/kanji_draw.rs`):** Shared pure-Rust SVG path grader (`evaluate_kanji_stroke`) with Bezier flattening, 24-point resampling, tap rejection, reversed-stroke detection, and Vietnamese feedback wired into `Xem nét | Tập viết` canvases on Desktop (GPUI), Android (Compose), and iOS (SwiftUI).\n- **Beginner Retention & Shadowing Upgrades:** Added 3-step Daily Checklist (`get_daily_plan_status`), Streak Freeze shields (1 per 7 streak days, max 3), collapsible `Cài đặt SRS nâng cao` (`advanced_srs_expanded`), and `0.75x / 1.0x`, replay, and hide-text Listening/Shadowing toggles.\n- **True 2-Way Cloud Folder Sync & Optional Encryption:** Replaced 1-way auto-backup overwrite with atomic `Read → LWW Merge → Write` across Desktop, Android SAF, and iOS iCloud Drive (`CloudFolderSyncManager.swift`), supporting `grammar_srs`, `grammar_review_logs`, `reading_progress`, and optional passphrase-protected `KOTOENC1:` AES-256-GCM (`.kotojp.enc`).\n- **In-App Legal & Privacy Transparency:** Exported `third_party_licenses_text()` and `privacy_policy_vi_text()` from `kotojp-core` and added a scrollable **Giới thiệu, Giấy phép & Quyền riêng tư** modal/sheet on Desktop, Android, and iOS.\n- **Android Play Store vs Sideload Flavors:** Split Gradle `productFlavors` into `play` (`app-play-release.aab`, zero `REQUEST_INSTALL_PACKAGES` verified in CI/Release) and `sideload` (`KotoJP-android.apk`, retains Ed25519 APK self-updater).\n- **Local Diagnostic Log Exporter:** Added zero-telemetry rotating diagnostic loggers (`apppc-rs/src/diagnostics.rs`, `DiagnosticLogger.kt`) with secret/passphrase redaction and user-triggered file export.\n\n### Changed & Fixed\n- **Dictionary & Curriculum Cleanup:**\n  - `data/dict_core.json.gz` (2,428.2 KB, 23,000 entries): eliminated all 203 duplicate-case glosses, fixed EN/CSV/POS leaks, and raised real JP+VI example coverage from **38.2% → 76.9% (17,698/23,000)**. Added `--strict-open-license` CLI flag and license-provenance breakdown to `scripts/build-dictionary-pack.py`.\n  - `data/vocab_data.json.gz` (812.1 KB, 7,115 entries / 238 lessons): fixed Ateji notes (incl. `饂飩` keeping `うどん`) and `投入` gloss while preserving exact 807 N3 IDs (SHA-256 `f1b8d98fdfbe41e018099d4501537abe95b8482d30f92640948ffa08f68b965a`).\n  - Upgraded `kotojp-core/src/db/quiz.rs` with word-type/length tiered smart distractors and **96.56% (6,870/7,115)** `fill_blank` eligibility.\n- **Native Rust `rodio` Audio & Cache (Windows):** Removed all PowerShell WPF MP3 spawning from `apppc-rs/src/tts_win.rs` in favor of in-process `rodio` (`set_speed 0.65–1.25`, instant cancel, headless CI safe), prioritized Windows **OneCore** Japanese voices before legacy `SPCAT_VOICES`, and added a 100 MB opt-in offline audio cache manager.\n- **Core Concurrency, Seeding & macOS Fix:** Added read-only WAL `read_db` split in `kotojp-core`, `BulkImportGuard` Drop guard restoring `PRAGMA synchronous = NORMAL` across all 5 pack importers, and replaced the macOS `available_disk_space` stub with real `libc::statvfs` in `apppc-rs/src/updater/apply.rs`.\n\n---",
+  "windows": {
+    "filename": "KotoJP-windows-x64.zip",
+    "size": 24725584,
+    "sha256": "ecbc89f824026f302044c914cbf3c3b23c02a2e9b6470c987ace48b90c66255d",
+    "download_url": "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v4.2.0/KotoJP-windows-x64.zip",
+    "min_os": "Windows 10 x64"
+  },
+  "android": {
+    "filename": "KotoJP-android.apk",
+    "size": 17665673,
+    "sha256": "e90867658dc88396eb7f0a2bd5a905f83dd02b94e2951ca1c130444f2e36724c",
+    "download_url": "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v4.2.0/KotoJP-android.apk",
+    "version_code": 15,
+    "min_sdk": 26,
+    "supported_abis": [
+      "arm64-v8a",
+      "x86_64"
+    ]
+  },
+  "windows_installer": {
+    "filename": "KotoJP-windows-x64-setup.exe",
+    "size": 20430436,
+    "sha256": "8f64fdf37cbc0e802a07aad3399e16b53d01fe4e276a72a62885f6080fe5a79e",
+    "download_url": "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v4.2.0/KotoJP-windows-x64-setup.exe",
+    "min_os": "Windows 10 x64",
+    "installer_type": "inno"
+  }
+}
