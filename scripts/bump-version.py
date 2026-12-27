@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Synchronize or validate KotoJP versions across release.config.json, Rust crates, and Android."""
+"""Synchronize or validate KotoJP versions across release.config.json, Rust crates, Android, iOS, and Winget."""
 
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 from pathlib import Path
 import re
@@ -16,6 +17,9 @@ CORE_CARGO_TOML = REPO_ROOT / "kotojp-core" / "Cargo.toml"
 UI_CARGO_TOML = REPO_ROOT / "kotojp-ui" / "Cargo.toml"
 CARGO_TOML = REPO_ROOT / "apppc-rs" / "Cargo.toml"
 ANDROID_GRADLE = REPO_ROOT / "appandroid-kt" / "app" / "build.gradle.kts"
+IOS_PROJECT_YML = REPO_ROOT / "appios-swift" / "project.yml"
+WINGET_DIR = REPO_ROOT / "packaging" / "winget"
+TOKENS_JSON = REPO_ROOT / "shared-design" / "tokens.json"
 
 SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 
@@ -34,7 +38,27 @@ def _read_cargo_ver(path: Path) -> str:
     return m.group(1)
 
 
-def read_versions() -> dict[str, str | int]:
+def _read_ios_versions(path: Path) -> tuple[str | None, int | None]:
+    if not path.is_file():
+        return None, None
+    txt = path.read_text(encoding="utf-8")
+    mv_m = re.search(r'^\s*MARKETING_VERSION:\s*"?([0-9]+\.[0-9]+\.[0-9]+)"?', txt, re.MULTILINE)
+    cv_m = re.search(r'^\s*CURRENT_PROJECT_VERSION:\s*"?(\d+)"?', txt, re.MULTILINE)
+    return (mv_m.group(1) if mv_m else None, int(cv_m.group(1)) if cv_m else None)
+
+
+def _read_winget_versions(winget_dir: Path) -> dict[str, str]:
+    result: dict[str, str] = {}
+    if not winget_dir.is_dir():
+        return result
+    for yml_path in sorted(winget_dir.glob("*.yaml")):
+        m = re.search(r'^PackageVersion:\s*"?([0-9]+\.[0-9]+\.[0-9]+)"?', yml_path.read_text(encoding="utf-8"), re.MULTILINE)
+        if m:
+            result[f"packaging/winget/{yml_path.name}"] = m.group(1)
+    return result
+
+
+def read_versions() -> dict[str, str | int | None | dict[str, str]]:
     cfg = json.loads(RELEASE_CFG.read_text(encoding="utf-8"))
     gradle_txt = ANDROID_GRADLE.read_text(encoding="utf-8")
     vc_m = re.search(r"^\s*versionCode\s*=\s*(\d+)", gradle_txt, re.MULTILINE)
@@ -42,6 +66,10 @@ def read_versions() -> dict[str, str | int]:
     if not vc_m or not vn_m:
         raise ValueError("Could not find versionCode/versionName in build.gradle.kts")
 
+    ios_ver, ios_build = _read_ios_versions(IOS_PROJECT_YML)
+    tokens_ver: str | None = None
+    if TOKENS_JSON.is_file():
+        tokens_ver = str(json.loads(TOKENS_JSON.read_text(encoding="utf-8")).get("version", "")) or None
     return {
         "config_version": str(cfg.get("version", "")),
         "config_android_code": int(cfg.get("android_version_code", 0)),
@@ -52,18 +80,30 @@ def read_versions() -> dict[str, str | int]:
         "cargo_version": _read_cargo_ver(CARGO_TOML),
         "android_version": vn_m.group(1),
         "android_code": int(vc_m.group(1)),
+        "ios_version": ios_ver,
+        "ios_build": ios_build,
+        "tokens_version": tokens_ver,
+        "winget_versions": _read_winget_versions(WINGET_DIR),
     }
 
 
 def check_sync(tag: str | None = None) -> int:
     info = read_versions()
-    versions = {
-        "release.config.json": info["config_version"],
-        "kotojp-core/Cargo.toml": info["core_version"],
-        "kotojp-ui/Cargo.toml": info["ui_version"],
-        "apppc-rs/Cargo.toml": info["cargo_version"],
-        "build.gradle.kts": info["android_version"],
+    versions: dict[str, str] = {
+        "release.config.json": str(info["config_version"]),
+        "kotojp-core/Cargo.toml": str(info["core_version"]),
+        "kotojp-ui/Cargo.toml": str(info["ui_version"]),
+        "apppc-rs/Cargo.toml": str(info["cargo_version"]),
+        "build.gradle.kts": str(info["android_version"]),
     }
+    if info["ios_version"] is not None:
+        versions["appios-swift/project.yml"] = str(info["ios_version"])
+    if info["tokens_version"] is not None:
+        versions["shared-design/tokens.json"] = str(info["tokens_version"])
+    winget_versions = info["winget_versions"]
+    if isinstance(winget_versions, dict):
+        versions.update(winget_versions)
+
     errors: list[str] = []
     unique_versions = set(versions.values())
     if len(unique_versions) != 1:
@@ -75,14 +115,30 @@ def check_sync(tag: str | None = None) -> int:
             f"vs build.gradle.kts={info['android_code']}"
         )
 
-    if not str(info["config_pubkey"]).strip():
+    if info["ios_build"] is not None and info["ios_build"] != info["config_android_code"]:
+        errors.append(
+            f"iOS CURRENT_PROJECT_VERSION mismatch: release.config.json={info['config_android_code']} "
+            f"vs appios-swift/project.yml={info['ios_build']}"
+        )
+
+    pubkey = str(info["config_pubkey"]).strip()
+    if not pubkey:
         errors.append("update_public_key_ed25519 is empty in release.config.json")
+    else:
+        try:
+            raw_pk = base64.b64decode(pubkey, validate=True)
+            if len(raw_pk) != 32:
+                errors.append(
+                    f"update_public_key_ed25519 must decode to 32 bytes (got {len(raw_pk)})"
+                )
+        except Exception:
+            errors.append("update_public_key_ed25519 is not valid base64")
 
     if not str(info["config_repo"]).strip() or "/" not in str(info["config_repo"]):
         errors.append(f"Invalid github_repo in release.config.json: {info['config_repo']}")
 
     if tag:
-        clean_tag = tag.strip().lstrip("vV")
+        clean_tag = re.sub(r"^[vV]", "", tag.strip())
         if clean_tag != info["config_version"]:
             errors.append(
                 f"Git tag '{tag}' does not match project version '{info['config_version']}'"
@@ -93,11 +149,63 @@ def check_sync(tag: str | None = None) -> int:
             print(f"ERROR: {err}", file=sys.stderr)
         return 1
 
+    extras = []
+    if info["ios_version"] is not None:
+        extras.append(f"ios={info['ios_version']}({info['ios_build']})")
+    if info["tokens_version"] is not None:
+        extras.append(f"tokens={info['tokens_version']}")
+    if isinstance(winget_versions, dict) and winget_versions:
+        extras.append(f"winget={len(winget_versions)} files")
+    extra_str = f", {', '.join(extras)}" if extras else ""
     print(
         f"[OK] All manifests synchronized: v{info['config_version']} "
-        f"(android versionCode={info['android_code']}, repo={info['config_repo']})"
+        f"(android versionCode={info['android_code']}{extra_str}, repo={info['config_repo']})"
     )
     return 0
+
+
+def _update_ios_project(path: Path, new_version: str, new_code: int) -> bool:
+    if not path.is_file():
+        return False
+    txt = path.read_text(encoding="utf-8")
+    updated = re.sub(
+        r'^(\s*MARKETING_VERSION:\s*)"?[^"\r\n]+"?',
+        rf'\g<1>"{new_version}"',
+        txt,
+        flags=re.MULTILINE,
+    )
+    updated = re.sub(
+        r'^(\s*CURRENT_PROJECT_VERSION:\s*)"?[^"\r\n]+"?',
+        rf'\g<1>"{new_code}"',
+        updated,
+        flags=re.MULTILINE,
+    )
+    if updated != txt:
+        path.write_text(updated, encoding="utf-8", newline="\n")
+    return True
+
+
+def _update_winget_manifests(winget_dir: Path, new_version: str) -> int:
+    if not winget_dir.is_dir():
+        return 0
+    count = 0
+    for yml_path in sorted(winget_dir.glob("*.yaml")):
+        txt = yml_path.read_text(encoding="utf-8")
+        updated = re.sub(
+            r'^(PackageVersion:\s*)"?[0-9]+\.[0-9]+\.[0-9]+"?',
+            rf'\g<1>{new_version}',
+            txt,
+            flags=re.MULTILINE,
+        )
+        updated = re.sub(
+            r'(/releases/download/v)[0-9]+\.[0-9]+\.[0-9]+(/)',
+            rf'\g<1>{new_version}\g<2>',
+            updated,
+        )
+        if updated != txt:
+            yml_path.write_text(updated, encoding="utf-8", newline="\n")
+        count += 1
+    return count
 
 
 def apply_version(new_version: str, new_code: int) -> None:
@@ -138,12 +246,31 @@ def apply_version(new_version: str, new_code: int) -> None:
     )
     ANDROID_GRADLE.write_text(gradle_txt, encoding="utf-8", newline="\n")
 
+    _update_ios_project(IOS_PROJECT_YML, new_version, new_code)
+    _update_winget_manifests(WINGET_DIR, new_version)
+    if TOKENS_JSON.is_file():
+        tokens_txt = TOKENS_JSON.read_text(encoding="utf-8")
+        tokens_updated = re.sub(
+            r'^(\s*"version"\s*:\s*)"[^"]+"',
+            rf'\g<1>"{new_version}"',
+            tokens_txt,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        if tokens_updated != tokens_txt:
+            TOKENS_JSON.write_text(tokens_updated, encoding="utf-8", newline="\n")
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="KotoJP version manager & CI validator")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--check", action="store_true", help="Verify all files match")
-    group.add_argument("--version", help="Set explicit SemVer (e.g. 2.4.1)")
+    group.add_argument(
+        "--set-version",
+        "--version",
+        dest="version",
+        help="Set explicit SemVer (e.g. 4.1.0)",
+    )
     group.add_argument("--patch", action="store_true", help="Bump patch version")
     group.add_argument("--minor", action="store_true", help="Bump minor version")
     parser.add_argument("--tag", help="Optional git tag (vX.Y.Z) to validate with --check")
@@ -151,7 +278,7 @@ def main() -> int:
         "--android-code",
         type=int,
         default=None,
-        help="Explicit Android versionCode (default: current + 1)",
+        help="Explicit Android versionCode / iOS build number (default: current + 1)",
     )
     args = parser.parse_args()
 
@@ -174,7 +301,7 @@ def main() -> int:
         else int(info["android_code"]) + 1
     )
     apply_version(new_version, new_code)
-    print(f"[OK] Bumped KotoJP to v{new_version} (android versionCode={new_code})")
+    print(f"[OK] Bumped KotoJP to v{new_version} (build/android versionCode={new_code})")
     return check_sync()
 
 

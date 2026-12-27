@@ -1,7 +1,7 @@
 package vn.kotojp.app.ui.screens
 
 import android.Manifest
-import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +26,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -37,11 +38,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,11 +55,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import vn.kotojp.app.BuildConfig
 import vn.kotojp.app.KotoJpViewModel
 import vn.kotojp.app.R
-import vn.kotojp.app.UiState
+import vn.kotojp.app.data.AutoBackupManager
+import vn.kotojp.app.state.UiState
 import vn.kotojp.app.ui.components.Heatmap30Days
 import vn.kotojp.app.ui.components.QrScannerSheet
 import vn.kotojp.app.ui.theme.LocalKotoColors
@@ -71,8 +79,9 @@ import uniffi.kotojp_core.MaturityStats
 import java.util.Locale
 
 private val STATS_GOAL_OPTIONS = listOf(10, 20, 30)
+private const val MAX_BACKUP_IMPORT_BYTES = 32 * 1024 * 1024
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun StatsScreen(
     state: UiState,
@@ -81,9 +90,10 @@ fun StatsScreen(
     onOpenWordInDict: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var pendingInstallResume by remember { mutableStateOf(false) }
+    var pendingInstallResume by rememberSaveable { mutableStateOf(false) }
     var showInstallPermDialog by remember { mutableStateOf(false) }
     var showQrScanner by remember { mutableStateOf(false) }
+    var showTimePickerDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
     val scope = rememberCoroutineScope()
@@ -93,8 +103,9 @@ fun StatsScreen(
         vm.downloadAndVerifyUpdate { apkFile ->
             try {
                 appContext.startActivity(ApkInstaller.buildInstallApkIntent(appContext, apkFile))
-            } catch (_: ActivityNotFoundException) {
-                vm.setBackupStatus("Không tìm thấy trình cài đặt bản cập nhật trên điện thoại.", isError = true)
+            } catch (e: Exception) {
+                runCatching { android.util.Log.w("StatsScreen", "launch APK installer failed", e) }
+                vm.setBackupStatus("Không thể mở trình cài đặt bản cập nhật trên điện thoại.", isError = true)
             }
         }
     }
@@ -121,14 +132,54 @@ fun StatsScreen(
         scope.launch {
             try {
                 val json = vm.exportBackupJson() ?: return@launch
-                appContext.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(json.toByteArray(Charsets.UTF_8))
+                withContext(Dispatchers.IO) {
+                    appContext.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    } ?: throw java.io.IOException("Không thể mở tệp để ghi sao lưu.")
                 }
                 vm.setBackupStatus("Đã lưu bản sao lưu thành công!", isError = false)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 vm.setBackupStatus("Lỗi xuất sao lưu: ${e.message}", isError = true)
             }
         }
+    }
+
+    val exportAnkiLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/tab-separated-values")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val lvl = when (state.targetJlptLevel) {
+                    "N5", "N4", "N3", "N2", "N1" -> state.targetJlptLevel
+                    else -> ""
+                }
+                val tsv = vm.exportAnkiTsv(lvl, -1) ?: return@launch
+                withContext(Dispatchers.IO) {
+                    appContext.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(tsv.toByteArray(Charsets.UTF_8))
+                    } ?: throw java.io.IOException("Không thể mở tệp để xuất Anki.")
+                }
+                vm.setBackupStatus("Đã xuất tệp thẻ Anki (.tsv) thành công!", isError = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                vm.setBackupStatus("Lỗi xuất Anki: ${e.message}", isError = true)
+            }
+        }
+    }
+
+    val autoBackupFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            appContext.contentResolver.takePersistableUriPermission(uri, flags)
+        }
+        vm.setAutoBackupTreeUri(uri.toString())
     }
 
     val importBackupLauncher = rememberLauncherForActivityResult(
@@ -137,10 +188,26 @@ fun StatsScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             try {
-                val text = appContext.contentResolver.openInputStream(uri)
-                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    ?: return@launch
+                val text = withContext(Dispatchers.IO) {
+                    appContext.contentResolver.openInputStream(uri)?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(16 * 1024)
+                        var total = 0
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > MAX_BACKUP_IMPORT_BYTES) {
+                                throw java.io.IOException("Tệp sao lưu quá lớn (tối đa 32 MB).")
+                            }
+                            out.write(buf, 0, n)
+                        }
+                        String(out.toByteArray(), Charsets.UTF_8)
+                    } ?: throw java.io.IOException("Không thể mở tệp sao lưu.")
+                }
                 vm.importBackupJson(text)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 vm.setBackupStatus("Lỗi đọc tệp sao lưu: ${e.message}", isError = true)
             }
@@ -188,13 +255,13 @@ fun StatsScreen(
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Độ chín thẻ học", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Mức độ thành thạo", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     MaturityBar(mat)
                 }
             }
         }
 
-        // 2. Study Settings (Daily Goal + Romaji + Daily Reminder toggle)
+        // 2. Study Settings (Target JLPT + Daily Goal + Reminder Time + Romaji)
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             border = kotoCardBorder(),
@@ -202,6 +269,17 @@ fun StatsScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Cài đặt học tập", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Trình độ mục tiêu", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TARGET_LEVEL_OPTIONS.forEach { (code, lbl) ->
+                        FilterChip(
+                            selected = state.targetJlptLevel == code,
+                            onClick = { vm.setTargetJlptLevel(code) },
+                            label = { Text(lbl, fontSize = 12.sp, maxLines = 1, softWrap = false) }
+                        )
+                    }
+                }
+                HorizontalDivider()
                 Text("Mục tiêu mỗi ngày", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     STATS_GOAL_OPTIONS.forEach { g ->
@@ -213,7 +291,7 @@ fun StatsScreen(
                     }
                 }
                 HorizontalDivider()
-                Text("Tỉ lệ ghi nhớ mục tiêu (FSRS)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Tỉ lệ ghi nhớ mục tiêu (Lịch ôn thông minh)", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(0.85 to "85% · Nhẹ", 0.90 to "90% · Chuẩn", 0.95 to "95% · Chặt").forEach { (r, lbl) ->
                         FilterChip(
@@ -257,7 +335,7 @@ fun StatsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text("Nhắc ôn hàng ngày", fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                        Text("Gửi thông báo khi có thẻ đến hạn", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Gửi thông báo vào lúc đã chọn khi có thẻ đến hạn", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(
                         checked = state.remindersEnabled,
@@ -269,6 +347,23 @@ fun StatsScreen(
                             }
                         }
                     )
+                }
+                if (state.remindersEnabled) {
+                    val timeLabel = String.format(Locale.US, "%02d:%02d", state.reminderHour, state.reminderMinute)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Giờ nhắc ôn mỗi ngày", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedButton(
+                            onClick = { showTimePickerDialog = true },
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(timeLabel, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                        }
+                    }
                 }
             }
         }
@@ -351,7 +446,7 @@ fun StatsScreen(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Sao lưu & Khôi phục", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Text(
-                    "Đồng bộ nhanh 2 chiều với KotoJP trên PC bằng mã QR qua Wi-Fi nội bộ (mã hóa AES-256-GCM) hoặc xuất/khôi phục tệp riêng.",
+                    "Đồng bộ nhanh 2 chiều với KotoJP trên máy tính bằng mã QR qua Wi-Fi nội bộ (có mã hóa bảo vệ) hoặc sao lưu tệp riêng.",
                     fontSize = 12.5.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -386,6 +481,60 @@ fun StatsScreen(
                         Spacer(Modifier.width(5.dp))
                         Text("Khôi phục", fontSize = 12.5.sp, maxLines = 1, softWrap = false)
                     }
+                }
+                OutlinedButton(
+                    onClick = {
+                        val suffix = state.targetJlptLevel.lowercase(Locale.ROOT)
+                        exportAnkiLauncher.launch("kotojp_anki_$suffix.tsv")
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(painterResource(R.drawable.ic_ui_download), contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Xuất thẻ sang Anki (.tsv)", fontSize = 12.5.sp, maxLines = 1, softWrap = false)
+                }
+                HorizontalDivider()
+                Text("Tự động sao lưu vào thư mục (Drive / OneDrive / Máy)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                if (state.autoBackupTreeUri.isBlank()) {
+                    OutlinedButton(
+                        onClick = { autoBackupFolderLauncher.launch(null) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Chọn thư mục tự động sao lưu", fontSize = 12.5.sp)
+                    }
+                } else {
+                    val folderName = remember(state.autoBackupTreeUri) {
+                        AutoBackupManager.friendlyFolderName(state.autoBackupTreeUri)
+                    }
+                    Text(
+                        "Thư mục hiện tại: $folderName (${AutoBackupManager.AUTO_BACKUP_FILENAME})",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { autoBackupFolderLauncher.launch(null) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Đổi thư mục", fontSize = 12.sp)
+                        }
+                        TextButton(
+                            onClick = { vm.setAutoBackupTreeUri("") },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Tắt tự sao lưu", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+                if (state.autoBackupStatus.isNotBlank()) {
+                    Text(
+                        state.autoBackupStatus,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 if (state.backupStatus.isNotBlank()) {
                     Text(
@@ -534,6 +683,32 @@ fun StatsScreen(
                 }
             }
         }
+    }
+
+    if (showTimePickerDialog) {
+        val pickerState = rememberTimePickerState(
+            initialHour = state.reminderHour,
+            initialMinute = state.reminderMinute,
+            is24Hour = true
+        )
+        AlertDialog(
+            onDismissRequest = { showTimePickerDialog = false },
+            title = { Text("Chọn giờ nhắc ôn hàng ngày") },
+            text = { TimePicker(state = pickerState) },
+            confirmButton = {
+                Button(onClick = {
+                    vm.setReminderTime(pickerState.hour, pickerState.minute)
+                    showTimePickerDialog = false
+                }) {
+                    Text("Lưu")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTimePickerDialog = false }) {
+                    Text("Hủy")
+                }
+            }
+        )
     }
 
     if (showQrScanner) {

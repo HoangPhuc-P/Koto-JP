@@ -1,6 +1,7 @@
 pub mod app;
 pub mod assets;
 pub mod components;
+pub mod kanji_strokes;
 pub mod overlays;
 pub mod platform;
 pub mod screens;
@@ -12,5 +13,5 @@ pub use assets::{KotoAssets, register_fonts, verify_glyph_coverage};
 pub use platform::{
     MockPlatformBridge, MockPlatformState, NoopPlatformBridge, PlatformBridge, PlatformEvent,
 };
-pub use state::{AppTab, KotoUiState, PracticeSubMode, UpdatePhase};
+pub use state::{AppTab, CoursesSubTab, KotoUiState, PracticeSubMode, UpdatePhase};
 pub use theme::{KotoTheme, ThemeMode, contrast_ratio, sync_gpui_component_theme};

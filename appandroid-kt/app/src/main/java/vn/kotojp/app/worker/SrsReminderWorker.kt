@@ -21,7 +21,9 @@ import kotlinx.coroutines.withContext
 import uniffi.kotojp_core.KotoJpCore
 import vn.kotojp.app.MainActivity
 import vn.kotojp.app.R
-import java.io.File
+import vn.kotojp.app.data.KotoCoreInitializer
+import java.time.Duration
+import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 
 class SrsReminderWorker(
@@ -30,13 +32,11 @@ class SrsReminderWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val newDb = File(applicationContext.filesDir, "kotojp.db")
-        val legacyDb = File(applicationContext.filesDir, "nihongo.db")
-        val dbFile = if (newDb.exists()) newDb else legacyDb
+        val dbFile = KotoCoreInitializer.resolveDbFile(applicationContext)
         if (!dbFile.exists()) return@withContext Result.success()
 
         try {
-            System.loadLibrary("kotojp_core")
+            KotoCoreInitializer.ensureNativeLoaded()
             val (enabled, dueCount, streakDays) = KotoJpCore.open(dbFile.absolutePath).use { core ->
                 val remEnabled = core.getSetting("reminders_enabled") != "false"
                 val stats = core.getDashboardStats()
@@ -48,8 +48,12 @@ class SrsReminderWorker(
             Result.success()
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            Result.retry()
+        } catch (e: UnsatisfiedLinkError) {
+            runCatching { android.util.Log.w("SrsReminderWorker", "native lib load failed", e) }
+            Result.failure()
+        } catch (e: Exception) {
+            runCatching { android.util.Log.w("SrsReminderWorker", "reminder work failed", e) }
+            if (runAttemptCount >= 3) Result.failure() else Result.retry()
         }
     }
 
@@ -67,14 +71,12 @@ class SrsReminderWorker(
     private fun showNotification(dueCount: Int, streakDays: Int) {
         val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channelId = "kotojp_srs_reminder"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(
-                channelId,
-                "Nhắc ôn tập hàng ngày",
-                NotificationManager.IMPORTANCE_DEFAULT
-            )
-            nm.createNotificationChannel(ch)
-        }
+        val ch = NotificationChannel(
+            channelId,
+            "Nhắc ôn tập hàng ngày",
+            NotificationManager.IMPORTANCE_DEFAULT
+        )
+        nm.createNotificationChannel(ch)
 
         val intent = Intent(applicationContext, MainActivity::class.java).apply {
             putExtra("open_tab", "practice")
@@ -100,12 +102,36 @@ class SrsReminderWorker(
 
     companion object {
         private const val WORK_NAME = "kotojp_srs_daily"
+        const val DEFAULT_HOUR = 20
+        const val DEFAULT_MINUTE = 0
 
-        fun scheduleDaily(context: Context) {
-            val req = PeriodicWorkRequestBuilder<SrsReminderWorker>(12, TimeUnit.HOURS).build()
+        fun computeInitialDelayMs(
+            hour: Int,
+            minute: Int,
+            now: LocalDateTime = LocalDateTime.now()
+        ): Long {
+            val h = hour.coerceIn(0, 23)
+            val m = minute.coerceIn(0, 59)
+            var next = now.withHour(h).withMinute(m).withSecond(0).withNano(0)
+            if (!next.isAfter(now)) {
+                next = next.plusDays(1)
+            }
+            return Duration.between(now, next).toMillis().coerceAtLeast(1_000L)
+        }
+
+        fun scheduleDaily(
+            context: Context,
+            hour: Int = DEFAULT_HOUR,
+            minute: Int = DEFAULT_MINUTE,
+            replace: Boolean = false
+        ) {
+            val delayMs = computeInitialDelayMs(hour, minute)
+            val req = PeriodicWorkRequestBuilder<SrsReminderWorker>(24, TimeUnit.HOURS)
+                .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                if (replace) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP,
                 req
             )
         }

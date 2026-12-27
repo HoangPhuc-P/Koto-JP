@@ -73,7 +73,9 @@ def main() -> int:
     pub_b64 = base64.b64encode(public_raw).decode("ascii")
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(priv_b64 + "\n", encoding="utf-8")
+    fd = os.open(str(args.output), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+        f.write(priv_b64 + "\n")
     try:
         os.chmod(args.output, 0o600)
     except OSError:

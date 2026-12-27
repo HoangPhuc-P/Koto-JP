@@ -1,0 +1,758 @@
+import Foundation
+import SwiftUI
+
+struct DictDetailBundle {
+    let entry: DictEntry
+    let kanjiBreakdown: [KanjiInfo]
+    let compoundsByKanji: [String: [DictEntry]]
+    let conjugations: [ConjugationRow]
+    let userNote: String
+}
+
+@MainActor
+final class KotoViewModel: ObservableObject {
+    // MARK: - Core & Services
+    private var repository: KotoRepository?
+    let tts = JapaneseTtsService()
+
+    // MARK: - Navigation & Global UI
+    @Published var selectedTab: AppTab = .home
+    @Published var isLoading: Bool = true
+    @Published var fatalErrorMessage: String?
+    @Published var toastMessage: String?
+
+    // MARK: - Dashboard & Stats
+    @Published var stats = DashboardStats(
+        totalVocab: 0, totalLessons: 0, dueCount: 0, newCount: 0,
+        masteredCount: 0, favoriteCount: 0, leechCount: 0,
+        reviewedToday: 0, streakDays: 0, retentionRate: 0, heatmap30d: []
+    )
+    @Published var lessons: [LessonSummary] = []
+    @Published var customVocabCount: Int32 = 0
+    @Published var leechWords: [VocabEntry] = []
+    @Published var forecast14d: [DailyStat] = []
+    @Published var maturityStats = MaturityStats(newCount: 0, learningCount: 0, youngCount: 0, matureCount: 0)
+    @Published var settings = AppSettingsState()
+
+    // MARK: - Dictionary State
+    @Published var dictQuery: String = ""
+    @Published var dictSourceFilter: DictSourceFilter = .all
+    @Published var dictJlptFilter: String = "ALL"
+    @Published var dictResult = QuickLookupResult(query: "", deinflections: [], entries: [])
+    @Published var dictHistory: [String] = []
+    @Published var isSearchingDict: Bool = false
+    @Published var quickLookupSheetPresented: Bool = false
+    @Published var quickLookupQuery: String = ""
+
+    // MARK: - Practice State
+    @Published var practiceMode: PracticeSubMode = .flashcard
+    @Published var practiceJlptFilter: String = "ALL"
+    @Published var practiceLessonFilter: Int32 = -1
+
+    // Flashcard sub-state
+    @Published var flashcardDeck: [VocabEntry] = []
+    @Published var flashcardIndex: Int = 0
+    @Published var isCardFlipped: Bool = false
+    @Published var currentSchedulePreview: SchedulePreview?
+    @Published var canUndoReview: Bool = false
+    @Published var sessionReviewedCount: Int = 0
+    private var cardShownAt: Date = Date()
+
+    // Quiz sub-state
+    @Published var quizMode: QuizModeOption = .meaning
+    @Published var quizQuestions: [QuizQuestion] = []
+    @Published var quizIndex: Int = 0
+    @Published var quizSelectedOption: Int? = nil
+    @Published var quizCorrectCount: Int = 0
+
+    // Typing sub-state
+    @Published var typingCards: [VocabEntry] = []
+    @Published var typingIndex: Int = 0
+    @Published var typingInput: String = ""
+    @Published var typingSubmitted: Bool = false
+    @Published var typingWasCorrect: Bool = false
+    @Published var typingCorrectCount: Int = 0
+
+    // MARK: - Courses State
+    @Published var courseSegment: CourseSegment = .vocab
+    @Published var courseVocabLevel: String = "N5"
+    @Published var grammarQuery: String = ""
+    @Published var grammarLevelFilter: String = "ALL"
+    @Published var grammarEntries: [GrammarEntry] = []
+    @Published var masteredGrammarIds: Set<String> = []
+    @Published var kanaScript: String = "hiragana"
+    @Published var kanaItems: [KanaItem] = []
+
+    // MARK: - Sync & Backup State
+    @Published var isSyncingLan: Bool = false
+    @Published var lanSyncStatus: String?
+    @Published var showLanSyncSheet: Bool = false
+
+    private var dictSearchTask: Task<Void, Never>?
+    private var grammarSearchTask: Task<Void, Never>?
+    private var toastTask: Task<Void, Never>?
+
+    var preferredColorScheme: ColorScheme? {
+        switch settings.themeMode {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+
+    var currentFlashcard: VocabEntry? {
+        guard flashcardIndex >= 0 && flashcardIndex < flashcardDeck.count else { return nil }
+        return flashcardDeck[flashcardIndex]
+    }
+
+    var currentTypingCard: VocabEntry? {
+        guard typingIndex >= 0 && typingIndex < typingCards.count else { return nil }
+        return typingCards[typingIndex]
+    }
+
+    var suggestedLessons: [LessonSummary] {
+        let preferredLevel: String
+        switch settings.targetJlptLevel.uppercased() {
+        case "N5", "N4", "N3", "N2", "N1":
+            preferredLevel = settings.targetJlptLevel.uppercased()
+        default:
+            preferredLevel = "N5"
+        }
+        let filtered = lessons.filter { $0.lesson > 0 && $0.level.uppercased() == preferredLevel }
+        let candidates = filtered.isEmpty ? lessons.filter { $0.lesson > 0 } : filtered
+        let prioritized = candidates.sorted { lhs, rhs in
+            let lUnfinished = lhs.mastered < lhs.total
+            let rUnfinished = rhs.mastered < rhs.total
+            if lUnfinished != rUnfinished { return lUnfinished }
+            if lhs.due != rhs.due { return lhs.due > rhs.due }
+            return lhs.lesson < rhs.lesson
+        }
+        return Array(prioritized.prefix(3))
+    }
+
+    // MARK: - Bootstrap
+
+    func bootstrap() async {
+        guard repository == nil else { return }
+        isLoading = true
+        do {
+            let repo = try KotoRepository()
+            try await repo.ensureSeeded()
+            self.repository = repo
+            await refreshAllData()
+            loadKanaChart(script: kanaScript)
+            await loadFlashcardDeck()
+            await searchGrammarNow()
+            await performDictSearch(recordHistory: false)
+            isLoading = false
+        } catch {
+            fatalErrorMessage = "Không thể khởi tạo cơ sở dữ liệu KotoJP: \(error.localizedDescription)"
+            isLoading = false
+        }
+    }
+
+    func refreshAllData() async {
+        guard let repo = repository else { return }
+        do {
+            let loadedSettings = try await repo.loadSettings()
+            let loadedStats = try await repo.getDashboardStats()
+            let loadedLessons = try await repo.getLessonSummaries()
+            let loadedCustomCount = try await repo.customVocabCount()
+            let loadedLeeches = try await repo.getLeechWords(limit: 20)
+            let loadedForecast = try await repo.getReviewForecast(days: 14)
+            let loadedMaturity = try await repo.getCardMaturityStats()
+            let loadedHistory = try await repo.getSearchHistory(limit: 12)
+            let loadedMasteredGrammar = try await repo.listMasteredGrammarIds()
+            let undoable = await repo.canUndoReview()
+
+            self.settings = loadedSettings
+            self.stats = loadedStats
+            self.lessons = loadedLessons
+            self.customVocabCount = loadedCustomCount
+            self.leechWords = loadedLeeches
+            self.forecast14d = loadedForecast
+            self.maturityStats = loadedMaturity
+            self.dictHistory = loadedHistory
+            self.masteredGrammarIds = Set(loadedMasteredGrammar)
+            self.canUndoReview = undoable
+
+            if ["N5", "N4", "N3", "N2", "N1"].contains(loadedSettings.targetJlptLevel.uppercased()) {
+                self.courseVocabLevel = loadedSettings.targetJlptLevel.uppercased()
+            }
+
+            await repo.persistWidgetSnapshot(stats: loadedStats, settings: loadedSettings)
+        } catch {
+            showToast("Lỗi tải dữ liệu: \(error.localizedDescription)")
+        }
+    }
+
+    func showToast(_ message: String) {
+        toastTask?.cancel()
+        toastMessage = message
+        toastTask = Task {
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            if !Task.isCancelled {
+                self.toastMessage = nil
+            }
+        }
+    }
+
+    // MARK: - Onboarding & Navigation Shortcuts
+
+    func completeOnboarding(level: TargetJlptOption, dailyGoal: Int) async {
+        guard let repo = repository else { return }
+        do {
+            try await repo.setSetting(key: "target_jlpt_level", value: level.rawValue)
+            try await repo.setSetting(key: "daily_goal", value: String(dailyGoal))
+            try await repo.setSetting(key: "onboarding_done", value: "1")
+            await refreshAllData()
+            practiceJlptFilter = level.coreLevelFilter.isEmpty ? "ALL" : level.coreLevelFilter
+            await loadFlashcardDeck()
+            if level == .beginner {
+                courseSegment = .kana
+            }
+            showToast("Đã lưu lộ trình \(level.shortLabel) · \(dailyGoal) thẻ/ngày")
+        } catch {
+            showToast("Không thể lưu thiết lập ban đầu.")
+        }
+    }
+
+    func startPracticeForLesson(_ lesson: Int32, mode: PracticeSubMode = .flashcard) async {
+        practiceLessonFilter = lesson
+        if lesson > 0, let summary = lessons.first(where: { $0.lesson == lesson }) {
+            practiceJlptFilter = summary.level.uppercased()
+        } else if lesson == 0 {
+            practiceJlptFilter = "ALL"
+        }
+        practiceMode = mode
+        selectedTab = .practice
+        switch mode {
+        case .flashcard:
+            await loadFlashcardDeck()
+        case .quiz:
+            await loadQuiz()
+        case .typing:
+            await loadTypingDeck()
+        }
+    }
+
+    func startTargetDailyReview() async {
+        practiceLessonFilter = -1
+        let target = TargetJlptOption(rawValue: settings.targetJlptLevel.uppercased()) ?? .n5
+        practiceJlptFilter = target.coreLevelFilter.isEmpty ? "ALL" : target.coreLevelFilter
+        practiceMode = .flashcard
+        selectedTab = .practice
+        await loadFlashcardDeck()
+    }
+
+    func openKanaChart() {
+        courseSegment = .kana
+        selectedTab = .courses
+    }
+
+    // MARK: - Dictionary
+
+    func scheduleDictSearch() {
+        dictSearchTask?.cancel()
+        dictSearchTask = Task {
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            guard !Task.isCancelled else { return }
+            await performDictSearch(recordHistory: false)
+        }
+    }
+
+    func performDictSearch(recordHistory: Bool) async {
+        guard let repo = repository else { return }
+        let q = dictQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        isSearchingDict = true
+        defer { isSearchingDict = false }
+
+        do {
+            let jlpt = dictJlptFilter == "ALL" ? "" : dictJlptFilter
+            let res = try await repo.quickLookupWithLevel(
+                query: q,
+                sourceFilter: dictSourceFilter.rawValue,
+                lessonFilter: -1,
+                jlptLevel: jlpt,
+                limit: 60,
+                offset: 0
+            )
+            self.dictResult = res
+            if recordHistory && !q.isEmpty {
+                try await repo.recordSearchHistory(query: q)
+                self.dictHistory = try await repo.getSearchHistory(limit: 12)
+            }
+        } catch {
+            showToast("Lỗi tra cứu: \(error.localizedDescription)")
+        }
+    }
+
+    func clearSearchHistory() async {
+        guard let repo = repository else { return }
+        do {
+            try await repo.clearSearchHistory()
+            dictHistory = []
+        } catch {
+            showToast("Không thể xóa lịch sử tra cứu.")
+        }
+    }
+
+    func loadDictDetail(for entry: DictEntry) async -> DictDetailBundle {
+        guard let repo = repository else {
+            return DictDetailBundle(entry: entry, kanjiBreakdown: [], compoundsByKanji: [:], conjugations: [], userNote: "")
+        }
+        let surface = entry.kanji.isEmpty ? entry.hiragana : entry.kanji
+        let conjugations = conjugateWord(surface: surface, reading: entry.hiragana, posTags: entry.posTags)
+        let kanjiList = (try? await repo.lookupKanjiBreakdown(text: entry.kanji)) ?? []
+        var compounds: [String: [DictEntry]] = [:]
+        for k in kanjiList {
+            let comps = (try? await repo.findKanjiCompounds(kanjiCh: k.character, limit: 8)) ?? []
+            compounds[k.character] = comps
+        }
+        let vocabId = entry.vocabId ?? entry.id
+        let note = (try? await repo.getUserNote(vocabId: vocabId)) ?? ""
+        return DictDetailBundle(
+            entry: entry,
+            kanjiBreakdown: kanjiList,
+            compoundsByKanji: compounds,
+            conjugations: conjugations,
+            userNote: note
+        )
+    }
+
+    func mineEntryToSrs(_ entry: DictEntry) async -> DictEntry? {
+        guard let repo = repository else { return nil }
+        do {
+            let mined = try await repo.mineDictEntryToSrs(dictId: entry.id)
+            showToast("Đã thêm \"\(mined.kanji.isEmpty ? mined.hiragana : mined.kanji)\" vào sổ ôn tập")
+            await refreshAllData()
+            await performDictSearch(recordHistory: false)
+            return try await repo.getDictEntryById(id: entry.id) ?? entry
+        } catch {
+            showToast("Không thể thêm từ vào sổ ôn tập.")
+            return nil
+        }
+    }
+
+    func saveUserNote(vocabId: String, note: String) async {
+        guard let repo = repository else { return }
+        do {
+            try await repo.setUserNote(vocabId: vocabId, note: note)
+            showToast("Đã lưu ghi chú cá nhân")
+        } catch {
+            showToast("Không thể lưu ghi chú.")
+        }
+    }
+
+    func quickLookupEntries(for query: String) async -> QuickLookupResult {
+        guard let repo = repository else {
+            return QuickLookupResult(query: query, deinflections: [], entries: [])
+        }
+        return (try? await repo.quickLookupWithLevel(
+            query: query,
+            sourceFilter: 0,
+            lessonFilter: -1,
+            jlptLevel: "",
+            limit: 25,
+            offset: 0
+        )) ?? QuickLookupResult(query: query, deinflections: [], entries: [])
+    }
+
+    // MARK: - Practice: Flashcards
+
+    func loadFlashcardDeck() async {
+        guard let repo = repository else { return }
+        do {
+            let jlpt = practiceJlptFilter == "ALL" ? "" : practiceJlptFilter
+            var cards = try await repo.getDueCardsByLevel(
+                jlptLevel: jlpt,
+                lessonFilter: practiceLessonFilter,
+                newLimit: Int32(settings.newCardsPerDay),
+                totalLimit: 60
+            )
+            if cards.isEmpty && practiceLessonFilter > 0 {
+                cards = try await repo.getLessonPracticeCards(lesson: practiceLessonFilter, limit: 60)
+            }
+            self.flashcardDeck = cards
+            self.flashcardIndex = 0
+            self.isCardFlipped = false
+            self.cardShownAt = Date()
+            self.canUndoReview = await repo.canUndoReview()
+            await refreshCurrentSchedulePreview()
+        } catch {
+            showToast("Không thể tải bộ thẻ: \(error.localizedDescription)")
+        }
+    }
+
+    func flipCurrentCard() {
+        guard let card = currentFlashcard else { return }
+        isCardFlipped = true
+        if settings.autoSpeakOnFlip {
+            let speech = card.hiragana.isEmpty ? card.kanji : card.hiragana
+            tts.speak(speech, slow: false)
+        }
+    }
+
+    func submitFlashcardRating(_ rating: ReviewRating) async {
+        guard let repo = repository, let card = currentFlashcard else { return }
+        let elapsedMs = max(200, Int64(Date().timeIntervalSince(cardShownAt) * 1000))
+        do {
+            _ = try await repo.submitReview(vocabId: card.id, rating: rating, durationMs: elapsedMs)
+            sessionReviewedCount += 1
+            if rating == .again && flashcardDeck.count > 1 {
+                // Re-queue forgotten card a few positions ahead within the current session
+                let reinsertIdx = min(flashcardDeck.count, flashcardIndex + 4)
+                flashcardDeck.insert(card, at: reinsertIdx)
+            }
+            flashcardIndex += 1
+            isCardFlipped = false
+            cardShownAt = Date()
+            canUndoReview = await repo.canUndoReview()
+            await refreshCurrentSchedulePreview()
+            await refreshStatsLight()
+        } catch {
+            showToast("Không thể lưu kết quả ôn tập.")
+        }
+    }
+
+    func undoLastFlashcardReview() async {
+        guard let repo = repository else { return }
+        do {
+            guard let undoneId = try await repo.undoLastReview() else {
+                canUndoReview = false
+                return
+            }
+            if let restored = try await repo.getVocabById(vocabId: undoneId) {
+                let targetIdx = max(0, min(flashcardIndex, flashcardDeck.count))
+                flashcardDeck.insert(restored, at: targetIdx)
+                flashcardIndex = targetIdx
+                isCardFlipped = false
+                cardShownAt = Date()
+            }
+            sessionReviewedCount = max(0, sessionReviewedCount - 1)
+            canUndoReview = await repo.canUndoReview()
+            await refreshCurrentSchedulePreview()
+            await refreshStatsLight()
+            showToast("Đã hoàn tác thẻ vừa ôn")
+        } catch {
+            showToast("Không thể hoàn tác.")
+        }
+    }
+
+    func shuffleRemainingDeck() {
+        guard flashcardIndex < flashcardDeck.count else { return }
+        var remaining = Array(flashcardDeck[flashcardIndex...])
+        remaining.shuffle()
+        flashcardDeck.replaceSubrange(flashcardIndex..., with: remaining)
+        isCardFlipped = false
+        cardShownAt = Date()
+        Task { await refreshCurrentSchedulePreview() }
+        showToast("Đã trộn ngẫu nhiên các thẻ còn lại")
+    }
+
+    func toggleFavoriteCurrentCard() async {
+        guard let repo = repository, let card = currentFlashcard else { return }
+        do {
+            let isFav = try await repo.toggleFavorite(vocabId: card.id)
+            if flashcardIndex < flashcardDeck.count {
+                var updated = flashcardDeck[flashcardIndex]
+                updated.isFavorite = isFav
+                flashcardDeck[flashcardIndex] = updated
+            }
+            await refreshStatsLight()
+        } catch {
+            showToast("Không thể cập nhật yêu thích.")
+        }
+    }
+
+    private func refreshCurrentSchedulePreview() async {
+        guard let repo = repository, let card = currentFlashcard else {
+            currentSchedulePreview = nil
+            return
+        }
+        currentSchedulePreview = try? await repo.previewCardSchedule(vocabId: card.id)
+    }
+
+    private func refreshStatsLight() async {
+        guard let repo = repository else { return }
+        if let newStats = try? await repo.getDashboardStats() {
+            self.stats = newStats
+            await repo.persistWidgetSnapshot(stats: newStats, settings: settings)
+        }
+        if let newLessons = try? await repo.getLessonSummaries() {
+            self.lessons = newLessons
+        }
+    }
+
+    // MARK: - Practice: Quiz
+
+    func loadQuiz() async {
+        guard let repo = repository else { return }
+        do {
+            let jlpt = practiceJlptFilter == "ALL" ? "" : practiceJlptFilter
+            let qs = try await repo.generateQuizByLevel(
+                jlptLevel: jlpt,
+                lessonFilter: practiceLessonFilter,
+                mode: quizMode.rawValue,
+                count: 10
+            )
+            self.quizQuestions = qs
+            self.quizIndex = 0
+            self.quizSelectedOption = nil
+            self.quizCorrectCount = 0
+            if quizMode == .listening, let first = qs.first {
+                tts.speak(first.prompt, slow: false)
+            }
+        } catch {
+            showToast("Không thể tạo bài trắc nghiệm.")
+        }
+    }
+
+    func answerQuizOption(_ idx: Int) async {
+        guard quizSelectedOption == nil,
+              quizIndex >= 0 && quizIndex < quizQuestions.count else { return }
+        let q = quizQuestions[quizIndex]
+        quizSelectedOption = idx
+        let isCorrect = (Int32(idx) == q.correctIndex)
+        if isCorrect { quizCorrectCount += 1 }
+        if let repo = repository {
+            _ = try? await repo.submitQuizAnswer(vocabId: q.vocabId, isCorrect: isCorrect, durationMs: 2500)
+            await refreshStatsLight()
+        }
+    }
+
+    func nextQuizQuestion() {
+        quizIndex += 1
+        quizSelectedOption = nil
+        if quizMode == .listening, quizIndex < quizQuestions.count {
+            tts.speak(quizQuestions[quizIndex].prompt, slow: false)
+        }
+    }
+
+    // MARK: - Practice: Active Recall Typing
+
+    func loadTypingDeck() async {
+        guard let repo = repository else { return }
+        do {
+            let jlpt = practiceJlptFilter == "ALL" ? "" : practiceJlptFilter
+            var cards = try await repo.getDueCardsByLevel(
+                jlptLevel: jlpt,
+                lessonFilter: practiceLessonFilter,
+                newLimit: 15,
+                totalLimit: 20
+            )
+            if cards.isEmpty && practiceLessonFilter > 0 {
+                cards = try await repo.getLessonPracticeCards(lesson: practiceLessonFilter, limit: 20)
+            }
+            self.typingCards = cards
+            self.typingIndex = 0
+            self.typingInput = ""
+            self.typingSubmitted = false
+            self.typingWasCorrect = false
+            self.typingCorrectCount = 0
+        } catch {
+            showToast("Không thể tải bài luyện gõ.")
+        }
+    }
+
+    func submitTypingAnswer() async {
+        guard let card = currentTypingCard, !typingSubmitted else { return }
+        let raw = typingInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let kana = romajiToKana(input: raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        let targetHira = card.hiragana.trimmingCharacters(in: .whitespacesAndNewlines)
+        let targetKanji = card.kanji.trimmingCharacters(in: .whitespacesAndNewlines)
+        let targetRomaji = card.romaji.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        let matched = (!raw.isEmpty) && (
+            kana == targetHira ||
+            raw == targetHira ||
+            (!targetKanji.isEmpty && raw == targetKanji) ||
+            (!targetRomaji.isEmpty && raw.lowercased() == targetRomaji)
+        )
+        typingSubmitted = true
+        typingWasCorrect = matched
+        if matched { typingCorrectCount += 1 }
+        tts.speak(targetHira.isEmpty ? targetKanji : targetHira, slow: false)
+
+        if let repo = repository {
+            _ = try? await repo.submitQuizAnswer(vocabId: card.id, isCorrect: matched, durationMs: 3000)
+            await refreshStatsLight()
+        }
+    }
+
+    func nextTypingCard() {
+        typingIndex += 1
+        typingInput = ""
+        typingSubmitted = false
+        typingWasCorrect = false
+    }
+
+    // MARK: - Courses: Vocab, Grammar, Kana
+
+    func loadLessonWords(lesson: Int32) async -> [VocabEntry] {
+        guard let repo = repository else { return [] }
+        if lesson == 0 {
+            return (try? await repo.getCustomVocabCards(limit: 300)) ?? []
+        }
+        return (try? await repo.searchVocab(query: "", lessonFilter: lesson, statusFilter: 0, limit: 300)) ?? []
+    }
+
+    func toggleVocabFavorite(_ vocabId: String) async -> Bool? {
+        guard let repo = repository else { return nil }
+        let result = try? await repo.toggleFavorite(vocabId: vocabId)
+        await refreshStatsLight()
+        return result
+    }
+
+    func toggleVocabMastered(_ vocabId: String) async -> Bool? {
+        guard let repo = repository else { return nil }
+        let result = try? await repo.toggleMastered(vocabId: vocabId)
+        await refreshStatsLight()
+        return result
+    }
+
+    func scheduleGrammarSearch() {
+        grammarSearchTask?.cancel()
+        grammarSearchTask = Task {
+            try? await Task.sleep(nanoseconds: 160_000_000)
+            guard !Task.isCancelled else { return }
+            await searchGrammarNow()
+        }
+    }
+
+    func searchGrammarNow() async {
+        guard let repo = repository else { return }
+        let lvl = grammarLevelFilter == "ALL" ? "" : grammarLevelFilter
+        let list = (try? await repo.searchGrammar(query: grammarQuery, levelFilter: lvl, limit: 200)) ?? []
+        self.grammarEntries = list
+    }
+
+    func toggleGrammarMastered(_ grammarId: String) async {
+        guard let repo = repository else { return }
+        if let mastered = try? await repo.toggleGrammarMastered(grammarId: grammarId) {
+            if mastered {
+                masteredGrammarIds.insert(grammarId)
+            } else {
+                masteredGrammarIds.remove(grammarId)
+            }
+        }
+    }
+
+    func generateGrammarQuizQuestions(level: String) async -> [QuizQuestion] {
+        guard let repo = repository else { return [] }
+        let filter = level == "ALL" ? "" : level
+        return (try? await repo.generateGrammarQuiz(jlptLevel: filter, count: 10)) ?? []
+    }
+
+    func loadKanaChart(script: String) {
+        kanaScript = script
+        kanaItems = listKanaChart(script: script)
+    }
+
+    // MARK: - Settings, Reminders, Sync, Backup
+
+    func updateSetting(key: String, value: String) async {
+        guard let repo = repository else { return }
+        do {
+            try await repo.setSetting(key: key, value: value)
+            self.settings = try await repo.loadSettings()
+            await repo.persistWidgetSnapshot(stats: stats, settings: settings)
+        } catch {
+            showToast("Không thể lưu cài đặt.")
+        }
+    }
+
+    func updateReminder(enabled: Bool, hour: Int, minute: Int) async {
+        guard let repo = repository else { return }
+        if enabled {
+            let scheduled = await ReminderManager.scheduleDailyReminder(
+                hour: hour,
+                minute: minute,
+                dueCount: Int(stats.dueCount)
+            )
+            if !scheduled {
+                showToast("Hãy bật quyền Thông báo cho KotoJP trong Cài đặt iPhone.")
+                try? await repo.setSetting(key: "reminders_enabled", value: "0")
+                self.settings = (try? await repo.loadSettings()) ?? settings
+                return
+            }
+            try? await repo.setSetting(key: "reminders_enabled", value: "1")
+            try? await repo.setSetting(key: "reminder_hour", value: String(hour))
+            try? await repo.setSetting(key: "reminder_minute", value: String(minute))
+            self.settings = (try? await repo.loadSettings()) ?? settings
+            showToast(String(format: "Đã đặt nhắc học hàng ngày lúc %02d:%02d", hour, minute))
+        } else {
+            ReminderManager.cancelDailyReminder()
+            try? await repo.setSetting(key: "reminders_enabled", value: "0")
+            self.settings = (try? await repo.loadSettings()) ?? settings
+            showToast("Đã tắt nhắc học hàng ngày")
+        }
+    }
+
+    func syncWithLanQrUri(_ rawUri: String) async {
+        guard let repo = repository, !isSyncingLan else { return }
+        guard let params = LanSyncClient.parseQrUri(rawUri) else {
+            lanSyncStatus = LanSyncError.invalidQrUri.localizedDescription
+            return
+        }
+
+        isSyncingLan = true
+        lanSyncStatus = "Đang kết nối an toàn với máy tính \(params.host.isEmpty ? params.ips.first ?? "" : params.host)..."
+        defer { isSyncingLan = false }
+
+        do {
+            let localJson = try await repo.exportBackupJson()
+            let mergedJson = try await LanSyncClient.syncWithHost(params: params, localBackupJson: localJson)
+            let result = try await repo.importBackupJson(jsonStr: mergedJson)
+            await refreshAllData()
+            await loadFlashcardDeck()
+            lanSyncStatus = "Đồng bộ thành công! Đã gộp \(result.cardsMerged) thẻ, cập nhật \(result.cardsUpdated) thẻ và \(result.logsAdded) lượt học."
+            showToast("Đồng bộ với máy tính thành công!")
+        } catch {
+            lanSyncStatus = error.localizedDescription
+        }
+    }
+
+    func prepareBackupDocument() async -> KotoBackupDocument? {
+        guard let repo = repository else { return nil }
+        do {
+            let json = try await repo.exportBackupJson()
+            return KotoBackupDocument(jsonText: json)
+        } catch {
+            showToast("Không thể tạo bản sao lưu.")
+            return nil
+        }
+    }
+
+    func restoreBackup(from url: URL) async {
+        guard let repo = repository else { return }
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed { url.stopAccessingSecurityScopedResource() }
+        }
+        do {
+            let data = try Data(contentsOf: url)
+            guard let jsonStr = String(data: data, encoding: .utf8) else {
+                showToast("Tệp sao lưu không hợp lệ.")
+                return
+            }
+            let res = try await repo.importBackupJson(jsonStr: jsonStr)
+            await refreshAllData()
+            await loadFlashcardDeck()
+            showToast("Khôi phục xong: gộp \(res.cardsMerged) thẻ, \(res.logsAdded) lượt học")
+        } catch {
+            showToast("Lỗi khôi phục sao lưu: \(error.localizedDescription)")
+        }
+    }
+
+    func prepareAnkiDocument(jlptLevel: String = "", lessonFilter: Int32 = -1) async -> AnkiTsvDocument? {
+        guard let repo = repository else { return nil }
+        do {
+            let tsv = try await repo.exportAnkiTsv(jlptLevel: jlptLevel, lessonFilter: lessonFilter)
+            return AnkiTsvDocument(tsvText: tsv)
+        } catch {
+            showToast("Không thể xuất tệp Anki.")
+            return nil
+        }
+    }
+}

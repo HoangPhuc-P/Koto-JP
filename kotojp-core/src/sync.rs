@@ -6,6 +6,8 @@ use base64::Engine as _;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use flate2::Compression;
+use rand::rngs::OsRng;
+use rand::RngCore;
 use std::io::{Read, Write};
 
 pub const SYNC_AAD: &[u8] = b"kotojp-sync-v1";
@@ -33,9 +35,7 @@ pub fn encrypt_sync_payload(json: &str, key_32: &[u8; 32]) -> Result<Vec<u8>, Ko
     let gz = encoder.finish()?;
 
     let mut nonce_bytes = [0u8; NONCE_LEN];
-    for b in &mut nonce_bytes {
-        *b = rand::random::<u8>();
-    }
+    OsRng.fill_bytes(&mut nonce_bytes);
     let cipher = Aes256Gcm::new_from_slice(key_32).map_err(|_| KotoJpError::InvalidInput {
         msg: "Không thể khởi tạo mã hóa AES-256.".into(),
     })?;

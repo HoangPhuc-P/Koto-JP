@@ -9,6 +9,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 
 ---
 
+## [4.1.0] - 2026-12-27
+
+### Added
+- **Beginner UX, Kana & Interactive Grammar:**
+  - Interactive **Bảng chữ cái** tab (`list_kana_chart`: 142 Hiragana/Katakana characters with Vietnamese mnemonics, audio, and mini-quiz).
+  - Grammar mastery tracking (`grammar_progress` SQLite table with LWW backup/sync merge), live search on PC/Android/iOS, and Grammar Quiz (`generate_grammar_quiz`).
+  - Target JLPT onboarding selector (`BEGINNER` / `N5`–`N1` / `ALL`), fixed Day-0 Hero banner, JLPT filter chips across Search and Practice, and grouped 237-lesson picker.
+  - Custom daily reminder time picker (`reminder_hour:reminder_minute`) on Android & iOS, automatic `.kotojp` backup to a user-chosen cloud-synced folder, 1-tap Anki `.tsv` export (`export_anki_tsv`), Windows `ms-settings:speech` shortcut + opt-in cached online TTS fallback (off by default), and passive daily update check.
+- **macOS & iOS Support (CI-built):**
+  - Added macOS desktop host (`apppc-rs/src/platform_macos.rs`, `tts_macos.rs` using built-in `say`, `ifconfig` LAN IP discovery, `.dmg` packager `scripts/package-macos-dmg.sh`). Global hotkey and online TTS fallback toggle are hidden on macOS where they are not used.
+  - Added SwiftUI iOS client (`appios-swift/`, `project.yml`, `build-xcframework.sh`, WidgetKit, `AVSpeechSynthesizer`, TLS-pinned QR LAN sync, iCloud Drive backup/Anki export, XCTest). *Requires macOS CI runner for `xcodebuild`.*
+- **Packaging & Tooling:**
+  - Added Inno Setup script (`packaging/windows/KotoJP.iss`), Winget manifests (`packaging/winget/`), Play Store / App Store Fastlane metadata, `scripts/requirements-dev.txt`, and CI/Release jobs for macOS & iOS.
+
+### Changed & Fixed
+- **Data Pack Cleanup (`data/*.json.gz`):**
+  - `vocab_data.json.gz` (811.4 KB): **7,115 entries across 237 thematic lessons (`1..237`)** (N5: 666/`1..27`, N4: 601/`28..50`, N3: 807/`51..70` preserving exact IDs, N2: 1,737/`71..131`, N1: 3,304/`132..237`); removed robotic `"Từ vựng N*"` notes.
+  - Fixed Hán Việt overrides (`会 → HỘI`, `会社 → HỘI XÃ`, `社会 → XÃ HỘI`, etc.), fixed Katakana noun POS mislabels, normalized all 4 packs to Unicode NFC (`0` NFD), fixed mistranslations (`愚図愚図`, `お愛想お願いします`, `マイナス`), tightened Vietnamese word-boundary theme rules (`い` stomach, `亜科` subfamily), and merged split date/weekday furigana segments for cleaner Romaji (`金曜日` → `kinyoubi`, `誕生日` → `tanjoubi`, `十一月十日` → `juuichigatsu tooka`).
+  - `dict_core.json.gz` (1,913.4 KB, 23,000 entries, 8,788 JP+VI examples), `kanji_joyo.json.gz` (927.7 KB, 2,136 KanjiVG), `grammar_n5_n1.json.gz` (22.0 KB, 150 patterns).
+- **Code Audit & Bugfixes:** Fixed core quiz 1k-word truncation, FSRS NaN/Inf guards, irregular conjugation/deinflection rules, backup `undo_stack`/canonical-vocab safety, `dict_fts` migration repopulation, Win32 clipboard `GlobalSize` bounds, TTS spawn error handling, updater shutdown timing & Zip-Slip symlink/ADS checks, LAN sync `OsRng`/timeouts/4xx fail-fast, Android camera `rowStride`/lifecycle & ViewModel concurrency, and iOS 16 `.fileExporter` conflict.
+- **Release Tooling & Docs:** Updated `scripts/bump-version.py` (`--set-version`, `tokens.json`, `project.yml`, Winget YAMLs), `scripts/sign-release-manifest.py` (optional `--windows-installer`, `--macos-dmg`, `--ios-ipa`), and toned down docs for `v4.1.0`.
+
+---
+
 ## [4.0.0] - 2026-12-26
 
 ### Added

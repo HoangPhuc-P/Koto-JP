@@ -1,0 +1,682 @@
+use super::{
+    is_syncable_setting, map_srs_card_row, now_unix_ms, now_unix_sec, Database, SYNCABLE_SETTINGS,
+};
+use crate::error::KotoJpError;
+use crate::models::{BackupImportResult, CustomVocabRecord, SrsCardRecord, UserNoteRecord};
+use rusqlite::{params, OptionalExtension, Transaction};
+use serde::{Deserialize, Serialize};
+
+const MAX_BACKUP_JSON_BYTES: usize = 32 * 1024 * 1024;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyUserProgress {
+    #[serde(default)]
+    favorites: Vec<String>,
+    #[serde(default)]
+    mastered: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct BackupReviewLog {
+    id: String,
+    vocab_id: String,
+    rating: i32,
+    state_before: i32,
+    elapsed_days: i32,
+    scheduled_days: i32,
+    reviewed_at: i64,
+    duration_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct BackupSetting {
+    key: String,
+    value: String,
+    updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct BackupGrammarProgress {
+    grammar_id: String,
+    is_mastered: bool,
+    updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct BackupPayload {
+    #[serde(default)]
+    device_id: String,
+    #[serde(default)]
+    exported_at: i64,
+    #[serde(default)]
+    cards: Vec<SrsCardRecord>,
+    #[serde(default)]
+    review_logs: Vec<BackupReviewLog>,
+    #[serde(default)]
+    settings: Vec<BackupSetting>,
+    #[serde(default)]
+    custom_vocab: Vec<CustomVocabRecord>,
+    #[serde(default)]
+    user_notes: Vec<UserNoteRecord>,
+    #[serde(default)]
+    grammar_progress: Vec<BackupGrammarProgress>,
+}
+
+fn sanitize_card(c: &SrsCardRecord) -> SrsCardRecord {
+    let stability = if c.stability.is_finite() {
+        c.stability.clamp(0.0, 36_500.0)
+    } else {
+        0.0
+    };
+    let difficulty = if c.difficulty.is_finite() {
+        c.difficulty.clamp(0.0, 10.0)
+    } else {
+        0.0
+    };
+    SrsCardRecord {
+        vocab_id: c.vocab_id.clone(),
+        state: c.state.clamp(0, 3),
+        stability,
+        difficulty,
+        elapsed_days: c.elapsed_days.max(0),
+        scheduled_days: c.scheduled_days.clamp(0, 36_500),
+        reps: c.reps.max(0),
+        lapses: c.lapses.max(0),
+        due_at: c.due_at.max(0),
+        last_review: c.last_review.max(0),
+        is_favorite: c.is_favorite,
+        is_mastered: c.is_mastered,
+        updated_at: c.updated_at.max(0),
+        favorite_updated_at: c.favorite_updated_at.max(0),
+    }
+}
+
+pub fn is_valid_sync_setting(key: &str, value: &str) -> bool {
+    let trimmed = value.trim();
+    match key {
+        "fsrs_retention" => trimmed
+            .parse::<f64>()
+            .map(|r| r.is_finite() && (0.75..=0.97).contains(&r))
+            .unwrap_or(false),
+        "daily_goal" | "new_cards_per_day" => trimmed
+            .parse::<i32>()
+            .map(|n| (1..=5000).contains(&n))
+            .unwrap_or(false),
+        "target_jlpt_level" => {
+            matches!(
+                trimmed,
+                "" | "ALL" | "BEGINNER" | "N5" | "N4" | "N3" | "N2" | "N1"
+            )
+        }
+        "reminder_hour" => trimmed
+            .parse::<i32>()
+            .map(|h| (0..=23).contains(&h))
+            .unwrap_or(false),
+        "reminder_minute" => trimmed
+            .parse::<i32>()
+            .map(|m| (0..=59).contains(&m))
+            .unwrap_or(false),
+        "audio_online_fallback" => matches!(trimmed, "0" | "1"),
+        _ => true,
+    }
+}
+
+/// Strictly commutative total order so `merge(A, B) == merge(B, A)` across devices.
+fn srs_progress_key(
+    reps: i32,
+    last_review: i64,
+    updated_at: i64,
+    stability: f64,
+) -> (i32, i64, i64, u64) {
+    let s_norm = if stability.is_finite() && stability >= 0.0 {
+        stability.to_bits()
+    } else {
+        0
+    };
+    (reps, last_review, updated_at, s_norm)
+}
+
+impl Database {
+    pub fn import_legacy_progress_json(&self, json_str: &str) -> Result<i32, KotoJpError> {
+        if json_str.len() > MAX_BACKUP_JSON_BYTES {
+            return Err(KotoJpError::InvalidInput {
+                msg: "Tệp tiến độ vượt quá kích thước an toàn (32 MB).".into(),
+            });
+        }
+        let clean = json_str.trim_start_matches('\u{FEFF}');
+        let prog: LegacyUserProgress = serde_json::from_str(clean)?;
+        let now_s = now_unix_sec();
+        let now_m = now_unix_ms();
+        let mut updated = 0i32;
+
+        let tx = self.conn.unchecked_transaction()?;
+        for vid in &prog.favorites {
+            let n = tx.execute(
+                "INSERT INTO srs_cards (vocab_id, is_favorite, updated_at, favorite_updated_at) VALUES (?1, 1, 0, ?2)
+                 ON CONFLICT(vocab_id) DO UPDATE SET is_favorite = 1, favorite_updated_at = MAX(favorite_updated_at, excluded.favorite_updated_at)",
+                params![vid, now_m],
+            )?;
+            updated += n as i32;
+        }
+        for vid in &prog.mastered {
+            let n = tx.execute(
+                "INSERT INTO srs_cards (vocab_id, state, stability, difficulty, scheduled_days, reps, due_at, last_review, is_mastered, updated_at)
+                 VALUES (?1, 2, 21.0, 5.0, 21, 1, ?2, ?3, 1, ?4)
+                 ON CONFLICT(vocab_id) DO UPDATE SET
+                    is_mastered = 1,
+                    state = CASE WHEN srs_cards.state = 0 THEN 2 ELSE srs_cards.state END,
+                    stability = CASE WHEN srs_cards.stability <= 0.0 THEN 21.0 ELSE srs_cards.stability END,
+                    difficulty = CASE WHEN srs_cards.difficulty <= 0.0 THEN 5.0 ELSE srs_cards.difficulty END,
+                    scheduled_days = CASE WHEN srs_cards.scheduled_days = 0 THEN 21 ELSE srs_cards.scheduled_days END,
+                    reps = CASE WHEN srs_cards.reps = 0 THEN 1 ELSE srs_cards.reps END,
+                    last_review = CASE WHEN srs_cards.last_review = 0 THEN excluded.last_review ELSE srs_cards.last_review END,
+                    due_at = CASE WHEN srs_cards.due_at = 0 THEN excluded.due_at ELSE srs_cards.due_at END,
+                    updated_at = MAX(srs_cards.updated_at, excluded.updated_at)",
+                params![vid, now_s + 21 * 86_400, now_s, now_m],
+            )?;
+            updated += n as i32;
+        }
+        tx.commit()?;
+        Ok(updated)
+    }
+
+    pub fn export_backup_json(&self) -> Result<String, KotoJpError> {
+        let device_id = self.get_device_id()?;
+        let exported_at = now_unix_ms();
+
+        let mut cards = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT vocab_id, state, stability, difficulty, elapsed_days, scheduled_days,
+                        reps, lapses, due_at, last_review, is_favorite, is_mastered, updated_at,
+                        favorite_updated_at
+                 FROM srs_cards",
+            )?;
+            let rows = stmt.query_map([], map_srs_card_row)?;
+            for r in rows {
+                cards.push(r?);
+            }
+        }
+
+        let mut review_logs = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, vocab_id, rating, state_before, elapsed_days, scheduled_days, reviewed_at, duration_ms
+                 FROM review_logs",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok(BackupReviewLog {
+                    id: r.get(0)?,
+                    vocab_id: r.get(1)?,
+                    rating: r.get(2)?,
+                    state_before: r.get(3)?,
+                    elapsed_days: r.get(4)?,
+                    scheduled_days: r.get(5)?,
+                    reviewed_at: r.get(6)?,
+                    duration_ms: r.get(7)?,
+                })
+            })?;
+            for r in rows {
+                review_logs.push(r?);
+            }
+        }
+
+        let mut settings = Vec::new();
+        {
+            let placeholders = SYNCABLE_SETTINGS
+                .iter()
+                .map(|_| "?")
+                .collect::<Vec<_>>()
+                .join(", ");
+            let sql = format!(
+                "SELECT key, value, updated_at FROM app_settings WHERE key IN ({placeholders})"
+            );
+            let mut stmt = self.conn.prepare(&sql)?;
+            let rows =
+                stmt.query_map(rusqlite::params_from_iter(SYNCABLE_SETTINGS.iter()), |r| {
+                    Ok(BackupSetting {
+                        key: r.get(0)?,
+                        value: r.get(1)?,
+                        updated_at: r.get(2)?,
+                    })
+                })?;
+            for r in rows {
+                settings.push(r?);
+            }
+        }
+
+        let (custom_vocab, user_notes) = self.export_ext_backup_items()?;
+        let grammar_progress = self.export_grammar_progress_items()?;
+        let payload = BackupPayload {
+            device_id,
+            exported_at,
+            cards,
+            review_logs,
+            settings,
+            custom_vocab,
+            user_notes,
+            grammar_progress,
+        };
+        Ok(serde_json::to_string_pretty(&payload)?)
+    }
+
+    /// Atomically merge a `.kotojp` backup (cards, logs, whitelisted settings, custom vocab,
+    /// and user notes) inside a SINGLE SQLite transaction.
+    pub fn import_backup_json(
+        &mut self,
+        json_str: &str,
+    ) -> Result<BackupImportResult, KotoJpError> {
+        if json_str.len() > MAX_BACKUP_JSON_BYTES {
+            return Err(KotoJpError::InvalidInput {
+                msg: "Tệp sao lưu vượt quá kích thước an toàn (32 MB).".into(),
+            });
+        }
+        let clean = json_str.trim_start_matches('\u{FEFF}');
+        let payload: BackupPayload = serde_json::from_str(clean)?;
+
+        let tx = self.conn.unchecked_transaction()?;
+        let mut cards_updated = 0i32;
+        let mut logs_added = 0i32;
+        let mut settings_updated = 0i32;
+
+        for raw_card in &payload.cards {
+            if raw_card.vocab_id.trim().is_empty() {
+                continue;
+            }
+            let c = sanitize_card(raw_card);
+            let local: Option<(i64, i32, i32, i64, i64, f64)> = tx
+                .query_row(
+                    "SELECT updated_at, reps, is_favorite, last_review, COALESCE(favorite_updated_at, 0), stability
+                     FROM srs_cards WHERE vocab_id = ?1",
+                    params![c.vocab_id],
+                    |r| {
+                        Ok((
+                            r.get(0)?,
+                            r.get(1)?,
+                            r.get(2)?,
+                            r.get(3)?,
+                            r.get(4)?,
+                            r.get(5)?,
+                        ))
+                    },
+                )
+                .optional()?;
+
+            match local {
+                None => {
+                    tx.execute(
+                        "INSERT INTO srs_cards
+                         (vocab_id, state, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, due_at, last_review, is_favorite, is_mastered, updated_at, favorite_updated_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                        params![
+                            c.vocab_id,
+                            c.state,
+                            c.stability,
+                            c.difficulty,
+                            c.elapsed_days,
+                            c.scheduled_days,
+                            c.reps,
+                            c.lapses,
+                            c.due_at,
+                            c.last_review,
+                            if c.is_favorite { 1 } else { 0 },
+                            if c.is_mastered { 1 } else { 0 },
+                            c.updated_at,
+                            c.favorite_updated_at,
+                        ],
+                    )?;
+                    cards_updated += 1;
+                }
+                Some((
+                    local_ts,
+                    local_reps,
+                    local_fav_int,
+                    local_last_review,
+                    local_fav_ts,
+                    local_stability,
+                )) => {
+                    let local_fav = local_fav_int != 0;
+                    let (merged_fav, merged_fav_ts) =
+                        if c.favorite_updated_at > 0 || local_fav_ts > 0 {
+                            if c.favorite_updated_at > local_fav_ts {
+                                (c.is_favorite, c.favorite_updated_at)
+                            } else if local_fav_ts > c.favorite_updated_at {
+                                (local_fav, local_fav_ts)
+                            } else {
+                                (local_fav || c.is_favorite, local_fav_ts)
+                            }
+                        } else {
+                            (local_fav || c.is_favorite, 0)
+                        };
+
+                    let incoming_key =
+                        srs_progress_key(c.reps, c.last_review, c.updated_at, c.stability);
+                    let local_key =
+                        srs_progress_key(local_reps, local_last_review, local_ts, local_stability);
+                    let take_incoming_srs = incoming_key > local_key;
+
+                    if take_incoming_srs {
+                        tx.execute(
+                            "UPDATE srs_cards SET
+                               state = ?2,
+                               stability = ?3,
+                               difficulty = ?4,
+                               elapsed_days = ?5,
+                               scheduled_days = ?6,
+                               reps = ?7,
+                               lapses = ?8,
+                               due_at = ?9,
+                               last_review = ?10,
+                               is_favorite = ?11,
+                               is_mastered = ?12,
+                               updated_at = MAX(updated_at, ?13),
+                               favorite_updated_at = ?14
+                             WHERE vocab_id = ?1",
+                            params![
+                                c.vocab_id,
+                                c.state,
+                                c.stability,
+                                c.difficulty,
+                                c.elapsed_days,
+                                c.scheduled_days,
+                                c.reps,
+                                c.lapses,
+                                c.due_at,
+                                c.last_review,
+                                if merged_fav { 1 } else { 0 },
+                                if c.is_mastered { 1 } else { 0 },
+                                c.updated_at,
+                                merged_fav_ts,
+                            ],
+                        )?;
+                        cards_updated += 1;
+                    } else if merged_fav != local_fav || merged_fav_ts != local_fav_ts {
+                        tx.execute(
+                            "UPDATE srs_cards SET is_favorite = ?2, favorite_updated_at = ?3 WHERE vocab_id = ?1",
+                            params![c.vocab_id, if merged_fav { 1 } else { 0 }, merged_fav_ts],
+                        )?;
+                        cards_updated += 1;
+                    }
+                }
+            }
+        }
+
+        {
+            let mut log_stmt = tx.prepare(
+                "INSERT OR IGNORE INTO review_logs (id, vocab_id, rating, state_before, elapsed_days, scheduled_days, reviewed_at, duration_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )?;
+            for l in &payload.review_logs {
+                if l.id.trim().is_empty() || l.vocab_id.trim().is_empty() {
+                    continue;
+                }
+                let inserted = log_stmt.execute(params![
+                    l.id,
+                    l.vocab_id,
+                    l.rating.clamp(1, 4),
+                    l.state_before.clamp(0, 3),
+                    l.elapsed_days.max(0),
+                    l.scheduled_days.clamp(0, 36_500),
+                    l.reviewed_at.max(0),
+                    l.duration_ms.clamp(0, 3_600_000),
+                ])?;
+                logs_added += inserted as i32;
+            }
+        }
+
+        for s in &payload.settings {
+            if !is_syncable_setting(&s.key) || !is_valid_sync_setting(&s.key, &s.value) {
+                continue;
+            }
+            let incoming_ts = s.updated_at.max(0);
+            let local_ts: Option<i64> = tx
+                .query_row(
+                    "SELECT updated_at FROM app_settings WHERE key = ?1",
+                    params![s.key],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if local_ts.map(|t| incoming_ts > t).unwrap_or(true) {
+                tx.execute(
+                    "INSERT INTO app_settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                    params![s.key, s.value, incoming_ts],
+                )?;
+                settings_updated += 1;
+            }
+        }
+
+        let ext_updated = self.import_ext_backup_items_tx(
+            &tx,
+            &payload.custom_vocab,
+            &payload.user_notes,
+            &payload.grammar_progress,
+        )?;
+
+        tx.commit()?;
+        self.undo_stack.clear();
+        Ok(BackupImportResult {
+            cards_merged: payload.cards.len() as i32,
+            cards_updated: cards_updated + ext_updated,
+            logs_added,
+            settings_updated,
+        })
+    }
+
+    pub(crate) fn export_ext_backup_items(
+        &self,
+    ) -> Result<(Vec<CustomVocabRecord>, Vec<UserNoteRecord>), KotoJpError> {
+        let mut custom = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, kanji, hiragana, romaji, hanviet, meaning, word_type, level, example_jp, example_vi, note, updated_at, deleted
+                 FROM custom_vocab",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok(CustomVocabRecord {
+                    id: r.get(0)?,
+                    kanji: r.get(1)?,
+                    hiragana: r.get(2)?,
+                    romaji: r.get(3)?,
+                    hanviet: r.get(4)?,
+                    meaning: r.get(5)?,
+                    word_type: r.get(6)?,
+                    level: r.get(7)?,
+                    example_jp: r.get(8)?,
+                    example_vi: r.get(9)?,
+                    note: r.get(10)?,
+                    updated_at: r.get(11)?,
+                    deleted: r.get::<_, i32>(12)? != 0,
+                })
+            })?;
+            for r in rows {
+                custom.push(r?);
+            }
+        }
+
+        let mut notes = Vec::new();
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT vocab_id, note, updated_at FROM user_notes")?;
+            let rows = stmt.query_map([], |r| {
+                Ok(UserNoteRecord {
+                    vocab_id: r.get(0)?,
+                    note: r.get(1)?,
+                    updated_at: r.get(2)?,
+                })
+            })?;
+            for r in rows {
+                notes.push(r?);
+            }
+        }
+
+        Ok((custom, notes))
+    }
+
+    fn export_grammar_progress_items(&self) -> Result<Vec<BackupGrammarProgress>, KotoJpError> {
+        let mut out = Vec::new();
+        let mut stmt = self
+            .conn
+            .prepare("SELECT grammar_id, is_mastered, updated_at FROM grammar_progress")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(BackupGrammarProgress {
+                grammar_id: r.get(0)?,
+                is_mastered: r.get::<_, i32>(1)? != 0,
+                updated_at: r.get(2)?,
+            })
+        })?;
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    fn import_ext_backup_items_tx(
+        &self,
+        tx: &Transaction<'_>,
+        custom_vocab: &[CustomVocabRecord],
+        user_notes: &[UserNoteRecord],
+        grammar_progress: &[BackupGrammarProgress],
+    ) -> Result<i32, KotoJpError> {
+        let mut changed = 0i32;
+
+        for cv in custom_vocab {
+            if cv.id.trim().is_empty() {
+                continue;
+            }
+            // Never allow a custom_vocab record in a backup to overwrite or delete FTS for canonical curriculum vocab (lesson > 0).
+            let existing_lesson: Option<i32> = tx
+                .query_row(
+                    "SELECT lesson FROM vocab WHERE id = ?1",
+                    params![cv.id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if existing_lesson.map(|l| l > 0).unwrap_or(false) {
+                continue;
+            }
+            let incoming_ts = cv.updated_at.max(0);
+            let local_ts: Option<i64> = tx
+                .query_row(
+                    "SELECT updated_at FROM custom_vocab WHERE id = ?1",
+                    params![cv.id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if local_ts.map(|t| incoming_ts > t).unwrap_or(true) {
+                tx.execute(
+                    "INSERT OR REPLACE INTO custom_vocab
+                     (id, kanji, hiragana, romaji, hanviet, meaning, word_type, level, example_jp, example_vi, note, updated_at, deleted)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                    params![
+                        cv.id,
+                        cv.kanji,
+                        cv.hiragana,
+                        cv.romaji,
+                        cv.hanviet,
+                        cv.meaning,
+                        cv.word_type,
+                        cv.level,
+                        cv.example_jp,
+                        cv.example_vi,
+                        cv.note,
+                        incoming_ts,
+                        if cv.deleted { 1 } else { 0 },
+                    ],
+                )?;
+                if cv.deleted {
+                    let deleted = tx.execute(
+                        "DELETE FROM vocab WHERE id = ?1 AND lesson = 0",
+                        params![cv.id],
+                    )?;
+                    if deleted > 0 {
+                        tx.execute("DELETE FROM vocab_fts WHERE id = ?1", params![cv.id])?;
+                    }
+                } else {
+                    self.upsert_custom_into_vocab(
+                        tx,
+                        &cv.id,
+                        &cv.kanji,
+                        &cv.hiragana,
+                        &cv.romaji,
+                        &cv.hanviet,
+                        &cv.meaning,
+                        &cv.word_type,
+                        &cv.level,
+                        &cv.example_jp,
+                        &cv.example_vi,
+                        &cv.note,
+                    )?;
+                }
+                changed += 1;
+            }
+        }
+
+        for n in user_notes {
+            if n.vocab_id.trim().is_empty() {
+                continue;
+            }
+            let incoming_ts = n.updated_at.max(0);
+            let local_ts: Option<i64> = tx
+                .query_row(
+                    "SELECT updated_at FROM user_notes WHERE vocab_id = ?1",
+                    params![n.vocab_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if local_ts.map(|t| incoming_ts > t).unwrap_or(true) {
+                tx.execute(
+                    "INSERT OR REPLACE INTO user_notes (vocab_id, note, updated_at) VALUES (?1, ?2, ?3)",
+                    params![n.vocab_id, n.note, incoming_ts],
+                )?;
+                changed += 1;
+            }
+        }
+
+        for gp in grammar_progress {
+            let gid = gp.grammar_id.trim();
+            if gid.is_empty() {
+                continue;
+            }
+            let incoming_ts = gp.updated_at.max(0);
+            let local: Option<(i32, i64)> = tx
+                .query_row(
+                    "SELECT is_mastered, updated_at FROM grammar_progress WHERE grammar_id = ?1",
+                    params![gid],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            match local {
+                None => {
+                    tx.execute(
+                        "INSERT INTO grammar_progress (grammar_id, is_mastered, updated_at)
+                         VALUES (?1, ?2, ?3)",
+                        params![gid, if gp.is_mastered { 1 } else { 0 }, incoming_ts],
+                    )?;
+                    changed += 1;
+                }
+                Some((local_m_int, local_ts)) => {
+                    let local_m = local_m_int != 0;
+                    if incoming_ts > local_ts {
+                        tx.execute(
+                            "UPDATE grammar_progress SET is_mastered = ?2, updated_at = ?3
+                             WHERE grammar_id = ?1",
+                            params![gid, if gp.is_mastered { 1 } else { 0 }, incoming_ts],
+                        )?;
+                        changed += 1;
+                    } else if incoming_ts == local_ts && gp.is_mastered && !local_m {
+                        tx.execute(
+                            "UPDATE grammar_progress SET is_mastered = 1 WHERE grammar_id = ?1",
+                            params![gid],
+                        )?;
+                        changed += 1;
+                    }
+                }
+            }
+        }
+
+        Ok(changed)
+    }
+}

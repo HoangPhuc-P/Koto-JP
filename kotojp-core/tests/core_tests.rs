@@ -7,7 +7,8 @@ use kotojp_core::models::{ReviewRating, SrsCardRecord};
 use std::collections::HashSet;
 use std::time::Instant;
 
-const VOCAB_JSON: &str = include_str!("../../data/vocab_data.json");
+const VOCAB_GZ: &[u8] = include_bytes!("../../data/vocab_data.json.gz");
+const GRAMMAR_GZ: &[u8] = include_bytes!("../../data/grammar_n5_n1.json.gz");
 
 #[test]
 fn test_diacritics_romaji_and_katakana_folding() {
@@ -97,17 +98,19 @@ fn test_fsrs_v5_scheduling_and_edge_cases() {
 }
 
 #[test]
-fn test_vocab_import_all_807_and_search_ranking() {
+fn test_vocab_import_all_7115_and_search_ranking() {
     let db = Database::open(":memory:").expect("open in-memory db");
-    let count = db.import_vocab_json(VOCAB_JSON).expect("import 807 vocab");
-    assert_eq!(count, 807);
-    assert_eq!(db.vocab_count().unwrap(), 807);
+    let count = db
+        .import_vocab_json_gzip(VOCAB_GZ)
+        .expect("import 7115 vocab");
+    assert_eq!(count, 7115);
+    assert_eq!(db.vocab_count().unwrap(), 7115);
 
     let all = db.search_vocab("", -1, 0, 1000).unwrap();
-    assert_eq!(all.len(), 807);
+    assert_eq!(all.len(), 1000);
 
     let lessons = db.get_lesson_summaries(None).unwrap();
-    assert_eq!(lessons.len(), 20);
+    assert_eq!(lessons.len(), 237);
 
     let t0 = Instant::now();
     let res_romaji = db.search_vocab("senkyo", -1, 0, 20).unwrap();
@@ -139,7 +142,7 @@ fn test_vocab_import_all_807_and_search_ranking() {
 #[test]
 fn test_toggle_mastered_and_lesson_practice_cards() {
     let db = Database::open(":memory:").unwrap();
-    db.import_vocab_json(VOCAB_JSON).unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
 
     // Master sets valid SRS state
     let m = db.toggle_mastered("vocab_18_01").unwrap();
@@ -170,7 +173,7 @@ fn test_toggle_mastered_and_lesson_practice_cards() {
 #[test]
 fn test_unlimited_streak_and_zero_log_retention() {
     let mut db = Database::open(":memory:").unwrap();
-    db.import_vocab_json(VOCAB_JSON).unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
 
     // With 0 review logs, retention rate must be 0.0 (not 100.0)
     let stats0 = db.get_dashboard_stats(Some(1_700_000_000)).unwrap();
@@ -193,7 +196,7 @@ fn test_unlimited_streak_and_zero_log_retention() {
 #[test]
 fn test_quiz_all_modes_unique_options_and_no_blank_leak() {
     let db = Database::open(":memory:").unwrap();
-    db.import_vocab_json(VOCAB_JSON).unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
 
     for mode in ["meaning", "reading", "listening", "fill_blank"] {
         let qs = db.generate_quiz(-1, mode, 15).unwrap();
@@ -218,8 +221,8 @@ fn test_quiz_all_modes_unique_options_and_no_blank_leak() {
 fn test_backup_merge_preserves_favorite_and_srs() {
     let mut db_pc = Database::open(":memory:").unwrap();
     let db_mobile = Database::open(":memory:").unwrap();
-    db_pc.import_vocab_json(VOCAB_JSON).unwrap();
-    db_mobile.import_vocab_json(VOCAB_JSON).unwrap();
+    db_pc.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    db_mobile.import_vocab_json_gzip(VOCAB_GZ).unwrap();
 
     // PC reviews card 5 times
     let mut ts = 1_700_000_000i64;
@@ -260,7 +263,7 @@ fn test_backup_merge_preserves_favorite_and_srs() {
 #[test]
 fn test_legacy_progress_migration() {
     let db = Database::open(":memory:").unwrap();
-    db.import_vocab_json(VOCAB_JSON).unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
 
     let legacy = r#"{"favorites":["vocab_18_01"],"mastered":["vocab_18_02","vocab_18_03"]}"#;
     let n = db.import_legacy_progress_json(legacy).unwrap();
@@ -282,63 +285,123 @@ fn test_legacy_progress_migration() {
 #[test]
 fn test_dataset_10_of_10_quality_invariants() {
     let db = Database::open(":memory:").unwrap();
-    let count = db.import_vocab_json(VOCAB_JSON).unwrap();
-    assert_eq!(count, 807);
+    let count = db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    assert_eq!(count, 7115);
 
     let lessons = db.get_lesson_summaries(None).unwrap();
-    assert_eq!(lessons.len(), 20);
+    assert_eq!(lessons.len(), 237);
     for (idx, l) in lessons.iter().enumerate() {
         assert_eq!(
             l.lesson,
             (idx + 1) as i32,
-            "lessons must be sequential 1..=20"
+            "lessons must be sequential 1..=237"
+        );
+        assert!(
+            matches!(l.level.as_str(), "N5" | "N4" | "N3" | "N2" | "N1"),
+            "unexpected lesson level: {}",
+            l.level
         );
         assert!(
             !l.title.starts_with("Bài "),
             "lesson title must not repeat 'Bài ' prefix: {}",
             l.title
         );
-        assert!(l.total >= 20, "lesson {} too small: {}", l.lesson, l.total);
+        assert!(l.total >= 15, "lesson {} too small: {}", l.lesson, l.total);
     }
 
-    let all = db.search_vocab("", -1, 0, 1000).unwrap();
     let mut kanjis = HashSet::new();
-    for w in &all {
-        assert_eq!(w.level, "N3", "non-N3 word found: {}", w.id);
-        assert!(
-            kanjis.insert(w.kanji.clone()),
-            "duplicate kanji found: {} ({})",
-            w.kanji,
-            w.id
-        );
-        assert!(
-            !w.example_jp.trim().is_empty(),
-            "empty example_jp: {}",
-            w.id
-        );
-        assert!(
-            !w.example_romaji.trim().is_empty(),
-            "empty example_romaji: {}",
-            w.id
-        );
-        assert!(
-            !w.example_vi.trim().is_empty(),
-            "empty example_vi: {}",
-            w.id
-        );
-        assert!(!w.note.trim().is_empty(), "empty note: {}", w.id);
-        assert!(
-            !w.example_jp.contains(" của "),
-            "Vietnamese text leaked in example_jp: {}",
-            w.id
-        );
+    let mut n5_count = 0usize;
+    let mut n4_count = 0usize;
+    let mut n3_count = 0usize;
+    let mut n2_count = 0usize;
+    let mut n1_count = 0usize;
+    for l in &lessons {
+        let words = db.search_vocab("", l.lesson, 0, 300).unwrap();
+        for w in &words {
+            match w.level.as_str() {
+                "N5" => n5_count += 1,
+                "N4" => n4_count += 1,
+                "N3" => n3_count += 1,
+                "N2" => n2_count += 1,
+                "N1" => n1_count += 1,
+                other => panic!("unexpected level {other} for {}", w.id),
+            }
+            assert!(
+                kanjis.insert(w.kanji.clone()),
+                "duplicate kanji found: {} ({})",
+                w.kanji,
+                w.id
+            );
+            assert!(
+                !w.example_jp.trim().is_empty(),
+                "empty example_jp: {}",
+                w.id
+            );
+            assert!(
+                !w.example_romaji
+                    .chars()
+                    .any(kotojp_core::japanese::is_kanji_char),
+                "kanji leaked into example_romaji for {}: {}",
+                w.id,
+                w.example_romaji
+            );
+            let rom_low = format!(" {} ", w.example_romaji.to_lowercase());
+            if !["歯", "葉", "刃", "派", "剥"]
+                .iter()
+                .any(|k| w.example_jp.contains(k))
+            {
+                assert!(
+                    !rom_low.contains(" ha "),
+                    "particle 'ha' leaked into example_romaji for {}: {}",
+                    w.id,
+                    w.example_romaji
+                );
+            }
+            assert!(
+                !rom_low.contains(" shima ta") && !rom_low.contains(" mashi ta"),
+                "fragmented romaji for {}: {}",
+                w.id,
+                w.example_romaji
+            );
+            if w.level == "N3" {
+                assert!(
+                    !w.example_romaji.trim().is_empty(),
+                    "empty example_romaji for curated N3: {}",
+                    w.id
+                );
+            }
+            assert!(
+                !w.example_vi.trim().is_empty(),
+                "empty example_vi: {}",
+                w.id
+            );
+            assert!(
+                !w.note.starts_with("Từ vựng N"),
+                "robotic boilerplate note leaked: {}",
+                w.id
+            );
+            assert!(
+                !w.example_jp.contains(" của "),
+                "Vietnamese text leaked in example_jp: {}",
+                w.id
+            );
+        }
     }
+    assert!(n5_count >= 600, "expected >=600 N5, got {n5_count}");
+    assert!(n4_count >= 550, "expected >=550 N4, got {n4_count}");
+    assert_eq!(
+        n3_count, 807,
+        "all 807 original N3 entries must be preserved"
+    );
+    assert!(n2_count >= 1500, "expected >=1500 N2, got {n2_count}");
+    assert!(n1_count >= 3000, "expected >=3000 N1, got {n1_count}");
+    assert_eq!(n5_count + n4_count + n3_count + n2_count + n1_count, 7115);
 }
 
 #[test]
 fn test_flashcard_undo_restores_card_and_removes_log() {
     let mut db = Database::open(":memory:").unwrap();
-    db.import_vocab_json(VOCAB_JSON).unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
     let now = 1_700_000_000i64;
 
     assert!(!db.can_undo_review());
@@ -364,7 +427,7 @@ fn test_flashcard_undo_restores_card_and_removes_log() {
 #[test]
 fn test_quiz_answer_updates_daily_progress_and_srs() {
     let mut db = Database::open(":memory:").unwrap();
-    db.import_vocab_json(VOCAB_JSON).unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
     let now = 1_700_000_000i64;
 
     let card = db
@@ -386,8 +449,8 @@ fn test_quiz_answer_updates_daily_progress_and_srs() {
 fn test_backup_merge_syncs_unfavorite_with_timestamp() {
     let mut db_a = Database::open(":memory:").unwrap();
     let db_b = Database::open(":memory:").unwrap();
-    db_a.import_vocab_json(VOCAB_JSON).unwrap();
-    db_b.import_vocab_json(VOCAB_JSON).unwrap();
+    db_a.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    db_b.import_vocab_json_gzip(VOCAB_GZ).unwrap();
 
     // Device A favorites first
     db_a.toggle_favorite("vocab_18_01").unwrap();
@@ -488,11 +551,11 @@ fn test_v2_to_v3_sqlite_migration_preserves_user_data() {
         .expect("seed v2 schema");
     }
 
-    // 2. Open with v3.0.0 Database::open and upgrade vocabulary to 807 words.
+    // 2. Open with v4.2 Database::open and upgrade vocabulary to 7,115 words.
     {
         let db = Database::open(&tmp_path.to_string_lossy()).expect("open upgraded db");
-        let n = db.import_vocab_json(VOCAB_JSON).expect("upgrade vocab");
-        assert_eq!(n, 807);
+        let n = db.import_vocab_json_gzip(VOCAB_GZ).expect("upgrade vocab");
+        assert_eq!(n, 7115);
 
         let card = db.get_vocab_by_id("vocab_18_01").unwrap().unwrap();
         assert_eq!(card.reps, 4, "v2.x reps lost during migration");
@@ -582,7 +645,7 @@ fn test_sync_crypto_roundtrip_and_tamper_rejection() {
 #[test]
 fn test_extended_dict_kanji_mining_notes_and_forecast() {
     let mut db = Database::open(":memory:").unwrap();
-    db.import_vocab_json(VOCAB_JSON).unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
     let dc = db.import_dictionary_pack_gzip(DICT_GZ).unwrap();
     let kc = db.import_kanji_pack_gzip(KANJI_GZ).unwrap();
     assert!(dc >= 10_000, "expected >= 10k dict entries, got {dc}");
@@ -625,7 +688,7 @@ fn test_extended_dict_kanji_mining_notes_and_forecast() {
     let mined = db.mine_dict_entry_to_srs(&ext_word.id).unwrap();
     assert_eq!(mined.lesson, 0);
     assert_eq!(db.custom_vocab_count().unwrap(), 1);
-    assert_eq!(db.get_lesson_summaries(None).unwrap().len(), 20);
+    assert_eq!(db.get_lesson_summaries(None).unwrap().len(), 237);
 
     // Personal note + search history
     db.set_user_note(&mined.id, "Mèo kêu meo meo").unwrap();
@@ -636,7 +699,7 @@ fn test_extended_dict_kanji_mining_notes_and_forecast() {
     // 2-way backup merge preserves custom mined vocab + user notes
     let backup = db.export_backup_json().unwrap();
     let mut db2 = Database::open(":memory:").unwrap();
-    db2.import_vocab_json(VOCAB_JSON).unwrap();
+    db2.import_vocab_json_gzip(VOCAB_GZ).unwrap();
     db2.import_backup_json(&backup).unwrap();
     assert_eq!(db2.custom_vocab_count().unwrap(), 1);
     assert_eq!(db2.get_user_note(&mined.id).unwrap(), "Mèo kêu meo meo");
@@ -650,10 +713,926 @@ fn test_extended_dict_kanji_mining_notes_and_forecast() {
     let mat = db.get_card_maturity_stats().unwrap();
     assert_eq!(
         mat.new_count + mat.learning_count + mat.young_count + mat.mature_count,
-        808
+        7116
     );
     // Higher retention target yields shorter or equal interval
     let i85 = fsrs::next_interval_with_retention(10.0, 0.85);
     let i95 = fsrs::next_interval_with_retention(10.0, 0.95);
     assert!(i95 <= i85, "expected i95({i95}) <= i85({i85})");
+
+    // Lesson-filtered quick lookup returns only words from that exact lesson
+    let l1 = db.quick_lookup_filtered("", 1, 1, 100, 0).unwrap();
+    assert!(!l1.entries.is_empty());
+    let l1_ids: HashSet<String> = db
+        .search_vocab("", 1, 0, 200)
+        .unwrap()
+        .into_iter()
+        .map(|v| v.id)
+        .collect();
+    for e in &l1.entries {
+        assert!(
+            l1_ids.contains(e.vocab_id.as_deref().unwrap_or("")),
+            "entry {} does not belong to lesson 1",
+            e.id
+        );
+    }
+
+    // Lookup latency check on 23k dictionary
+    let t0 = Instant::now();
+    let _ = db.quick_lookup("選挙", 0, 50, 0).unwrap();
+    let _ = db.quick_lookup("cong ty", 0, 50, 0).unwrap();
+    let _ = db.quick_lookup("tabeta", 0, 50, 0).unwrap();
+    assert!(
+        t0.elapsed().as_millis() < 150,
+        "3 quick lookups on 23k took {:?}",
+        t0.elapsed()
+    );
+}
+
+#[test]
+fn test_backup_settings_whitelist_sanitization_and_commutativity() {
+    let mut a = Database::open(":memory:").unwrap();
+    a.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    a.set_setting("daily_goal", "40").unwrap();
+    a.set_setting("theme_mode", "dark").unwrap();
+    a.set_setting("dict_pack_version", "device-a-v1").unwrap();
+    a.submit_review("vocab_18_01", ReviewRating::Good, 500, Some(1_700_000_000))
+        .unwrap();
+
+    let mut b = Database::open(":memory:").unwrap();
+    b.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    b.set_setting("theme_mode", "light").unwrap();
+    b.set_setting("dict_pack_version", "device-b-v2").unwrap();
+    b.submit_review("vocab_18_01", ReviewRating::Good, 500, Some(1_700_000_000))
+        .unwrap();
+    b.submit_review("vocab_18_01", ReviewRating::Good, 500, Some(1_700_200_000))
+        .unwrap();
+
+    let exp_a = a.export_backup_json().unwrap();
+    let exp_b = b.export_backup_json().unwrap();
+
+    // Importing A into B must NOT overwrite device-local theme_mode or dict_pack_version
+    b.import_backup_json(&exp_a).unwrap();
+    assert_eq!(
+        b.get_setting("theme_mode").unwrap().as_deref(),
+        Some("light")
+    );
+    assert_eq!(
+        b.get_setting("dict_pack_version").unwrap().as_deref(),
+        Some("device-b-v2")
+    );
+    // Importing B into A merges reps monotonically (commutative!)
+    a.import_backup_json(&exp_b).unwrap();
+    let card_a = a.get_vocab_by_id("vocab_18_01").unwrap().unwrap();
+    let card_b = b.get_vocab_by_id("vocab_18_01").unwrap().unwrap();
+    assert_eq!(card_a.reps, card_b.reps);
+    assert_eq!(card_a.reps, 2);
+
+    // Corrupt / malformed JSON rejected cleanly
+    assert!(a.import_backup_json("{not json").is_err());
+
+    // NaN / negative values in backup are rejected by serde or sanitized safely
+    let hostile = r#"{"cards":[{"vocab_id":"vocab_18_02","state":99,"stability":-5.0,"difficulty":99.0,"elapsed_days":-2,"scheduled_days":-1,"reps":-3,"lapses":-1,"due_at":-10,"last_review":-5,"is_favorite":false,"is_mastered":false,"updated_at":1,"favorite_updated_at":0}]}"#;
+    a.import_backup_json(hostile).unwrap();
+    let sanitized = a.get_vocab_by_id("vocab_18_02").unwrap().unwrap();
+    assert!(sanitized.stability >= 0.0);
+    assert!(sanitized.difficulty <= 10.0 && sanitized.difficulty >= 0.0);
+    assert!(sanitized.reps >= 0);
+}
+
+#[test]
+fn test_vietnamese_dictionary_and_kanji_coverage() {
+    let dict_raw = kotojp_core::sync::gunzip_utf8(DICT_GZ).unwrap();
+    let dict_arr: Vec<serde_json::Value> = serde_json::from_str(&dict_raw).unwrap();
+    assert!(dict_arr.len() >= 20_000);
+    let d_vi = dict_arr
+        .iter()
+        .filter(|x| !x["meaningVi"].as_str().unwrap_or("").trim().is_empty())
+        .count();
+    assert!(
+        (d_vi as f64) / (dict_arr.len() as f64) >= 0.95,
+        "expected >=95% VI dict coverage, got {d_vi}/{}",
+        dict_arr.len()
+    );
+
+    let kanji_raw = kotojp_core::sync::gunzip_utf8(KANJI_GZ).unwrap();
+    let kanji_arr: Vec<serde_json::Value> = serde_json::from_str(&kanji_raw).unwrap();
+    assert_eq!(kanji_arr.len(), 2136);
+    let k_vi = kanji_arr
+        .iter()
+        .filter(|x| !x["meaningVi"].as_str().unwrap_or("").trim().is_empty())
+        .count();
+    let k_hv = kanji_arr
+        .iter()
+        .filter(|x| !x["hanviet"].as_str().unwrap_or("").trim().is_empty())
+        .count();
+    assert!(k_vi >= 2136, "expected 100% VI kanji, got {k_vi}");
+    assert!(k_hv >= 2136, "expected 100% HV kanji, got {k_hv}");
+}
+
+#[test]
+fn test_search_query_plans_and_n5_n1_latency() {
+    let db = Database::open(":memory:").unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    db.import_dictionary_pack_gzip(DICT_GZ).unwrap();
+    db.import_kanji_pack_gzip(KANJI_GZ).unwrap();
+
+    // Verify Step 1 range seek uses B-tree index and Step 3 uses FTS5 virtual table index
+    let plan_prefix = db.explain_query_plan_dict_prefix("水");
+    assert!(
+        plan_prefix.iter().any(|p| p.contains("idx_dict_")),
+        "expected B-tree index in dict prefix plan, got: {plan_prefix:?}"
+    );
+    let plan_fts = db.explain_query_plan_dict_fts("water");
+    assert!(
+        plan_fts
+            .iter()
+            .any(|p| p.contains("VIRTUAL TABLE INDEX") || p.contains("dict_fts")),
+        "expected FTS5 virtual table index in dict FTS plan, got: {plan_fts:?}"
+    );
+
+    // Accuracy & latency across all 5 query modes on 23k dict
+    let t0 = Instant::now();
+    assert_eq!(
+        db.quick_lookup("水", 0, 20, 0).unwrap().entries[0].kanji,
+        "水"
+    );
+    assert!(db
+        .quick_lookup("食べる", 0, 20, 0)
+        .unwrap()
+        .entries
+        .iter()
+        .any(|e| e.kanji == "食べる"));
+    assert!(db
+        .quick_lookup("tabenakatta", 0, 20, 0)
+        .unwrap()
+        .entries
+        .iter()
+        .any(|e| e.kanji == "食べる"));
+    assert_eq!(
+        db.quick_lookup("water", 0, 20, 0).unwrap().entries[0].kanji,
+        "水"
+    );
+    assert!(db
+        .quick_lookup("nước", 0, 20, 0)
+        .unwrap()
+        .entries
+        .iter()
+        .any(|e| e.kanji == "水"));
+    assert_eq!(
+        db.quick_lookup("senkyo", 0, 20, 0).unwrap().entries[0].kanji,
+        "選挙"
+    );
+    assert!(!db
+        .quick_lookup("bau cu", 0, 20, 0)
+        .unwrap()
+        .entries
+        .is_empty());
+    assert!(
+        t0.elapsed().as_millis() < 250,
+        "7 quick lookups took too long: {:?}",
+        t0.elapsed()
+    );
+
+    // search_vocab works cleanly across all 5 JLPT levels
+    for lvl_q in ["青", "選挙", "開放", "告げる"] {
+        let hits = db.search_vocab(lvl_q, -1, 0, 10).unwrap();
+        assert!(
+            hits.iter().any(|w| w.kanji == lvl_q),
+            "search_vocab missing {lvl_q}"
+        );
+    }
+}
+
+#[test]
+fn test_kanjivg_strokes_and_grammar_fts5() {
+    let db = Database::open(":memory:").unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    db.import_kanji_pack_gzip(KANJI_GZ).unwrap();
+    let g_count = db.import_grammar_pack_gzip(GRAMMAR_GZ).unwrap();
+    assert!(
+        g_count >= 150,
+        "expected >=150 grammar entries, got {g_count}"
+    );
+    assert_eq!(db.grammar_count().unwrap(), g_count);
+
+    // KanjiVG stroke order loaded & matches official stroke counts
+    let k_list = db.lookup_kanji_breakdown("水学語").unwrap();
+    assert_eq!(k_list.len(), 3);
+    for k in &k_list {
+        let strokes: Vec<&str> = k
+            .stroke_paths
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .collect();
+        assert!(
+            !strokes.is_empty(),
+            "missing KanjiVG strokes for {}",
+            k.character
+        );
+        assert_eq!(
+            strokes.len() as i32,
+            k.stroke_count,
+            "stroke count mismatch for {}",
+            k.character
+        );
+    }
+
+    // Grammar browsing & search across Japanese pattern, romaji, Vietnamese meaning, and level
+    let n5 = db.search_grammar("", "N5", 100).unwrap();
+    assert!(n5.len() >= 40);
+    let te_kara = db.search_grammar("〜てから", "", 10).unwrap();
+    assert!(te_kara.iter().any(|g| g.pattern == "〜てから"));
+    let by_romaji = db.search_grammar("bakari", "", 10).unwrap();
+    assert!(!by_romaji.is_empty());
+    let by_vi = db.search_grammar("mac du", "", 10).unwrap();
+    assert!(!by_vi.is_empty());
+}
+
+#[test]
+fn test_fsrs_nan_inf_and_overflow_guards() {
+    assert_eq!(fsrs::retrievability(10.0, f64::NAN), 0.0);
+    assert_eq!(fsrs::retrievability(f64::NAN, 5.0), 0.0);
+    assert_eq!(fsrs::retrievability(f64::INFINITY, 5.0), 0.0);
+    assert_eq!(fsrs::retrievability(f64::NEG_INFINITY, 5.0), 1.0);
+    assert_eq!(fsrs::next_interval_with_retention(f64::NAN, 0.90), 1);
+    assert!(fsrs::next_interval_with_retention(10.0, f64::NAN) >= 1);
+    assert_eq!(fsrs::next_interval_with_retention(f64::INFINITY, 0.90), 1);
+
+    let now = 1_700_000_000i64;
+    let corrupt_learning = SrsCardRecord {
+        vocab_id: "vocab_18_01".into(),
+        state: 1,
+        stability: f64::NAN,
+        difficulty: f64::NAN,
+        elapsed_days: 0,
+        scheduled_days: 0,
+        reps: 1,
+        lapses: 0,
+        due_at: now,
+        last_review: now - 86_400,
+        is_favorite: false,
+        is_mastered: false,
+        updated_at: now * 1000,
+        favorite_updated_at: 0,
+    };
+    let next_l = fsrs::schedule_review(&corrupt_learning, ReviewRating::Good, now, now * 1000);
+    assert!(next_l.stability.is_finite() && next_l.stability >= 0.1);
+    assert!(next_l.difficulty.is_finite() && (1.0..=10.0).contains(&next_l.difficulty));
+
+    let corrupt_review = SrsCardRecord {
+        state: 2,
+        stability: f64::INFINITY,
+        difficulty: -5.0,
+        ..corrupt_learning
+    };
+    let next_r = fsrs::schedule_review(&corrupt_review, ReviewRating::Easy, now, now * 1000);
+    assert!(next_r.stability.is_finite() && next_r.stability <= 36_500.0);
+    assert!(next_r.difficulty.is_finite() && (1.0..=10.0).contains(&next_r.difficulty));
+    assert!(next_r.scheduled_days <= 36_500);
+}
+
+#[test]
+fn test_conjugate_irregular_and_romaji_fixes() {
+    use kotojp_core::conjugate::conjugate_word;
+
+    // v5r-i (ある) must conjugate negative as ない / なかった, not あらない
+    let aru = conjugate_word("ある", "ある", "v5r-i");
+    assert!(aru
+        .iter()
+        .any(|r| r.form_name == "Phủ định" && r.japanese == "ない"));
+    assert!(aru
+        .iter()
+        .any(|r| r.form_name == "Quá khứ PĐ" && r.japanese == "なかった"));
+    assert!(!aru.iter().any(|r| r.japanese.contains("あらない")));
+
+    // v5u-s (問う) must use うて / うた, not って / った
+    let tou = conjugate_word("問う", "とう", "v5u-s");
+    assert!(tou
+        .iter()
+        .any(|r| r.form_name == "Thể て" && r.japanese == "問うて"));
+    assert!(tou
+        .iter()
+        .any(|r| r.form_name == "Quá khứ" && r.japanese == "問うた"));
+
+    // vs-s (愛する) must NOT emit ungrammatical 愛できる
+    let ai = conjugate_word("愛する", "あいする", "vs-s");
+    assert!(!ai.iter().any(|r| r.japanese.contains("できる")));
+    assert!(ai
+        .iter()
+        .any(|r| r.form_name == "Khả năng" && r.japanese == "愛せる"));
+
+    // Godan verb ending in する (こする, v5r) must NOT be hijacked by する heuristic
+    let kosuru = conjugate_word("こする", "こする", "v5r");
+    assert!(kosuru
+        .iter()
+        .any(|r| r.form_name == "Lịch sự" && r.japanese == "こすります"));
+    assert!(kosuru
+        .iter()
+        .any(|r| r.form_name == "Thể て" && r.japanese == "こすって"));
+
+    // Compound adj-ix (かっこいい) must conjugate with よくない
+    let kakkoii = conjugate_word("かっこいい", "かっこいい", "adj-ix");
+    assert!(kakkoii
+        .iter()
+        .any(|r| r.form_name == "Phủ định" && r.japanese == "かっこよくない"));
+
+    // 良い with reading よい preserves よい instead of forcing いい
+    let yoi = conjugate_word("良い", "よい", "adj-ix");
+    assert!(yoi
+        .iter()
+        .any(|r| r.form_name == "Từ điển" && r.reading == "よい"));
+
+    // Yōon digraphs (ひゃ/びゃ/ぎゃ) in romaji
+    let hiyasu = conjugate_word("冷やす", "ひやす", "v5s");
+    assert_eq!(hiyasu[0].romaji, "hiyasu");
+}
+
+#[test]
+fn test_deinflect_voiced_contractions_and_nu_group() {
+    use kotojp_core::deinflect::deinflect;
+
+    assert!(deinflect("飲んじゃった")
+        .iter()
+        .any(|c| c.base_form == "飲む"));
+    assert!(deinflect("泳いじゃう")
+        .iter()
+        .any(|c| c.base_form == "泳ぐ"));
+    assert!(deinflect("読んでしまった")
+        .iter()
+        .any(|c| c.base_form == "読む"));
+    assert!(deinflect("死ねば").iter().any(|c| c.base_form == "死ぬ"));
+    assert!(deinflect("死のう").iter().any(|c| c.base_form == "死ぬ"));
+    assert!(deinflect("死にたい").iter().any(|c| c.base_form == "死ぬ"));
+}
+
+#[test]
+fn test_quiz_samples_beyond_first_1000_words() {
+    let db = Database::open(":memory:").unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+
+    let qs = db.generate_quiz(-1, "meaning", 50).unwrap();
+    assert_eq!(qs.len(), 50);
+    let mut saw_later_lesson = false;
+    for q in &qs {
+        assert_eq!(q.options[q.correct_index as usize], q.correct_answer);
+        if let Some(v) = db.get_vocab_by_id(&q.vocab_id).unwrap() {
+            if v.lesson > 20 {
+                saw_later_lesson = true;
+            }
+        }
+    }
+    assert!(
+        saw_later_lesson,
+        "all-lessons quiz must sample beyond the first 1,000 words (lessons > 20)"
+    );
+}
+
+#[test]
+fn test_dict_fts_schema_upgrade_repopulates_index() {
+    let tmp_path =
+        std::env::temp_dir().join(format!("kotojp_dict_fts_mig_{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&tmp_path);
+
+    {
+        let conn = rusqlite::Connection::open(&tmp_path).expect("create old dict db");
+        conn.execute_batch(
+            "CREATE TABLE dict_entries (
+                id TEXT PRIMARY KEY,
+                kanji TEXT NOT NULL,
+                hiragana TEXT NOT NULL,
+                hiragana_folded TEXT NOT NULL,
+                romaji TEXT NOT NULL,
+                romaji_norm TEXT NOT NULL,
+                hanviet TEXT NOT NULL,
+                hanviet_norm TEXT NOT NULL,
+                meaning_vi TEXT NOT NULL,
+                meaning_vi_norm TEXT NOT NULL,
+                meaning_en TEXT NOT NULL,
+                meaning_en_norm TEXT NOT NULL,
+                word_type TEXT NOT NULL,
+                pos_tags TEXT NOT NULL,
+                level TEXT NOT NULL,
+                pitch_accent INTEGER NOT NULL DEFAULT -1,
+                gairaigo_origin TEXT NOT NULL,
+                gairaigo_norm TEXT NOT NULL,
+                example_jp TEXT NOT NULL,
+                example_vi TEXT NOT NULL,
+                freq_rank INTEGER NOT NULL DEFAULT 0,
+                vocab_id TEXT
+            );
+            CREATE VIRTUAL TABLE dict_fts USING fts5(
+                id UNINDEXED, kanji, hiragana_folded, romaji_norm,
+                hanviet_norm, meaning_vi_norm, meaning_en_norm, gairaigo_norm
+            );
+            INSERT INTO dict_entries VALUES (
+                'd1', '選挙', 'せんきょ', 'せんきょ', 'senkyo', 'senkyo',
+                'TUYỂN CỬ', 'tuyen cu', 'bầu cử', 'bau cu', 'election', 'election',
+                'n', 'n', 'N3', 1, '', '', '', '', 10, NULL
+            );",
+        )
+        .expect("seed pre-v4.1 dict_fts");
+    }
+
+    {
+        let db = Database::open(&tmp_path.to_string_lossy()).expect("reopen upgraded db");
+        let compounds = db.find_kanji_compounds("選", 10).unwrap();
+        assert!(
+            compounds.iter().any(|e| e.kanji == "選挙"),
+            "upgraded dict_fts must be repopulated immediately"
+        );
+        let vi_hits = db.quick_lookup("bau cu", 0, 10, 0).unwrap();
+        assert!(vi_hits.entries.iter().any(|e| e.kanji == "選挙"));
+    }
+
+    let _ = std::fs::remove_file(&tmp_path);
+    let _ = std::fs::remove_file(format!("{}-wal", tmp_path.display()));
+    let _ = std::fs::remove_file(format!("{}-shm", tmp_path.display()));
+}
+
+#[test]
+fn test_dict_lookup_pagination_and_empty_kanji_deinflect() {
+    let db = Database::open(":memory:").unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    db.import_dictionary_pack_gzip(DICT_GZ).unwrap();
+
+    let page1 = db.quick_lookup("water", 0, 5, 0).unwrap().entries;
+    let page2 = db.quick_lookup("water", 0, 5, 5).unwrap().entries;
+    assert_eq!(page1.len(), 5);
+    assert!(!page2.is_empty(), "offset > 0 must not drop FTS5 matches");
+    let ids1: HashSet<&str> = page1.iter().map(|e| e.id.as_str()).collect();
+    for e in &page2 {
+        assert!(
+            !ids1.contains(e.id.as_str()),
+            "pagination duplicated {}",
+            e.id
+        );
+    }
+}
+
+#[test]
+fn test_backup_guards_canonical_vocab_and_invalid_settings() {
+    let mut db = Database::open(":memory:").unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    db.submit_review("vocab_18_01", ReviewRating::Good, 500, Some(1_700_000_000))
+        .unwrap();
+    assert!(db.can_undo_review());
+
+    // Malformed backup must NOT wipe undo stack
+    assert!(db.import_backup_json("{invalid").is_err());
+    assert!(db.can_undo_review());
+
+    let orig = db.get_vocab_by_id("vocab_18_01").unwrap().unwrap();
+    // Hostile backup attempting to hijack/delete canonical vocab & poison settings
+    let hostile = r#"{
+        "settings": [
+            {"key": "fsrs_retention", "value": "9.9", "updated_at": 9999999999999},
+            {"key": "daily_goal", "value": "-5", "updated_at": 9999999999999}
+        ],
+        "custom_vocab": [
+            {"id": "vocab_18_01", "kanji": "HACKED", "hiragana": "h", "romaji": "h", "hanviet": "", "meaning": "hacked", "word_type": "", "level": "N5", "example_jp": "", "example_vi": "", "note": "", "updated_at": 9999999999999, "deleted": false},
+            {"id": "vocab_18_02", "kanji": "X", "hiragana": "x", "romaji": "x", "hanviet": "", "meaning": "x", "word_type": "", "level": "N5", "example_jp": "", "example_vi": "", "note": "", "updated_at": 9999999999999, "deleted": true}
+        ]
+    }"#;
+    db.import_backup_json(hostile).unwrap();
+    let after = db.get_vocab_by_id("vocab_18_01").unwrap().unwrap();
+    assert_eq!(after.lesson, orig.lesson);
+    assert_eq!(after.kanji, orig.kanji);
+    assert!(db.get_setting("fsrs_retention").unwrap().is_none());
+    assert!(db.get_setting("daily_goal").unwrap().is_none());
+    assert!(!db
+        .search_vocab("選挙", orig.lesson, 0, 10)
+        .unwrap()
+        .is_empty());
+    // vocab_18_02 must remain searchable via FTS
+    let v2 = db.get_vocab_by_id("vocab_18_02").unwrap().unwrap();
+    assert!(!db
+        .search_vocab(&v2.kanji, v2.lesson, 0, 10)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn test_dashboard_and_forecast_handle_corrupt_timestamps() {
+    let mut db = Database::open(":memory:").unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    db.submit_review("vocab_18_01", ReviewRating::Good, 500, Some(1_700_000_000))
+        .unwrap();
+
+    // Test corrupt negative timestamps via backup import
+    let corrupt = r#"{
+        "cards": [
+            {"vocab_id": "vocab_18_02", "state": 2, "stability": 5.0, "difficulty": 5.0, "elapsed_days": 0, "scheduled_days": 5, "reps": 1, "lapses": 0, "due_at": 0, "last_review": 0, "is_favorite": false, "is_mastered": false, "updated_at": 100, "favorite_updated_at": 0},
+            {"vocab_id": "vocab_18_03", "state": 2, "stability": 5.0, "difficulty": 5.0, "elapsed_days": 0, "scheduled_days": 5, "reps": 1, "lapses": 0, "due_at": 9223372036854775000, "last_review": 0, "is_favorite": false, "is_mastered": false, "updated_at": 100, "favorite_updated_at": 0}
+        ],
+        "review_logs": [
+            {"id": "bad_log", "vocab_id": "vocab_18_01", "rating": 3, "state_before": 0, "elapsed_days": 0, "scheduled_days": 1, "reviewed_at": -100, "duration_ms": 100}
+        ]
+    }"#;
+    db.import_backup_json(corrupt).unwrap();
+    let stats = db.get_dashboard_stats(Some(1_700_000_000)).unwrap();
+    assert!(stats.due_count >= 1);
+    let fc = db.get_review_forecast(7).unwrap();
+    assert_eq!(fc.len(), 7);
+    assert!(
+        fc[0].count >= 1,
+        "due_at=0/invalid overdue cards must be counted on day 0"
+    );
+}
+
+#[test]
+fn test_v5_jlpt_scoped_due_cards_quiz_and_quick_lookup() {
+    let mut db = Database::open(":memory:").unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    db.import_dictionary_pack_gzip(DICT_GZ).unwrap();
+
+    // 1. get_due_cards_by_level filters strictly by JLPT level for N5..N1
+    let n5_due = db.get_due_cards_by_level("N5", -1, 15, 20, None).unwrap();
+    assert_eq!(n5_due.len(), 15);
+    assert!(n5_due.iter().all(|v| v.level == "N5"));
+
+    let n3_due = db.get_due_cards_by_level("n3", -1, 12, 20, None).unwrap();
+    assert_eq!(n3_due.len(), 12);
+    assert!(n3_due.iter().all(|v| v.level == "N3"));
+
+    // Mark an N3 card due and verify due review cards respect JLPT level filter
+    let past = 1_700_000_000i64;
+    let future = past + 30 * 86_400;
+    db.submit_review(&n3_due[0].id, ReviewRating::Good, 500, Some(past))
+        .unwrap();
+    let n5_only = db
+        .get_due_cards_by_level("N5", -1, 5, 20, Some(future))
+        .unwrap();
+    assert!(n5_only.iter().all(|v| v.level == "N5"));
+    assert!(!n5_only.iter().any(|v| v.id == n3_due[0].id));
+
+    let n3_only = db
+        .get_due_cards_by_level("N3", -1, 5, 20, Some(future))
+        .unwrap();
+    assert!(n3_only.iter().any(|v| v.id == n3_due[0].id));
+    assert!(n3_only.iter().all(|v| v.level == "N3"));
+
+    // "", "ALL", "BEGINNER" behave as unfiltered across levels
+    for all_lvl in ["", "ALL", "BEGINNER"] {
+        let cards = db
+            .get_due_cards_by_level(all_lvl, -1, 5, 20, Some(future))
+            .unwrap();
+        assert!(cards.iter().any(|v| v.id == n3_due[0].id));
+    }
+
+    // 2. generate_quiz_by_level scopes questions to requested level
+    for mode in ["meaning", "reading", "listening", "fill_blank"] {
+        let qs = db.generate_quiz_by_level("N5", -1, mode, 10).unwrap();
+        assert!(!qs.is_empty(), "N5 quiz mode {mode} should not be empty");
+        for q in &qs {
+            assert_eq!(q.options.len(), 4);
+            let uniq: HashSet<&String> = q.options.iter().collect();
+            assert_eq!(uniq.len(), 4);
+            assert_eq!(q.options[q.correct_index as usize], q.correct_answer);
+            let entry = db.get_vocab_by_id(&q.vocab_id).unwrap().unwrap();
+            assert_eq!(entry.level, "N5");
+        }
+    }
+    let beginner_qs = db
+        .generate_quiz_by_level("BEGINNER", -1, "meaning", 8)
+        .unwrap();
+    assert_eq!(beginner_qs.len(), 8);
+
+    // 3. quick_lookup_with_level filters dictionary results by JLPT level
+    let n5_browse = db.quick_lookup_with_level("", 0, -1, "N5", 25, 0).unwrap();
+    assert!(!n5_browse.entries.is_empty());
+    assert!(n5_browse.entries.iter().all(|e| e.level == "N5"));
+
+    let n3_search = db
+        .quick_lookup_with_level("senkyo", 0, -1, "N3", 20, 0)
+        .unwrap();
+    assert!(n3_search.entries.iter().any(|e| e.kanji == "選挙"));
+    assert!(n3_search.entries.iter().all(|e| e.level == "N3"));
+
+    let n5_miss = db
+        .quick_lookup_with_level("senkyo", 0, -1, "N5", 20, 0)
+        .unwrap();
+    assert!(!n5_miss.entries.iter().any(|e| e.kanji == "選挙"));
+
+    let all_search = db
+        .quick_lookup_with_level("senkyo", 0, -1, "ALL", 20, 0)
+        .unwrap();
+    assert!(all_search.entries.iter().any(|e| e.kanji == "選挙"));
+}
+
+#[test]
+fn test_v5_grammar_mastery_quiz_and_lww_backup_merge() {
+    let mut db_a = Database::open(":memory:").unwrap();
+    let mut db_b = Database::open(":memory:").unwrap();
+    let g_count = db_a.import_grammar_pack_gzip(GRAMMAR_GZ).unwrap();
+    db_b.import_grammar_pack_gzip(GRAMMAR_GZ).unwrap();
+    assert!(g_count >= 150);
+
+    // Empty grammar_id rejected
+    assert!(db_a.toggle_grammar_mastered("   ").is_err());
+
+    let n5_list = db_a.search_grammar("", "N5", 20).unwrap();
+    assert!(n5_list.len() >= 2);
+    let g1 = n5_list[0].id.clone();
+    let g2 = n5_list[1].id.clone();
+
+    // Toggle mastery on/off
+    assert!(db_a.toggle_grammar_mastered(&g1).unwrap());
+    assert!(db_a.toggle_grammar_mastered(&g2).unwrap());
+    let mastered = db_a.list_mastered_grammar_ids().unwrap();
+    assert_eq!(mastered.len(), 2);
+    assert!(mastered.contains(&g1));
+    assert!(mastered.contains(&g2));
+
+    assert!(!db_a.toggle_grammar_mastered(&g2).unwrap());
+    assert_eq!(db_a.list_mastered_grammar_ids().unwrap(), vec![g1.clone()]);
+
+    // Generate grammar quiz (scoped by level & all)
+    let n5_quiz = db_a.generate_grammar_quiz("N5", 10).unwrap();
+    assert_eq!(n5_quiz.len(), 10);
+    let n5_ids: HashSet<String> = db_a
+        .search_grammar("", "N5", 300)
+        .unwrap()
+        .into_iter()
+        .map(|g| g.id)
+        .collect();
+    for q in &n5_quiz {
+        assert_eq!(q.mode, "grammar");
+        assert!(n5_ids.contains(&q.vocab_id));
+        assert!(!q.prompt.trim().is_empty());
+        assert!(!q.sub_prompt.trim().is_empty());
+        assert_eq!(q.options.len(), 4);
+        let uniq: HashSet<&String> = q.options.iter().collect();
+        assert_eq!(uniq.len(), 4);
+        assert_eq!(q.options[q.correct_index as usize], q.correct_answer);
+    }
+
+    let all_quiz = db_a.generate_grammar_quiz("ALL", 12).unwrap();
+    assert_eq!(all_quiz.len(), 12);
+
+    // LWW backup merge: A -> B propagates mastered g1
+    let snap_a = db_a.export_backup_json().unwrap();
+    assert!(snap_a.contains("grammar_progress"));
+    db_b.import_backup_json(&snap_a).unwrap();
+    assert_eq!(db_b.list_mastered_grammar_ids().unwrap(), vec![g1.clone()]);
+
+    // Newer unmaster on B propagates to A; older snap_a does NOT overwrite B
+    std::thread::sleep(std::time::Duration::from_millis(15));
+    assert!(!db_b.toggle_grammar_mastered(&g1).unwrap());
+    assert!(db_b.toggle_grammar_mastered(&g2).unwrap());
+    let snap_b = db_b.export_backup_json().unwrap();
+
+    db_a.import_backup_json(&snap_b).unwrap();
+    assert_eq!(db_a.list_mastered_grammar_ids().unwrap(), vec![g2.clone()]);
+
+    // Re-importing older snap_a must NOT revert g1 or g2
+    db_a.import_backup_json(&snap_a).unwrap();
+    assert_eq!(db_a.list_mastered_grammar_ids().unwrap(), vec![g2.clone()]);
+
+    // Backward compatibility: legacy v3/v4 backup without `grammar_progress` field
+    let legacy_v4 = r#"{"device_id":"old_dev","exported_at":1700000000000,"cards":[],"review_logs":[],"settings":[]}"#;
+    db_a.import_backup_json(legacy_v4).unwrap();
+    assert_eq!(db_a.list_mastered_grammar_ids().unwrap(), vec![g2]);
+}
+
+#[test]
+fn test_v5_kana_chart_counts_and_scripts() {
+    let hira = kotojp_core::list_kana_chart("hiragana".into());
+    let kata = kotojp_core::list_kana_chart("katakana".into());
+    let all = kotojp_core::list_kana_chart("all".into());
+
+    assert_eq!(hira.len(), 71, "expected 46 basic + 25 dakuten hiragana");
+    assert_eq!(kata.len(), 71, "expected 46 basic + 25 dakuten katakana");
+    assert_eq!(all.len(), 142, "expected 142 total kana items");
+
+    let mut hira_set = HashSet::new();
+    for item in &hira {
+        assert_eq!(item.script, "hiragana");
+        assert!(
+            hira_set.insert(item.kana.clone()),
+            "duplicate hiragana: {}",
+            item.kana
+        );
+        assert!(!item.romaji.trim().is_empty());
+        assert!(!item.group_name.trim().is_empty());
+        assert!(!item.mnemonic_vi.trim().is_empty());
+    }
+
+    let mut kata_set = HashSet::new();
+    for item in &kata {
+        assert_eq!(item.script, "katakana");
+        assert!(
+            kata_set.insert(item.kana.clone()),
+            "duplicate katakana: {}",
+            item.kana
+        );
+        assert!(!item.romaji.trim().is_empty());
+        assert!(!item.group_name.trim().is_empty());
+        assert!(!item.mnemonic_vi.trim().is_empty());
+    }
+
+    assert!(hira_set.contains("あ") && hira_set.contains("ん") && hira_set.contains("ぽ"));
+    assert!(kata_set.contains("ア") && kata_set.contains("ン") && kata_set.contains("ポ"));
+    assert_eq!(kotojp_core::list_kana_chart("HIRAGANA".into()).len(), 71);
+    assert_eq!(kotojp_core::list_kana_chart("".into()).len(), 142);
+}
+
+#[test]
+fn test_v5_anki_tsv_export_and_sanitization() {
+    let mut db = Database::open(":memory:").unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+
+    // Scoped export by JLPT level
+    let n5_tsv = db.export_anki_tsv("N5", -1).unwrap();
+    let lines: Vec<&str> = n5_tsv.lines().collect();
+    assert_eq!(
+        lines[0],
+        "Kanji\tHiragana\tRomaji\tHanViet\tMeaningVi\tExampleJp\tExampleVi\tTags"
+    );
+    assert!(lines.len() > 600);
+    for line in &lines[1..] {
+        let cols: Vec<&str> = line.split('\t').collect();
+        assert_eq!(cols.len(), 8, "TSV row must have 8 columns: {line}");
+        assert!(cols[7].contains("JLPT_N5"));
+        assert!(!line.contains('\r'));
+    }
+
+    // Lesson-scoped export
+    let l1_tsv = db.export_anki_tsv("ALL", 1).unwrap();
+    let l1_lines: Vec<&str> = l1_tsv.lines().collect();
+    let l1_count = db.search_vocab("", 1, 0, 500).unwrap().len();
+    assert_eq!(l1_lines.len(), l1_count + 1);
+
+    // Sanitization test with tabs, CR, LF inside custom vocab imported via backup
+    let dirty_backup = r#"{
+        "custom_vocab": [{
+            "id": "custom_dirty_tsv",
+            "kanji": "試験\t単語",
+            "hiragana": "しけん\nたんご",
+            "romaji": "shiken\r\ntango",
+            "hanviet": "THÍ\tNGHIỆM",
+            "meaning": "từ\tkiểm tra\nnhiều dòng",
+            "word_type": "Danh từ",
+            "level": "N5",
+            "example_jp": "これは\tテスト\r\nです。",
+            "example_vi": "Đây là\nbài\ttest.",
+            "note": "",
+            "updated_at": 1700000000000,
+            "deleted": false
+        }]
+    }"#;
+    db.import_backup_json(dirty_backup).unwrap();
+
+    let custom_tsv = db.export_anki_tsv("", 0).unwrap();
+    let c_lines: Vec<&str> = custom_tsv.lines().collect();
+    assert_eq!(
+        c_lines.len(),
+        2,
+        "embedded newlines must be sanitized into a single TSV row: {custom_tsv}"
+    );
+    let cols: Vec<&str> = c_lines[1].split('\t').collect();
+    assert_eq!(cols.len(), 8);
+    assert_eq!(cols[0], "試験 単語");
+    assert_eq!(cols[1], "しけん たんご");
+    assert_eq!(cols[2], "shiken tango");
+    assert_eq!(cols[3], "THÍ NGHIỆM");
+    assert_eq!(cols[4], "từ kiểm tra nhiều dòng");
+    assert_eq!(cols[5], "これは テスト です。");
+    assert_eq!(cols[6], "Đây là bài test.");
+    assert_eq!(cols[7], "KotoJP JLPT_N5 Mined");
+}
+
+#[test]
+fn test_v5_consumer_syncable_settings_and_pack_versions() {
+    use kotojp_core::db::{is_syncable_setting, is_valid_sync_setting};
+
+    for key in [
+        "target_jlpt_level",
+        "reminder_hour",
+        "reminder_minute",
+        "audio_online_fallback",
+    ] {
+        assert!(is_syncable_setting(key), "{key} must be syncable");
+    }
+
+    // target_jlpt_level validation
+    for ok in ["", "ALL", "BEGINNER", "N5", "N4", "N3", "N2", "N1"] {
+        assert!(is_valid_sync_setting("target_jlpt_level", ok));
+    }
+    for bad in ["N6", "n5", "N0", "EXPERT"] {
+        assert!(!is_valid_sync_setting("target_jlpt_level", bad));
+    }
+
+    // reminder_hour validation (0..=23)
+    assert!(is_valid_sync_setting("reminder_hour", "0"));
+    assert!(is_valid_sync_setting("reminder_hour", "23"));
+    assert!(!is_valid_sync_setting("reminder_hour", "-1"));
+    assert!(!is_valid_sync_setting("reminder_hour", "24"));
+    assert!(!is_valid_sync_setting("reminder_hour", "noon"));
+
+    // reminder_minute validation (0..=59)
+    assert!(is_valid_sync_setting("reminder_minute", "0"));
+    assert!(is_valid_sync_setting("reminder_minute", "59"));
+    assert!(!is_valid_sync_setting("reminder_minute", "-1"));
+    assert!(!is_valid_sync_setting("reminder_minute", "60"));
+    assert!(!is_valid_sync_setting("reminder_minute", "half"));
+
+    // audio_online_fallback validation ("0" | "1")
+    assert!(is_valid_sync_setting("audio_online_fallback", "0"));
+    assert!(is_valid_sync_setting("audio_online_fallback", "1"));
+    assert!(!is_valid_sync_setting("audio_online_fallback", "2"));
+    assert!(!is_valid_sync_setting("audio_online_fallback", "true"));
+
+    // Roundtrip sync of valid consumer settings & rejection of invalid values
+    let src = Database::open(":memory:").unwrap();
+    src.set_setting("target_jlpt_level", "N4").unwrap();
+    src.set_setting("reminder_hour", "20").unwrap();
+    src.set_setting("reminder_minute", "30").unwrap();
+    src.set_setting("audio_online_fallback", "1").unwrap();
+    let exported = src.export_backup_json().unwrap();
+
+    let mut dst = Database::open(":memory:").unwrap();
+    dst.import_backup_json(&exported).unwrap();
+    assert_eq!(
+        dst.get_setting("target_jlpt_level").unwrap().as_deref(),
+        Some("N4")
+    );
+    assert_eq!(
+        dst.get_setting("reminder_hour").unwrap().as_deref(),
+        Some("20")
+    );
+    assert_eq!(
+        dst.get_setting("reminder_minute").unwrap().as_deref(),
+        Some("30")
+    );
+    assert_eq!(
+        dst.get_setting("audio_online_fallback").unwrap().as_deref(),
+        Some("1")
+    );
+
+    let hostile = r#"{
+        "settings": [
+            {"key": "target_jlpt_level", "value": "N9", "updated_at": 9999999999999},
+            {"key": "reminder_hour", "value": "25", "updated_at": 9999999999999},
+            {"key": "reminder_minute", "value": "75", "updated_at": 9999999999999},
+            {"key": "audio_online_fallback", "value": "yes", "updated_at": 9999999999999}
+        ]
+    }"#;
+    dst.import_backup_json(hostile).unwrap();
+    assert_eq!(
+        dst.get_setting("target_jlpt_level").unwrap().as_deref(),
+        Some("N4")
+    );
+    assert_eq!(
+        dst.get_setting("reminder_hour").unwrap().as_deref(),
+        Some("20")
+    );
+    assert_eq!(
+        dst.get_setting("reminder_minute").unwrap().as_deref(),
+        Some("30")
+    );
+    assert_eq!(
+        dst.get_setting("audio_online_fallback").unwrap().as_deref(),
+        Some("1")
+    );
+
+    // Dataset pack version constants
+    assert_eq!(
+        kotojp_core::vocab_dataset_version(),
+        "2026-12-27-v4.1.0-n5-n1-themed-gz"
+    );
+    assert_eq!(
+        kotojp_core::dict_pack_version(),
+        "2026-12-27-jmdict-vi-23k-kvg-v41"
+    );
+    assert_eq!(
+        kotojp_core::grammar_pack_version(),
+        "2026-12-27-grammar-vi-150-v41"
+    );
+
+    // KotoJpCore UniFFI facade smoke test
+    let core = kotojp_core::KotoJpCore::open(":memory:".into()).unwrap();
+    core.import_vocab_json_gzip(VOCAB_GZ.to_vec()).unwrap();
+    core.import_grammar_pack_gzip(GRAMMAR_GZ.to_vec()).unwrap();
+    assert!(!core
+        .get_due_cards_by_level("N5".into(), -1, 5, 10)
+        .unwrap()
+        .is_empty());
+    assert!(!core
+        .generate_quiz_by_level("N5".into(), -1, "meaning".into(), 5)
+        .unwrap()
+        .is_empty());
+    assert!(!core
+        .generate_grammar_quiz("N5".into(), 5)
+        .unwrap()
+        .is_empty());
+    assert!(core.toggle_grammar_mastered("gram_test_1".into()).unwrap());
+    assert_eq!(
+        core.list_mastered_grammar_ids().unwrap(),
+        vec!["gram_test_1".to_string()]
+    );
+    assert!(core
+        .export_anki_tsv("N5".into(), -1)
+        .unwrap()
+        .starts_with("Kanji\tHiragana\t"));
 }

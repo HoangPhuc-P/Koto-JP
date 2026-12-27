@@ -20,7 +20,8 @@ object ApkInstaller {
             if (dir.exists()) {
                 dir.listFiles()?.forEach { it.delete() }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            runCatching { android.util.Log.w("ApkInstaller", "cleanupUpdateCache failed", e) }
         }
     }
 
@@ -54,8 +55,8 @@ object ApkInstaller {
             return Result.failure(IllegalStateException("Tệp cập nhật tải về bị lỗi hoặc không tồn tại."))
         }
         val magic = ByteArray(2)
-        apkFile.inputStream().use { it.read(magic) }
-        if (magic[0] != 0x50.toByte() || magic[1] != 0x4B.toByte()) {
+        val magicRead = apkFile.inputStream().use { it.read(magic) }
+        if (magicRead != 2 || magic[0] != 0x50.toByte() || magic[1] != 0x4B.toByte()) {
             return Result.failure(IllegalStateException("Tệp tải về không hợp lệ. Vui lòng thử lại."))
         }
 
@@ -137,7 +138,8 @@ object ApkInstaller {
                 }
                 if (abis.isEmpty()) true else Build.SUPPORTED_ABIS.any { it in abis }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            runCatching { android.util.Log.w("ApkInstaller", "ABI inspect failed", e) }
             false
         }
     }

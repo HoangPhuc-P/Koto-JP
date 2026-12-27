@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCase
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +19,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -35,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,9 +77,11 @@ fun QrScannerSheet(
     }
     var scanError by remember { mutableStateOf("") }
 
+    var manualPairingUri by remember { mutableStateOf("") }
     var manualIpPort by remember { mutableStateOf("") }
     var manualPin by remember { mutableStateOf("") }
     var manualKey by remember { mutableStateOf("") }
+    var manualFp by remember { mutableStateOf("") }
 
     val permLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -98,6 +104,7 @@ fun QrScannerSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -132,8 +139,10 @@ fun QrScannerSheet(
                             if (parsed != null) {
                                 onParamsReady(parsed)
                                 onDismiss()
+                                true
                             } else {
                                 scanError = "Mã QR không phải mã đồng bộ KotoJP hợp lệ."
+                                false
                             }
                         }
                     )
@@ -151,9 +160,16 @@ fun QrScannerSheet(
                 }
             } else {
                 Text(
-                    "Nhập thông tin hiển thị trong khung Đồng bộ QR trên máy tính:",
+                    "Dán mã ghép nối sao chép từ nút \"Sao chép mã ghép nối\" trên PC (hoặc nhập từng trường bên dưới):",
                     fontSize = 12.5.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = manualPairingUri,
+                    onValueChange = { manualPairingUri = it.trim() },
+                    label = { Text("Dán mã ghép nối (kotojp://sync?...)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = manualIpPort,
@@ -176,8 +192,25 @@ fun QrScannerSheet(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedTextField(
+                    value = manualFp,
+                    onValueChange = { manualFp = it.trim() },
+                    label = { Text("Mã xác thực (từ màn hình PC)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Button(
                     onClick = {
+                        if (manualPairingUri.isNotBlank()) {
+                            val parsed = LanSyncClient.parseQrUri(manualPairingUri)
+                            if (parsed == null) {
+                                scanError = "Mã ghép nối không hợp lệ. Hãy sao chép lại từ KotoJP PC."
+                                return@Button
+                            }
+                            onParamsReady(parsed)
+                            onDismiss()
+                            return@Button
+                        }
                         val parts = manualIpPort.trim().split(':')
                         val ip = parts.getOrNull(0)?.trim().orEmpty()
                         val port = parts.getOrNull(1)?.trim()?.toIntOrNull()
@@ -185,11 +218,15 @@ fun QrScannerSheet(
                             scanError = "Địa chỉ IP LAN hoặc cổng không hợp lệ."
                             return@Button
                         }
-                        if (manualPin.length != 6 || manualKey.length < 32) {
-                            scanError = "Hãy nhập đủ mã PIN 6 số và khóa đồng bộ."
+                        if (manualPin.length != 6 || !LanSyncClient.isValidPin(manualPin) || !LanSyncClient.isValidSyncKey(manualKey)) {
+                            scanError = "Hãy nhập đủ mã PIN 6 số và khóa đồng bộ hợp lệ."
                             return@Button
                         }
-                        onParamsReady(SyncQrParams(listOf(ip), port, manualKey, manualPin, "PC"))
+                        if (LanSyncClient.decodeCertFingerprint(manualFp) == null) {
+                            scanError = "Mã xác thực không hợp lệ."
+                            return@Button
+                        }
+                        onParamsReady(SyncQrParams(listOf(ip), port, manualKey, manualPin, manualFp, "PC"))
                         onDismiss()
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -214,12 +251,17 @@ fun QrScannerSheet(
 @Composable
 private fun CameraQrPreview(
     modifier: Modifier = Modifier,
-    onQrDecoded: (String) -> Unit
+    onQrDecoded: (String) -> Boolean
 ) {
-    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val currentOnQrDecoded by rememberUpdatedState(onQrDecoded)
     val handled = remember { AtomicBoolean(false) }
+    val disposed = remember { AtomicBoolean(false) }
+    val lastInvalidAtMs = remember { java.util.concurrent.atomic.AtomicLong(0L) }
     val executor = remember { Executors.newSingleThreadExecutor() }
+    val cameraProviderRef = remember { java.util.concurrent.atomic.AtomicReference<ProcessCameraProvider?>(null) }
+    val analysisRef = remember { java.util.concurrent.atomic.AtomicReference<ImageAnalysis?>(null) }
+    val boundUseCasesRef = remember { java.util.concurrent.atomic.AtomicReference<Array<UseCase>?>(null) }
     val reader = remember {
         MultiFormatReader().apply {
             setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE)))
@@ -227,7 +269,16 @@ private fun CameraQrPreview(
     }
 
     DisposableEffect(Unit) {
-        onDispose { executor.shutdown() }
+        onDispose {
+            disposed.set(true)
+            analysisRef.getAndSet(null)?.clearAnalyzer()
+            val provider = cameraProviderRef.getAndSet(null)
+            val useCases = boundUseCasesRef.getAndSet(null)
+            if (provider != null && useCases != null) {
+                runCatching { provider.unbind(*useCases) }
+            }
+            executor.shutdown()
+        }
     }
 
     AndroidView(
@@ -236,8 +287,10 @@ private fun CameraQrPreview(
             val previewView = PreviewView(ctx)
             val providerFuture = ProcessCameraProvider.getInstance(ctx)
             providerFuture.addListener({
+                if (disposed.get()) return@addListener
                 try {
                     val provider = providerFuture.get()
+                    if (disposed.get()) return@addListener
                     val preview = Preview.Builder().build().also {
                         it.surfaceProvider = previewView.surfaceProvider
                     }
@@ -247,26 +300,44 @@ private fun CameraQrPreview(
                         .also { ia ->
                             ia.setAnalyzer(executor) { imageProxy ->
                                 try {
-                                    if (!handled.get()) {
+                                    if (!disposed.get() && !handled.get()) {
                                         val plane = imageProxy.planes[0]
                                         val buffer = plane.buffer
                                         val data = ByteArray(buffer.remaining())
                                         buffer.get(data)
+                                        val rowStride = plane.rowStride
+                                        val width = imageProxy.width
+                                        val height = imageProxy.height
+                                        val dataWidth = if (rowStride >= width && data.size >= rowStride * (height - 1) + width) {
+                                            rowStride
+                                        } else {
+                                            width
+                                        }
                                         val source = PlanarYUVLuminanceSource(
                                             data,
-                                            imageProxy.width,
-                                            imageProxy.height,
+                                            dataWidth,
+                                            height,
                                             0,
                                             0,
-                                            imageProxy.width,
-                                            imageProxy.height,
+                                            width,
+                                            height,
                                             false
                                         )
                                         val bitmap = BinaryBitmap(HybridBinarizer(source))
                                         val result = reader.decodeWithState(bitmap)
                                         val text = result?.text
-                                        if (!text.isNullOrBlank() && handled.compareAndSet(false, true)) {
-                                            previewView.post { onQrDecoded(text) }
+                                        if (!text.isNullOrBlank()) {
+                                            val now = System.currentTimeMillis()
+                                            if (now - lastInvalidAtMs.get() >= 1000L && handled.compareAndSet(false, true)) {
+                                                previewView.post {
+                                                    if (disposed.get()) return@post
+                                                    val accepted = currentOnQrDecoded(text)
+                                                    if (!accepted) {
+                                                        lastInvalidAtMs.set(System.currentTimeMillis())
+                                                        handled.set(false)
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 } catch (_: Exception) {
@@ -277,14 +348,18 @@ private fun CameraQrPreview(
                                 }
                             }
                         }
+                    cameraProviderRef.set(provider)
+                    analysisRef.set(analysis)
+                    val useCases = arrayOf<UseCase>(preview, analysis)
+                    boundUseCasesRef.set(useCases)
                     provider.unbindAll()
                     provider.bindToLifecycle(
                         lifecycleOwner,
                         CameraSelector.DEFAULT_BACK_CAMERA,
-                        preview,
-                        analysis
+                        *useCases
                     )
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    runCatching { android.util.Log.w("QrScannerSheet", "camera bind failed", e) }
                 }
             }, ContextCompat.getMainExecutor(ctx))
             previewView

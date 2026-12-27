@@ -1,0 +1,156 @@
+import XCTest
+@testable import KotoJP
+
+final class KotoJPTests: XCTestCase {
+
+    // MARK: - LanSyncClient: RFC1918 Private IPv4 Validation
+
+    func testPrivateIPv4AcceptsRfc1918Ranges() {
+        XCTAssertTrue(LanSyncClient.isPrivateIPv4("10.0.0.1"))
+        XCTAssertTrue(LanSyncClient.isPrivateIPv4("10.255.255.254"))
+        XCTAssertTrue(LanSyncClient.isPrivateIPv4("172.16.0.1"))
+        XCTAssertTrue(LanSyncClient.isPrivateIPv4("172.31.255.254"))
+        XCTAssertTrue(LanSyncClient.isPrivateIPv4("192.168.0.1"))
+        XCTAssertTrue(LanSyncClient.isPrivateIPv4("192.168.1.105"))
+    }
+
+    func testPrivateIPv4RejectsPublicLoopbackAndMalformed() {
+        XCTAssertFalse(LanSyncClient.isPrivateIPv4("8.8.8.8"))
+        XCTAssertFalse(LanSyncClient.isPrivateIPv4("1.1.1.1"))
+        XCTAssertFalse(LanSyncClient.isPrivateIPv4("127.0.0.1"))
+        XCTAssertFalse(LanSyncClient.isPrivateIPv4("172.15.0.1"))
+        XCTAssertFalse(LanSyncClient.isPrivateIPv4("172.32.0.1"))
+        XCTAssertFalse(LanSyncClient.isPrivateIPv4("192.167.1.1"))
+        XCTAssertFalse(LanSyncClient.isPrivateIPv4("192.168.1.256"))
+        XCTAssertFalse(LanSyncClient.isPrivateIPv4("192.168.1"))
+        XCTAssertFalse(LanSyncClient.isPrivateIPv4("evil.com"))
+        XCTAssertFalse(LanSyncClient.isPrivateIPv4(""))
+    }
+
+    // MARK: - LanSyncClient: PIN, Sync Key, Cert Fingerprint
+
+    func testPinValidation() {
+        XCTAssertTrue(LanSyncClient.isValidPin("000000"))
+        XCTAssertTrue(LanSyncClient.isValidPin("482910"))
+        XCTAssertFalse(LanSyncClient.isValidPin("12345"))
+        XCTAssertFalse(LanSyncClient.isValidPin("1234567"))
+        XCTAssertFalse(LanSyncClient.isValidPin("12345a"))
+        XCTAssertFalse(LanSyncClient.isValidPin(""))
+    }
+
+    func testSyncKeyAndFingerprintValidation() {
+        let bytes32 = Data((0..<32).map { UInt8($0) })
+        let stdB64 = bytes32.base64EncodedString()
+        let urlB64 = stdB64
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+
+        XCTAssertTrue(LanSyncClient.isValidSyncKey(stdB64))
+        XCTAssertTrue(LanSyncClient.isValidSyncKey(urlB64))
+        XCTAssertEqual(LanSyncClient.decodeCertFingerprint(urlB64), bytes32)
+
+        let shortB64 = Data([1, 2, 3, 4]).base64EncodedString()
+        XCTAssertFalse(LanSyncClient.isValidSyncKey(shortB64))
+        XCTAssertNil(LanSyncClient.decodeCertFingerprint(shortB64))
+        XCTAssertNil(LanSyncClient.decodeCertFingerprint("not-base64!!!"))
+    }
+
+    func testParseQrUriValidAndFiltersPublicIps() {
+        let keyBytes = Data(repeating: 0xAB, count: 32)
+        let fpBytes = Data(repeating: 0xCD, count: 32)
+        let keyUrl = keyBytes.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        let fpUrl = fpBytes.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+
+        let uri = "kotojp://sync?v=2&ips=8.8.8.8,192.168.1.42,10.0.0.9&port=48123&key=\(keyUrl)&pin=654321&fp=\(fpUrl)&host=MY-PC"
+        let parsed = LanSyncClient.parseQrUri(uri)
+
+        XCTAssertNotNil(parsed)
+        XCTAssertEqual(parsed?.ips, ["192.168.1.42", "10.0.0.9"])
+        XCTAssertEqual(parsed?.port, 48123)
+        XCTAssertEqual(parsed?.pin, "654321")
+        XCTAssertEqual(parsed?.host, "MY-PC")
+    }
+
+    func testParseQrUriRejectsInvalidSchemeVersionPortOrMissingFp() {
+        let keyUrl = Data(repeating: 0x11, count: 32).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        let fpUrl = Data(repeating: 0x22, count: 32).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+
+        // Wrong scheme
+        XCTAssertNil(LanSyncClient.parseQrUri("https://sync?v=2&ips=192.168.1.2&port=8080&key=\(keyUrl)&pin=123456&fp=\(fpUrl)"))
+        // Unsupported version
+        XCTAssertNil(LanSyncClient.parseQrUri("kotojp://sync?v=99&ips=192.168.1.2&port=8080&key=\(keyUrl)&pin=123456&fp=\(fpUrl)"))
+        // Only public IPs
+        XCTAssertNil(LanSyncClient.parseQrUri("kotojp://sync?v=2&ips=1.2.3.4&port=8080&key=\(keyUrl)&pin=123456&fp=\(fpUrl)"))
+        // Missing fp
+        XCTAssertNil(LanSyncClient.parseQrUri("kotojp://sync?v=2&ips=192.168.1.2&port=8080&key=\(keyUrl)&pin=123456"))
+        // Out of range port
+        XCTAssertNil(LanSyncClient.parseQrUri("kotojp://sync?v=2&ips=192.168.1.2&port=70000&key=\(keyUrl)&pin=123456&fp=\(fpUrl)"))
+    }
+
+    func testConstantTimeEqual() {
+        let a = Data([1, 2, 3, 4])
+        let b = Data([1, 2, 3, 4])
+        let c = Data([1, 2, 3, 5])
+        XCTAssertTrue(LanSyncClient.constantTimeEqual(a, b))
+        XCTAssertFalse(LanSyncClient.constantTimeEqual(a, c))
+        XCTAssertFalse(LanSyncClient.constantTimeEqual(a, Data([1, 2])))
+    }
+
+    // MARK: - KanjiSvgParser Tests
+
+    func testKanjiSvgParserParsesCompactKanjiVgPaths() {
+        // Real KanjiVG-style strokes with compact signed numbers & relative cubic/smooth commands
+        let samplePaths = """
+        M18.75,36.64c1.38,0.45,3.91,0.57,5.28,0.45c11.72-1.02,43.09-4.72,58.09-5.04c2.3-0.05,3.68,0.22,4.83,0.44
+        M52.5,14.25c0.94,0.94,1.25,2.25,1.25,3.75s-0.25,65.5-0.25,75.25
+        M30,50L70,50H80V75Q60,85,40,75T20,75Z
+        """
+        let strokes = KanjiSvgParser.parseAll(samplePaths)
+        XCTAssertEqual(strokes.count, 3)
+
+        XCTAssertEqual(strokes[0].startPoint.x, 18.75, accuracy: 0.01)
+        XCTAssertEqual(strokes[0].startPoint.y, 36.64, accuracy: 0.01)
+        XCTAssertFalse(strokes[0].path.isEmpty)
+
+        XCTAssertEqual(strokes[1].startPoint.x, 52.5, accuracy: 0.01)
+        XCTAssertEqual(strokes[1].startPoint.y, 14.25, accuracy: 0.01)
+        XCTAssertFalse(strokes[1].path.isEmpty)
+
+        XCTAssertEqual(strokes[2].startPoint.x, 30.0, accuracy: 0.01)
+        XCTAssertEqual(strokes[2].startPoint.y, 50.0, accuracy: 0.01)
+        XCTAssertFalse(strokes[2].path.isEmpty)
+    }
+
+    func testKanjiSvgParserHandlesEmptyAndInvalidInput() {
+        XCTAssertTrue(KanjiSvgParser.parseAll("").isEmpty)
+        XCTAssertNil(KanjiSvgParser.parseStroke("   "))
+        XCTAssertNil(KanjiSvgParser.parseStroke("L10,20"))
+    }
+
+    // MARK: - PitchAccentView Mora & Contour Tests
+
+    func testPitchAccentMoraSplittingAndLevels() {
+        XCTAssertEqual(PitchAccentView.splitMorae("きょうと"), ["きょ", "う", "と"])
+        XCTAssertEqual(PitchAccentView.splitMorae("しゃしん"), ["しゃ", "し", "ん"])
+
+        // Heiban [0]: L H H (particle H)
+        XCTAssertEqual(PitchAccentView.pitchLevels(moraCount: 3, accent: 0), [false, true, true, true])
+        // Atamadaka [1]: H L L (particle L)
+        XCTAssertEqual(PitchAccentView.pitchLevels(moraCount: 3, accent: 1), [true, false, false, false])
+        // Nakadaka [2]: L H L (particle L)
+        XCTAssertEqual(PitchAccentView.pitchLevels(moraCount: 3, accent: 2), [false, true, false, false])
+    }
+}

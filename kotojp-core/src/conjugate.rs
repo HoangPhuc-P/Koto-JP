@@ -20,10 +20,49 @@ pub fn conjugate_word(surface: &str, reading: &str, pos_tags: &str) -> Vec<Conju
         .collect();
     let has = |prefix: &str| tags.iter().any(|t| *t == prefix || t.starts_with(prefix));
 
-    // Irregular する / compound 〜する
+    // Special する verbs (vs-s, e.g. 愛する, 達する) — do NOT emit ungrammatical 〜できる
+    if has("vs-s") && s.ends_with("する") && r.ends_with("する") {
+        let stem_s = s.strip_suffix("する").unwrap_or(s);
+        let stem_r = r.strip_suffix("する").unwrap_or(r);
+        return vec![
+            row("Từ điển", format!("{stem_s}する"), format!("{stem_r}する")),
+            row(
+                "Lịch sự",
+                format!("{stem_s}します"),
+                format!("{stem_r}します"),
+            ),
+            row(
+                "Phủ định",
+                format!("{stem_s}しない"),
+                format!("{stem_r}しない"),
+            ),
+            row("Quá khứ", format!("{stem_s}した"), format!("{stem_r}した")),
+            row(
+                "Quá khứ PĐ",
+                format!("{stem_s}しなかった"),
+                format!("{stem_r}しなかった"),
+            ),
+            row("Thể て", format!("{stem_s}して"), format!("{stem_r}して")),
+            row("Khả năng", format!("{stem_s}せる"), format!("{stem_r}せる")),
+            row(
+                "Bị động",
+                format!("{stem_s}される"),
+                format!("{stem_r}される"),
+            ),
+            row(
+                "Sai khiến",
+                format!("{stem_s}させる"),
+                format!("{stem_r}させる"),
+            ),
+            row("Ý chí", format!("{stem_s}そう"), format!("{stem_r}そう")),
+        ];
+    }
+
+    // Irregular する / compound 〜する (skip godan/ichidan verbs like こする/ゆする tagged v5r/v1)
+    let is_regular_verb_ending_suru = has("v5r") || has("v5aru") || has("v1");
     if has("vs-i")
-        || has("vs-s")
-        || ((has("vs") || s.ends_with("する")) && r.ends_with("する"))
+        || (has("vs") && !is_regular_verb_ending_suru && r.ends_with("する"))
+        || (tags.is_empty() && s.ends_with("する") && r.ends_with("する"))
         || s == "する"
     {
         let stem_s = s.strip_suffix("する").unwrap_or(s);
@@ -159,6 +198,35 @@ pub fn conjugate_word(surface: &str, reading: &str, pos_tags: &str) -> Vec<Conju
         ];
     }
 
+    // Irregular ある / 有る / 在る (v5r-i)
+    if has("v5r-i") && s.ends_with('る') && r.ends_with('る') {
+        let stem_s = s.strip_suffix('る').unwrap_or(s);
+        let stem_r = r.strip_suffix('る').unwrap_or(r);
+        return vec![
+            row("Từ điển", format!("{stem_s}る"), format!("{stem_r}る")),
+            row(
+                "Lịch sự",
+                format!("{stem_s}ります"),
+                format!("{stem_r}ります"),
+            ),
+            row("Phủ định", "ない".into(), "ない".into()),
+            row("Quá khứ", format!("{stem_s}った"), format!("{stem_r}った")),
+            row("Quá khứ PĐ", "なかった".into(), "なかった".into()),
+            row("Thể て", format!("{stem_s}って"), format!("{stem_r}って")),
+            row(
+                "Khả năng",
+                format!("{stem_s}り得る"),
+                format!("{stem_r}りえる"),
+            ),
+            row(
+                "Sai khiến",
+                format!("{stem_s}らせる"),
+                format!("{stem_r}らせる"),
+            ),
+            row("Ý chí", format!("{stem_s}ろう"), format!("{stem_r}ろう")),
+        ];
+    }
+
     // Godan (Group 1)
     if let Some(godan) = godan_table(s, r, &tags) {
         return godan;
@@ -166,23 +234,55 @@ pub fn conjugate_word(surface: &str, reading: &str, pos_tags: &str) -> Vec<Conju
 
     // i-adjective
     if (has("adj-i") || has("adj-ix")) && s.ends_with('い') && r.ends_with('い') {
-        if s == "いい" || s == "良い" {
-            let (base_s, yo_s) = if s == "良い" {
-                ("良い", "良")
+        if s == "いい"
+            || s == "良い"
+            || (has("adj-ix") && (s.ends_with("いい") || s.ends_with("良い")))
+        {
+            let (base_s, yo_s, base_r, yo_r) = if let Some(prefix_s) = s.strip_suffix("良い") {
+                let prefix_r = r
+                    .strip_suffix("よい")
+                    .or_else(|| r.strip_suffix("いい"))
+                    .unwrap_or("");
+                let br = if r.ends_with("よい") {
+                    "よい"
+                } else {
+                    "いい"
+                };
+                (
+                    format!("{prefix_s}良い"),
+                    format!("{prefix_s}良"),
+                    format!("{prefix_r}{br}"),
+                    format!("{prefix_r}よ"),
+                )
             } else {
-                ("いい", "よ")
+                let prefix_s = s.strip_suffix("いい").unwrap_or("");
+                let prefix_r = r
+                    .strip_suffix("いい")
+                    .or_else(|| r.strip_suffix("よい"))
+                    .unwrap_or(prefix_s);
+                let br = if r.ends_with("よい") {
+                    "よい"
+                } else {
+                    "いい"
+                };
+                (
+                    format!("{prefix_s}いい"),
+                    format!("{prefix_s}よ"),
+                    format!("{prefix_r}{br}"),
+                    format!("{prefix_r}よ"),
+                )
             };
             return vec![
-                row("Từ điển", base_s.into(), "いい".into()),
-                row("Lịch sự", format!("{base_s}です"), "いいです".into()),
-                row("Phủ định", format!("{yo_s}くない"), "よくない".into()),
-                row("Quá khứ", format!("{yo_s}かった"), "よかった".into()),
+                row("Từ điển", base_s.clone(), base_r.clone()),
+                row("Lịch sự", format!("{base_s}です"), format!("{base_r}です")),
+                row("Phủ định", format!("{yo_s}くない"), format!("{yo_r}くない")),
+                row("Quá khứ", format!("{yo_s}かった"), format!("{yo_r}かった")),
                 row(
                     "Quá khứ PĐ",
                     format!("{yo_s}くなかった"),
-                    "よくなかった".into(),
+                    format!("{yo_r}くなかった"),
                 ),
-                row("Thể て", format!("{yo_s}くて"), "よくて".into()),
+                row("Thể て", format!("{yo_s}くて"), format!("{yo_r}くて")),
             ];
         }
         let stem_s = s.strip_suffix('い').unwrap_or(s);
@@ -244,7 +344,9 @@ pub fn conjugate_word(surface: &str, reading: &str, pos_tags: &str) -> Vec<Conju
 
 fn godan_table(s: &str, r: &str, tags: &[&str]) -> Option<Vec<ConjugationRow>> {
     let has = |p: &str| tags.iter().any(|t| *t == p || t.starts_with(p));
-    let (ending, a, i, e, o, te, ta) = if has("v5u") {
+    let (ending, a, i, e, o, te, ta) = if has("v5u-s") {
+        ('う', "わ", "い", "え", "お", "うて", "うた")
+    } else if has("v5u") {
         ('う', "わ", "い", "え", "お", "って", "った")
     } else if has("v5k-s") {
         ('く', "か", "き", "け", "こ", "って", "った")
@@ -355,6 +457,24 @@ fn kana_to_simple_romaji(kana: &str) -> String {
                 ('に', 'ゃ') => Some("nya"),
                 ('に', 'ゅ') => Some("nyu"),
                 ('に', 'ょ') => Some("nyo"),
+                ('ひ', 'ゃ') => Some("hya"),
+                ('ひ', 'ゅ') => Some("hyu"),
+                ('ひ', 'ょ') => Some("hyo"),
+                ('み', 'ゃ') => Some("mya"),
+                ('み', 'ゅ') => Some("myu"),
+                ('み', 'ょ') => Some("myo"),
+                ('ぎ', 'ゃ') => Some("gya"),
+                ('ぎ', 'ゅ') => Some("gyu"),
+                ('ぎ', 'ょ') => Some("gyo"),
+                ('び', 'ゃ') => Some("bya"),
+                ('び', 'ゅ') => Some("byu"),
+                ('び', 'ょ') => Some("byo"),
+                ('ぴ', 'ゃ') => Some("pya"),
+                ('ぴ', 'ゅ') => Some("pyu"),
+                ('ぴ', 'ょ') => Some("pyo"),
+                ('ぢ', 'ゃ') => Some("ja"),
+                ('ぢ', 'ゅ') => Some("ju"),
+                ('ぢ', 'ょ') => Some("jo"),
                 _ => None,
             }
         } else {
@@ -362,7 +482,8 @@ fn kana_to_simple_romaji(kana: &str) -> String {
         };
         if let Some(d) = syl {
             if geminate {
-                out.push(d.chars().next().unwrap_or('t'));
+                let f = d.chars().next().unwrap_or('t');
+                out.push(if d.starts_with("ch") { 't' } else { f });
                 geminate = false;
             }
             out.push_str(d);

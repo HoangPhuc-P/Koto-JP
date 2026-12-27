@@ -110,6 +110,7 @@ pub struct DailyStat {
 pub struct LessonSummary {
     pub lesson: i32,
     pub title: String,
+    pub level: String,
     pub total: i32,
     pub mastered: i32,
     pub due: i32,
@@ -198,6 +199,22 @@ pub struct KanjiInfo {
     pub stroke_count: i32,
     pub jlpt: String,
     pub grade: i32,
+    pub stroke_paths: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct GrammarEntry {
+    pub id: String,
+    pub level: String,
+    pub pattern: String,
+    pub romaji: String,
+    pub meaning_vi: String,
+    pub formation: String,
+    pub explanation_vi: String,
+    pub example_jp: String,
+    pub example_vi: String,
+    pub example2_jp: String,
+    pub example2_vi: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
@@ -238,4 +255,13 @@ pub struct UserNoteRecord {
     pub vocab_id: String,
     pub note: String,
     pub updated_at: i64,
+}
+
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KanaItem {
+    pub kana: String,
+    pub romaji: String,
+    pub script: String,
+    pub group_name: String,
+    pub mnemonic_vi: String,
 }

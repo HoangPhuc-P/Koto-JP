@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -43,7 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import vn.kotojp.app.R
-import vn.kotojp.app.UiState
+import vn.kotojp.app.state.UiState
 import vn.kotojp.app.ui.theme.IndigoButtonDark
 import vn.kotojp.app.ui.theme.IndigoDeep
 import vn.kotojp.app.ui.theme.LocalKotoColors
@@ -52,6 +55,54 @@ import java.util.Locale
 
 private val GOAL_PRESETS = listOf(10 to "10 thẻ", 20 to "20 (Khuyên)", 30 to "30 thẻ")
 
+internal val TARGET_LEVEL_OPTIONS = listOf(
+    "BEGINNER" to "Chưa biết chữ",
+    "N5" to "N5",
+    "N4" to "N4",
+    "N3" to "N3",
+    "N2" to "N2",
+    "N1" to "N1",
+    "ALL" to "Tất cả"
+)
+
+internal data class HomeHeroCopy(
+    val title: String,
+    val subtitle: String,
+    val ctaLabel: String
+)
+
+internal fun resolveHomeHeroCopy(dueCount: Int, reviewedToday: Int, dailyGoal: Int): HomeHeroCopy {
+    val safeGoal = dailyGoal.coerceAtLeast(1)
+    return when {
+        dueCount == 0 && reviewedToday == 0 -> HomeHeroCopy(
+            title = "Sẵn sàng bắt đầu buổi học hôm nay!",
+            subtitle = "Bắt đầu với vài thẻ đầu tiên để xây dựng thói quen mỗi ngày.",
+            ctaLabel = "Bắt đầu học"
+        )
+        dueCount == 0 && reviewedToday >= safeGoal -> HomeHeroCopy(
+            title = "Hoàn thành mục tiêu hôm nay!",
+            subtitle = "Bạn có thể học thêm từ mới hoặc ôn lại các bài đã học.",
+            ctaLabel = "Học thêm"
+        )
+        dueCount == 0 -> HomeHeroCopy(
+            title = "Đã ôn hết thẻ đến hạn!",
+            subtitle = "Bạn đã xong thẻ đến hạn. Học thêm để đạt mục tiêu hôm nay nhé.",
+            ctaLabel = "Học thêm"
+        )
+        reviewedToday >= safeGoal -> HomeHeroCopy(
+            title = "Hoàn thành mục tiêu hôm nay!",
+            subtitle = "Bạn còn $dueCount thẻ đến giờ ôn nếu muốn học thêm.",
+            ctaLabel = "Ôn tiếp"
+        )
+        else -> HomeHeroCopy(
+            title = "Còn $dueCount thẻ đến giờ ôn",
+            subtitle = "Ôn lại đúng lúc sắp quên giúp bạn nhớ từ vựng lâu và tự nhiên hơn.",
+            ctaLabel = "Ôn ngay"
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     state: UiState,
@@ -59,15 +110,26 @@ fun HomeScreen(
     onStartQuickReview: () -> Unit,
     onPracticeLeeches: () -> Unit,
     onStudyLesson: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSetTargetLevel: (String) -> Unit = {},
+    onOpenKanaChart: () -> Unit = {}
 ) {
     val stats = state.stats ?: return
     val dailyGoal = state.dailyGoal.coerceAtLeast(1)
     val goalProgress = (stats.reviewedToday.toFloat() / dailyGoal).coerceIn(0f, 1f)
     val kotoColors = LocalKotoColors.current
+    val heroCopy = remember(stats.dueCount, stats.reviewedToday, dailyGoal) {
+        resolveHomeHeroCopy(stats.dueCount, stats.reviewedToday, dailyGoal)
+    }
 
-    val suggestedLessons = remember(state.lessons) {
-        state.lessons.sortedWith(
+    val suggestedLessons = remember(state.lessons, state.targetJlptLevel) {
+        val scoped = when (state.targetJlptLevel) {
+            "N5", "N4", "N3", "N2", "N1" -> state.lessons.filter { it.level == state.targetJlptLevel }
+            "BEGINNER" -> state.lessons.filter { it.level == "N5" }
+            else -> state.lessons
+        }
+        val pool = scoped.ifEmpty { state.lessons }
+        pool.sortedWith(
             compareByDescending<uniffi.kotojp_core.LessonSummary> { it.due }
                 .thenByDescending { it.mastered < it.total }
                 .thenByDescending { it.mastered }
@@ -101,6 +163,24 @@ fun HomeScreen(
                         )
                         TextButton(onClick = { onSetDailyGoal(state.dailyGoal) }) {
                             Text("Để sau", fontSize = 12.sp)
+                        }
+                    }
+                    Text(
+                        "Trình độ hiện tại của bạn:",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        TARGET_LEVEL_OPTIONS.forEach { (code, label) ->
+                            FilterChip(
+                                selected = state.targetJlptLevel == code,
+                                onClick = { onSetTargetLevel(code) },
+                                label = { Text(label, fontSize = 11.5.sp, maxLines = 1, softWrap = false) }
+                            )
                         }
                     }
                     Text(
@@ -145,6 +225,42 @@ fun HomeScreen(
             }
         }
 
+        if (state.targetJlptLevel == "BEGINNER") {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "Bắt đầu từ bảng chữ cái?",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Text(
+                            "Học Hiragana & Katakana kèm phát âm và mẹo nhớ tiếng Việt.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                    Button(
+                        onClick = onOpenKanaChart,
+                        modifier = Modifier.heightIn(min = 44.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Học Kana", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            }
+        }
+
         // Single Zen-Clean Hero Card with 1 primary CTA
         Box(
             modifier = Modifier
@@ -155,16 +271,14 @@ fun HomeScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = if (stats.dueCount > 0) "Còn ${stats.dueCount} thẻ đến giờ ôn"
-                    else "Hoàn thành mục tiêu hôm nay!",
+                    text = heroCopy.title,
                     color = Color.White,
                     fontSize = 21.sp,
                     fontWeight = FontWeight.ExtraBold,
                     lineHeight = 27.sp
                 )
                 Text(
-                    text = if (stats.dueCount > 0) "Ôn lại đúng lúc sắp quên giúp bạn nhớ từ vựng lâu và tự nhiên hơn."
-                    else "Bạn có thể học thêm từ mới hoặc ôn lại các bài đã học.",
+                    text = heroCopy.subtitle,
                     color = Color(0xFFEEF2FF),
                     fontSize = 13.sp
                 )
@@ -210,7 +324,7 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (stats.dueCount > 0) "Ôn ngay" else "Học thêm",
+                        heroCopy.ctaLabel,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                         maxLines = 1,

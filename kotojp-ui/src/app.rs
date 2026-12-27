@@ -8,7 +8,7 @@ use crate::theme::{KotoTheme, ThemeMode, sync_gpui_component_theme};
 use gpui::{
     AnyElement, App, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement,
     IntoElement, KeyBinding, ParentElement, Render, StatefulInteractiveElement, Styled,
-    Subscription, Window, actions, div, px,
+    Subscription, Task, Window, actions, div, px,
 };
 use gpui_component::TitleBar;
 use gpui_component::input::{InputEvent, InputState};
@@ -16,12 +16,21 @@ use gpui_component::scroll::ScrollableElement;
 use kotojp_core::KotoJpCore;
 use kotojp_core::models::ReviewRating;
 use std::sync::Arc;
+use std::time::Duration;
 
 actions!(kotojp, [ToggleSpotlight, CloseOverlay]);
 
 const ACTION_CONTEXT: &str = "KotoApp";
 
 pub fn register_keybindings(cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    cx.bind_keys([
+        KeyBinding::new("cmd-k", ToggleSpotlight, Some(ACTION_CONTEXT)),
+        KeyBinding::new("cmd-shift-j", ToggleSpotlight, Some(ACTION_CONTEXT)),
+        KeyBinding::new("ctrl-k", ToggleSpotlight, Some(ACTION_CONTEXT)),
+        KeyBinding::new("escape", CloseOverlay, Some(ACTION_CONTEXT)),
+    ]);
+    #[cfg(not(target_os = "macos"))]
     cx.bind_keys([
         KeyBinding::new("ctrl-k", ToggleSpotlight, Some(ACTION_CONTEXT)),
         KeyBinding::new("ctrl-shift-j", ToggleSpotlight, Some(ACTION_CONTEXT)),
@@ -38,6 +47,11 @@ pub struct KotoAppView {
     pub spotlight_search_input: Entity<InputState>,
     pub typing_answer_input: Entity<InputState>,
     pub user_note_input: Entity<InputState>,
+    pub grammar_search_input: Entity<InputState>,
+
+    dict_search_task: Option<Task<()>>,
+    spotlight_search_task: Option<Task<()>>,
+    grammar_search_task: Option<Task<()>>,
 
     _subscriptions: Vec<Subscription>,
 }
@@ -79,17 +93,46 @@ impl KotoAppView {
             InputState::new(window, cx)
                 .placeholder("Thêm ghi chú mẹo nhớ cá nhân (đồng bộ qua QR)...")
         });
+        let grammar_search_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Tìm mẫu ngữ pháp, Romaji hoặc nghĩa tiếng Việt...")
+        });
 
         platform.set_global_hotkey_enabled(state.global_hotkey_enabled);
+        platform.set_online_tts_fallback(state.audio_online_fallback);
 
         let subscriptions = vec![
             cx.subscribe_in(&dict_search_input, window, |this, input, ev, _, cx| {
                 if matches!(ev, InputEvent::Change) {
-                    this.state.search_query = input.read(cx).value().to_string();
+                    let q = input.read(cx).value().to_string();
+                    this.state.search_query = q.clone();
                     this.state.dict_limit = 100;
-                    this.state.reload_vocab_search();
-                    this.state.reload_dict_lookup();
-                    cx.notify();
+                    this.state.dict_search_seq = this.state.dict_search_seq.wrapping_add(1);
+                    let seq = this.state.dict_search_seq;
+                    let core = Arc::clone(&this.state.core);
+                    let sf = this.state.dict_source_filter;
+                    let lf = this.state.lesson_filter;
+                    let jlpt = this.state.dict_level_filter.clone();
+                    let limit = this.state.dict_limit;
+                    this.dict_search_task = Some(cx.spawn(async move |view, cx| {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(80))
+                            .await;
+                        let res = cx
+                            .background_executor()
+                            .spawn(async move {
+                                core.quick_lookup_with_level(q, sf, lf, jlpt, limit, 0)
+                            })
+                            .await;
+                        if let Ok(lookup) = res {
+                            let _ = view.update(cx, |v, cx| {
+                                if v.state.dict_search_seq == seq {
+                                    v.state.apply_dict_lookup_result(lookup);
+                                    cx.notify();
+                                }
+                            });
+                        }
+                    }));
                 } else if matches!(ev, InputEvent::PressEnter { .. }) {
                     let q = input.read(cx).value().to_string();
                     if !q.trim().is_empty() {
@@ -98,14 +141,63 @@ impl KotoAppView {
                     }
                 }
             }),
+            cx.subscribe_in(&grammar_search_input, window, |this, input, ev, _, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    let q = input.read(cx).value().to_string();
+                    this.state.grammar_search_query = q.clone();
+                    this.state.grammar_search_seq = this.state.grammar_search_seq.wrapping_add(1);
+                    let seq = this.state.grammar_search_seq;
+                    let core = Arc::clone(&this.state.core);
+                    let lvl = this.state.courses_level_filter.unwrap_or("").to_string();
+                    this.grammar_search_task = Some(cx.spawn(async move |view, cx| {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(60))
+                            .await;
+                        let res = cx
+                            .background_executor()
+                            .spawn(async move { core.search_grammar(q, lvl, 200) })
+                            .await;
+                        if let Ok(entries) = res {
+                            let _ = view.update(cx, |v, cx| {
+                                if v.state.grammar_search_seq == seq {
+                                    v.state.grammar_entries = entries;
+                                    cx.notify();
+                                }
+                            });
+                        }
+                    }));
+                }
+            }),
             cx.subscribe_in(
                 &spotlight_search_input,
                 window,
-                |this, input, ev, _, cx| match ev {
+                |this, input, ev, window, cx| match ev {
                     InputEvent::Change => {
-                        this.state
-                            .update_spotlight_query(input.read(cx).value().to_string());
-                        cx.notify();
+                        let q = input.read(cx).value().to_string();
+                        this.state.spotlight_query = q.clone();
+                        this.state.spotlight_selected_idx = 0;
+                        this.state.spotlight_note_saved_toast.clear();
+                        this.state.spotlight_search_seq =
+                            this.state.spotlight_search_seq.wrapping_add(1);
+                        let seq = this.state.spotlight_search_seq;
+                        let core = Arc::clone(&this.state.core);
+                        this.spotlight_search_task = Some(cx.spawn(async move |view, cx| {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(60))
+                                .await;
+                            let res = cx
+                                .background_executor()
+                                .spawn(async move { core.quick_lookup_filtered(q, 0, -1, 20, 0) })
+                                .await;
+                            if let Ok(lookup) = res {
+                                let _ = view.update(cx, |v, cx| {
+                                    if v.state.spotlight_search_seq == seq {
+                                        v.state.apply_spotlight_result(lookup);
+                                        cx.notify();
+                                    }
+                                });
+                            }
+                        }));
                     }
                     InputEvent::PressEnter { .. } => {
                         let idx = this.state.spotlight_selected_idx;
@@ -117,6 +209,7 @@ impl KotoAppView {
                             .cloned()
                         {
                             this.state.select_spotlight_entry(item);
+                            this.sync_inputs_from_state(window, cx);
                             cx.notify();
                         }
                     }
@@ -137,6 +230,7 @@ impl KotoAppView {
                             this.state.next_typing_card();
                         } else {
                             this.state.submit_typing_answer(this.platform.as_ref());
+                            this.state.run_auto_backup_quietly(this.platform.as_ref());
                         }
                         cx.notify();
                     }
@@ -144,6 +238,11 @@ impl KotoAppView {
                 },
             ),
         ];
+
+        let mut state = state;
+        if start_event_poller {
+            state.maybe_check_update_daily(platform.as_ref());
+        }
 
         if start_event_poller && let Some(sig_rx) = platform.event_signal() {
             let win_handle = window.window_handle();
@@ -169,6 +268,10 @@ impl KotoAppView {
             spotlight_search_input,
             typing_answer_input,
             user_note_input,
+            grammar_search_input,
+            dict_search_task: None,
+            spotlight_search_task: None,
+            grammar_search_task: None,
             _subscriptions: subscriptions,
         }
     }
@@ -187,6 +290,11 @@ impl KotoAppView {
                 PlatformEvent::OpenQuickLookup(q) => {
                     window.activate_window();
                     self.state.open_quick_lookup(q);
+                }
+                PlatformEvent::LanSyncCompleted(msg) => {
+                    self.state
+                        .apply_platform_event(PlatformEvent::LanSyncCompleted(msg));
+                    self.state.run_auto_backup_quietly(self.platform.as_ref());
                 }
                 other => self.state.apply_platform_event(other),
             }
@@ -232,6 +340,11 @@ impl KotoAppView {
                 .is_focused(window)
             || self
                 .user_note_input
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+            || self
+                .grammar_search_input
                 .read(cx)
                 .focus_handle(cx)
                 .is_focused(window)
@@ -369,6 +482,12 @@ impl Render for KotoAppView {
             (icons::SUN, "Chế độ sáng")
         };
 
+        let spotlight_tip = if self.platform.is_macos() {
+            "Phím tắt: Cmd + K"
+        } else {
+            "Phím tắt: Ctrl + K"
+        };
+
         let sidebar = div()
             .w(px(220.0))
             .h_full()
@@ -410,9 +529,8 @@ impl Render for KotoAppView {
                             &theme,
                         )
                         .w_full()
-                        .tooltip(|window, cx| {
-                            gpui_component::tooltip::Tooltip::new("Phím tắt: Ctrl + K")
-                                .build(window, cx)
+                        .tooltip(move |window, cx| {
+                            gpui_component::tooltip::Tooltip::new(spotlight_tip).build(window, cx)
                         })
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.state.open_spotlight();
@@ -482,18 +600,38 @@ impl Render for KotoAppView {
                         .child(msg),
                 )
                 .child(
-                    koto_button(
-                        "tts-notice-close",
-                        Some(icons::CLOSE),
-                        "",
-                        ButtonVariant::Ghost,
-                        26.0,
-                        &theme,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.state.tts_notice = None;
-                        cx.notify();
-                    })),
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            koto_button(
+                                "tts-notice-settings",
+                                Some(icons::SPEAKER),
+                                "Mở cài đặt giọng đọc",
+                                ButtonVariant::Secondary,
+                                28.0,
+                                &theme,
+                            )
+                            .on_click(cx.listener(|this, _, _, _| {
+                                this.platform.open_tts_settings();
+                            })),
+                        )
+                        .child(
+                            koto_button(
+                                "tts-notice-close",
+                                Some(icons::CLOSE),
+                                "",
+                                ButtonVariant::Ghost,
+                                26.0,
+                                &theme,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.state.tts_notice = None;
+                                cx.notify();
+                            })),
+                        ),
                 )
         });
 
@@ -563,24 +701,29 @@ impl Render for KotoAppView {
         let mut shell = div()
             .key_context(ACTION_CONTEXT)
             .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|this, _: &ToggleSpotlight, _, cx| {
+            .on_action(cx.listener(|this, _: &ToggleSpotlight, window, cx| {
                 if this.state.spotlight_open {
                     this.state.spotlight_open = false;
+                    window.focus(&this.focus_handle, cx);
                 } else {
                     this.state.open_spotlight();
                 }
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &CloseOverlay, _, cx| {
+            .on_action(cx.listener(|this, _: &CloseOverlay, window, cx| {
                 if this.state.spotlight_open
                     || this.state.lesson_picker_open
                     || this.state.fc_lesson_picker_open
                     || this.state.quiz_lesson_picker_open
                 {
+                    let was_spotlight = this.state.spotlight_open;
                     this.state.spotlight_open = false;
                     this.state.lesson_picker_open = false;
                     this.state.fc_lesson_picker_open = false;
                     this.state.quiz_lesson_picker_open = false;
+                    if was_spotlight {
+                        window.focus(&this.focus_handle, cx);
+                    }
                     cx.notify();
                 }
             }))
@@ -603,7 +746,12 @@ impl Render for KotoAppView {
                     return;
                 }
 
-                if this.any_input_focused(window, cx) || this.state.active_tab != AppTab::Practice {
+                if ev.keystroke.modifiers.control
+                    || ev.keystroke.modifiers.alt
+                    || ev.keystroke.modifiers.platform
+                    || this.any_input_focused(window, cx)
+                    || this.state.active_tab != AppTab::Practice
+                {
                     return;
                 }
 
@@ -635,21 +783,25 @@ impl Render for KotoAppView {
                             this.state.undo_flashcard();
                             cx.notify();
                         }
-                        // Lock FSRS rating keys 1-4 until the card is flipped!
+                        // Lock rating keys 1-4 until the card is flipped!
                         "1" if this.state.fc_flipped => {
                             this.state.submit_flashcard_rating(ReviewRating::Again);
+                            this.state.run_auto_backup_quietly(this.platform.as_ref());
                             cx.notify();
                         }
                         "2" if this.state.fc_flipped => {
                             this.state.submit_flashcard_rating(ReviewRating::Hard);
+                            this.state.run_auto_backup_quietly(this.platform.as_ref());
                             cx.notify();
                         }
                         "3" if this.state.fc_flipped => {
                             this.state.submit_flashcard_rating(ReviewRating::Good);
+                            this.state.run_auto_backup_quietly(this.platform.as_ref());
                             cx.notify();
                         }
                         "4" if this.state.fc_flipped => {
                             this.state.submit_flashcard_rating(ReviewRating::Easy);
+                            this.state.run_auto_backup_quietly(this.platform.as_ref());
                             cx.notify();
                         }
                         _ => {}
@@ -665,6 +817,7 @@ impl Render for KotoAppView {
                             };
                             if let Some(idx) = chosen {
                                 this.state.answer_quiz(idx);
+                                this.state.run_auto_backup_quietly(this.platform.as_ref());
                                 cx.notify();
                             }
                         } else if matches!(key, "enter" | "space") {

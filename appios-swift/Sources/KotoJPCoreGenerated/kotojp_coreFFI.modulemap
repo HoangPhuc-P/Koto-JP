@@ -1,0 +1,4 @@
+module kotojp_coreFFI {
+    header "kotojp_coreFFI.h"
+    export *
+}

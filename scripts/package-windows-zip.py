@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import tempfile
 import zipfile
@@ -31,13 +32,14 @@ copies or substantial portions of the Software.
 def default_version() -> str:
     cfg = REPO_ROOT / "release.config.json"
     if cfg.is_file():
-        return str(json.loads(cfg.read_text(encoding="utf-8")).get("version", "4.0.0"))
-    return "4.0.0"
+        return str(json.loads(cfg.read_text(encoding="utf-8")).get("version", "4.1.0"))
+    return "4.1.0"
 
 
 def build_quick_guide(version: str) -> str:
     return f"""============================================================
-  KotoJP v{version} - Tu dien & Hoc tu vung JLPT N3 Offline
+  KotoJP v{version} - Tu dien Viet-Nhat & Hoc JLPT N5-N1 Offline
+  Windows | macOS | Android | iOS
 ============================================================
 
 1. CACH MO UNG DUNG (PORTABLE - KHONG CAN CAI DAT)
@@ -45,28 +47,40 @@ def build_quick_guide(version: str) -> str:
    - Nhap dup chuot vao file "KotoJP.exe" de mo app ngay.
    - Nen giu nguyen thu muc KotoJP de du lieu hoc tap duoc luu gon
      trong thu muc "kotojp_data" ben canh KotoJP.exe.
+   - (Co them bo cai dat KotoJP-windows-x64-setup.exe va goi winget.)
 
 2. 5 MAN HINH HOC TAP TOI GIAN (OFFLINE 100%)
-   - Hom nay:  Muc tieu ngay, chuoi ngay hoc, bai hoc de xuat va nut On ngay.
-   - Tra cuu:  23.000 tu N5-N1 + 807 tu N3 + 2.136 Kanji Joyo. Tim bang
-               Kanji, Kana, Romaji, Han Viet, tieng Viet khong dau, tieng Anh,
-               Gairaigo; tu tach the, Pitch Accent, chia 10 the, + Them vao SRS.
-               Phim tat: Ctrl+K (trong app) hoac Ctrl+Shift+J (toan he thong).
+   - Hom nay:   Chon trinh do muc tieu (Chua biet chu / N5-N1 / Tat ca) &
+                nhip hoc ngay; nut On ngay / Bat dau hoc va 3 bai de xuat.
+   - Tra cuu:   23.000 tu N5-N1 (100% nghia tieng Viet, 8.788 vi du JP+VI)
+                + 2.136 Kanji Joyo (100% Han Viet chuan hoa, net KanjiVG).
+                Tim bang Kanji, Kana, Romaji, Han Viet, tieng Viet khong dau,
+                tieng Anh, Gairaigo; loc theo cap do JLPT; tu tach the,
+                Pitch Accent, chia 10 the, + Them vao the on.
+                Phim tat: Ctrl+K (trong app) hoac Ctrl+Shift+J (toan he thong).
    - Luyen tap: The ghi nho thong minh (Hoan tac, ghi chu ca nhan, tu doc),
-                Trac nghiem 4 che do, va Go dap an (live Romaji -> Hiragana).
-   - Khoa hoc: Quan ly 20 bai tu vung N3 va bo "Tu cua toi" tu tu dien.
-   - Thong ke: Bieu do 30 ngay, Du bao 14 ngay, Do chin the, Tu hay quen,
-               Cai dat do ghi nho muc tieu (85%/90%/95%), Dong bo nhanh QR Code,
-               Sao luu / Khoi phuc tep (.kotojp) va Cap nhat ung dung.
+                Trac nghiem 4 che do, Go dap an (live Romaji -> Hiragana),
+                bo loc JLPT & chon bai hoc theo nhom N5-N1 / Tu cua toi.
+   - Khoa hoc:  237 bai tu vung N5-N1 (7.115 tu, Hán Viet chuan hoa)
+                + 150 mau ngu phap N5-N1 (tim kiem, danh dau da thuoc,
+                trac nghiem ngu phap) + Bang chu cai (Hiragana/Katakana)
+                + bo "Tu cua toi".
+   - Thong ke:  Bieu do 30 ngay, Du bao 14 ngay, Muc do thanh thao, Tu hay quen,
+                Cai dat giong doc (co tuy chon phat am du phong qua mang),
+                Dong bo nhanh QR Code (Wi-Fi noi bo, ma hoa an toan),
+                Sao luu Cloud tu dong (OneDrive/Google Drive/iCloud),
+                Xuat the sang Anki TSV (.tsv), Sao luu (.kotojp) & Cap nhat.
 
-3. DONG BO NHANH WI-FI (QR CODE) & SAO LUU
-   - Tai tab Thong ke -> "Dong bo nhanh (QR Code)" -> Tao ma QR tren PC,
-     sau do mo KotoJP Android -> "Quet QR dong bo PC" (ma hoa AES-256-GCM).
-   - Van co the dung "Sao luu" / "Khoi phuc" tep .kotojp de chuyen du lieu.
+3. DONG BO NHANH WI-FI (QR CODE), ANKI TSV & SAO LUU CLOUD
+   - Tai tab Thong ke -> "Dong bo nhanh (QR Code)" -> Tao ma QR tren may tinh,
+     sau do mo KotoJP Android / iOS -> quet ma QR de gop tien do 2 chieu.
+   - Chon thu muc OneDrive / Google Drive de tu dong sao luu kotojp-auto-backup.kotojp.
+   - Bam "Xuat the sang Anki (.tsv)" de chuyen bo the hoc sang Anki bat cu luc nao.
 
 4. CAP NHAT PHIEN BAN MOI
-   - Tai tab Thong ke -> bam "Kiem tra cap nhat". Ung dung tu tai,
-     kiem tra an toan va cai dat ban moi ma van giu nguyen du lieu hoc tap.
+   - App tu kiem tra nhe moi ngay (toi da 1 lan/24h) hoac bam "Kiem tra cap nhat"
+     trong tab Thong ke. Ban moi duoc xac minh an toan truoc khi cai dat va luon
+     giu nguyen toan bo du lieu hoc tap.
 """
 
 
@@ -79,8 +93,9 @@ def package_windows_zip(*, exe_path: Path, out_zip: Path, version: str) -> list[
         raise ValueError(f"Expected valid Windows PE binary (MZ header), got {magic!r}")
 
     out_zip.parent.mkdir(parents=True, exist_ok=True)
-    if out_zip.exists():
-        out_zip.unlink()
+    tmp_zip = out_zip.with_suffix(out_zip.suffix + ".tmp")
+    if tmp_zip.exists():
+        tmp_zip.unlink()
 
     license_src = REPO_ROOT / "LICENSE"
     notices_src = REPO_ROOT / "THIRD_PARTY_NOTICES.md"
@@ -95,22 +110,29 @@ def package_windows_zip(*, exe_path: Path, out_zip: Path, version: str) -> list[
         zf.writestr(zi, data, compress_type=zipfile.ZIP_DEFLATED)
         added.append(arcname)
 
-    with zipfile.ZipFile(out_zip, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        write_bytes(zf, "KotoJP/KotoJP.exe", exe_path.read_bytes(), external_attr=0o755 << 16)
-        write_bytes(zf, "KotoJP/HuongDanSuDung.txt", build_quick_guide(version).encode("utf-8"))
-        if license_src.is_file():
-            write_bytes(zf, "KotoJP/LICENSE.txt", license_src.read_bytes())
-        else:
-            write_bytes(zf, "KotoJP/LICENSE.txt", MIT_FALLBACK_LICENSE.encode("utf-8"))
-        if notices_src.is_file():
-            write_bytes(zf, "KotoJP/THIRD_PARTY_NOTICES.txt", notices_src.read_bytes())
+    try:
+        with zipfile.ZipFile(tmp_zip, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+            write_bytes(zf, "KotoJP/KotoJP.exe", exe_path.read_bytes(), external_attr=0o755 << 16)
+            write_bytes(zf, "KotoJP/HuongDanSuDung.txt", build_quick_guide(version).encode("utf-8"))
+            if license_src.is_file():
+                write_bytes(zf, "KotoJP/LICENSE.txt", license_src.read_bytes())
+            else:
+                write_bytes(zf, "KotoJP/LICENSE.txt", MIT_FALLBACK_LICENSE.encode("utf-8"))
+            if notices_src.is_file():
+                write_bytes(zf, "KotoJP/THIRD_PARTY_NOTICES.txt", notices_src.read_bytes())
 
-    with zipfile.ZipFile(out_zip, mode="r") as zf:
-        bad = zf.testzip()
-        if bad is not None:
-            raise RuntimeError(f"ZIP integrity check failed on entry: {bad}")
-        if "KotoJP/KotoJP.exe" not in zf.namelist():
-            raise RuntimeError("ZIP output is missing KotoJP/KotoJP.exe")
+        with zipfile.ZipFile(tmp_zip, mode="r") as zf:
+            bad = zf.testzip()
+            if bad is not None:
+                raise RuntimeError(f"ZIP integrity check failed on entry: {bad}")
+            if "KotoJP/KotoJP.exe" not in zf.namelist():
+                raise RuntimeError("ZIP output is missing KotoJP/KotoJP.exe")
+
+        os.replace(tmp_zip, out_zip)
+    except Exception:
+        if tmp_zip.exists():
+            tmp_zip.unlink()
+        raise
 
     return added
 

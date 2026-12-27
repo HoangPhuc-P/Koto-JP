@@ -53,7 +53,11 @@ class KotoJpWidget : GlanceAppWidget() {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: UnsatisfiedLinkError) {
+                runCatching { android.util.Log.w("KotoJpWidget", "native lib load failed", e) }
+                0 to 0
+            } catch (e: Exception) {
+                runCatching { android.util.Log.w("KotoJpWidget", "widget stats load failed", e) }
                 0 to 0
             }
         }

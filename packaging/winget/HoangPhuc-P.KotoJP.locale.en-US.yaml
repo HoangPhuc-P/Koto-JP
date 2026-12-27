@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: HoangPhuc-P.KotoJP
+PackageVersion: 4.1.0
+PackageLocale: en-US
+Publisher: KotoJP Contributors
+PublisherUrl: https://github.com/HoangPhuc-P/Koto-JP
+PublisherSupportUrl: https://github.com/HoangPhuc-P/Koto-JP/issues
+PackageName: KotoJP
+PackageUrl: https://github.com/HoangPhuc-P/Koto-JP
+License: MIT
+LicenseUrl: https://github.com/HoangPhuc-P/Koto-JP/blob/main/LICENSE
+Copyright: Copyright (c) KotoJP Contributors
+ShortDescription: Offline JLPT N5-N1 Japanese learning studio and Vietnamese-Japanese dictionary.
+Description: |-
+  KotoJP is a fast, distraction-free, 100% offline Japanese learning studio
+  for Vietnamese learners. It combines a 7,115-word JLPT N5-N1 curriculum across
+  237 lessons, 150 grammar patterns, an interactive Kana chart, a 23,000-entry
+  Vietnamese-Japanese dictionary, 2,136 Joyo Kanji with KanjiVG stroke order,
+  smart spaced repetition (FSRS), Anki TSV export, Cloud folder auto-backup,
+  and encrypted QR Code LAN sync across Windows, macOS, Android, and iOS.
+Moniker: kotojp
+Tags:
+  - japanese
+  - jlpt
+  - dictionary
+  - flashcards
+  - srs
+  - kanji
+  - offline
+  - vietnamese
+ReleaseNotesUrl: https://github.com/HoangPhuc-P/Koto-JP/releases/tag/v4.1.0
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

@@ -21,6 +21,9 @@ $PropsPath = Join-Path $AndroidDir "keystore.properties"
 if (Test-Path $KeystorePath) {
     Write-Error "Keystore already exists at $KeystorePath. Refusing to overwrite."
 }
+if (Test-Path $PropsPath) {
+    Write-Error "keystore.properties already exists at $PropsPath. Refusing to overwrite."
+}
 
 $Keytool = Get-Command keytool -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
 if (-not $Keytool -and $env:JAVA_HOME) {

@@ -1,0 +1,15 @@
+KotoJP là ứng dụng học tiếng Nhật JLPT N5–N1 và từ điển Việt–Nhật 100% offline — không quảng cáo, không theo dõi, không cần tài khoản.
+
+NỘI DUNG HỌC TẬP TOÀN DIỆN
+• 7.115 từ vựng JLPT N5–N1 chia thành 237 bài học theo chủ đề (N5: 666, N4: 601, N3: 807, N2: 1.737, N1: 3.304 từ).
+• 23.000 từ điển Việt–Nhật offline với 100% nghĩa tiếng Việt, 8.788 ví dụ JP+VI, 17.865 Pitch Accent và nguồn gốc Gairaigo.
+• 2.136 Kanji Jōyō kèm Hán Việt chuẩn hóa, nghĩa tiếng Việt, bộ thủ và hoạt ảnh thứ tự nét KanjiVG.
+• 150 mẫu ngữ pháp N5–N1 có tìm kiếm, đánh dấu đã thuộc và trắc nghiệm ngữ pháp.
+• Bảng chữ cái Hiragana & Katakana tương tác kèm nghe phát âm và mẹo nhớ tiếng Việt.
+
+LUYỆN TẬP & ĐỒNG BỘ
+• 3 chế độ: Thẻ ghi nhớ thông minh (Hoàn tác, ghi chú cá nhân, tự đọc), Trắc nghiệm 4 chế độ và Gõ đáp án (Romaji → Hiragana).
+• Tự tách thể động từ/tính từ và bảng chia 10 thể kèm phát âm.
+• Đồng bộ 2 chiều qua mã QR Wi-Fi nội bộ với Windows, macOS và Android (mã hóa an toàn, không qua máy chủ ngoài).
+• Sao lưu & khôi phục trực tiếp qua ứng dụng Tệp / iCloud Drive và xuất thẻ sang Anki (.tsv).
+• Tiện ích màn hình chính (WidgetKit) và nhắc ôn hàng ngày theo giờ tùy chọn.

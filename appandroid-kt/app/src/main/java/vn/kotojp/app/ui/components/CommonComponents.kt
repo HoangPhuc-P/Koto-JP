@@ -169,6 +169,20 @@ fun LessonPickerSheet(
     onDismiss: () -> Unit
 ) {
     val totalAll = remember(lessons) { lessons.sumOf { it.total } }
+    val groupedLessons = remember(lessons) {
+        val levelOrder = listOf("N5", "N4", "N3", "N2", "N1", "CUSTOM")
+        val byLevel = lessons.groupBy { l ->
+            when {
+                l.lesson == 0 || l.level.equals("CUSTOM", ignoreCase = true) -> "CUSTOM"
+                l.level in levelOrder -> l.level
+                else -> "CUSTOM"
+            }
+        }
+        levelOrder.mapNotNull { lvl ->
+            val items = byLevel[lvl].orEmpty()
+            if (items.isEmpty()) null else Triple(lvl, items, items.sumOf { it.total })
+        }
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -180,10 +194,10 @@ fun LessonPickerSheet(
             Text("Chọn bài học", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Spacer(Modifier.height(10.dp))
             LazyColumn(
-                modifier = Modifier.heightIn(max = 380.dp),
+                modifier = Modifier.heightIn(max = 420.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                item(key = "lesson_all", contentType = "header") {
+                item(key = "lesson_all", contentType = "all_row") {
                     val isSel = selectedLesson == -1
                     Row(
                         modifier = Modifier
@@ -196,7 +210,7 @@ fun LessonPickerSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "Tất cả bài học",
+                            "Tất cả bài học (${lessons.size} bài)",
                             fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                             color = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
@@ -205,38 +219,62 @@ fun LessonPickerSheet(
                     }
                     HorizontalDivider()
                 }
-                items(
-                    items = lessons,
-                    key = { it.lesson },
-                    contentType = { "lesson_row" }
-                ) { l ->
-                    val isSel = selectedLesson == l.lesson
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                            .clickable { onSelect(l.lesson); onDismiss() }
-                            .padding(horizontal = 12.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "Bài ${l.lesson} · ${l.title}",
-                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 14.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                groupedLessons.forEach { (lvl, groupItems, groupWords) ->
+                    val headerLabel = if (lvl == "CUSTOM") "Từ của tôi" else lvl
+                    item(key = "header_$lvl", contentType = "level_header") {
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 8.dp)
-                        )
-                        Text(
-                            "${l.total} từ",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                                .fillMaxWidth()
+                                .padding(top = 10.dp, bottom = 4.dp, start = 4.dp, end = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = headerLabel,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "${groupItems.size} bài · $groupWords từ",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    items(
+                        items = groupItems,
+                        key = { it.lesson },
+                        contentType = { "lesson_row" }
+                    ) { l ->
+                        val isSel = selectedLesson == l.lesson
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                                .clickable { onSelect(l.lesson); onDismiss() }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (l.lesson == 0) l.title.ifBlank { "Từ của tôi" } else "Bài ${l.lesson} · ${l.title}",
+                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 14.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            )
+                            Text(
+                                "${l.total} từ",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

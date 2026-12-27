@@ -1,0 +1,1 @@
+japanese,jlpt,dictionary,kanji,flashcards,srs,hiragana,katakana,grammar,vietnamese,offline

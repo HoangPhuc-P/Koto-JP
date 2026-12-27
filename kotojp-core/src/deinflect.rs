@@ -200,6 +200,18 @@ const RULES: &[Rule] = &[
         pos_hint: "v",
     },
     Rule {
+        kana_in: "でしまう",
+        kana_out: "で",
+        reason: "Hoàn thành / tiếc nuối",
+        pos_hint: "v",
+    },
+    Rule {
+        kana_in: "でしまった",
+        kana_out: "で",
+        reason: "Đã lỡ / hoàn thành",
+        pos_hint: "v",
+    },
+    Rule {
         kana_in: "ちゃう",
         kana_out: "て",
         reason: "Rút gọn てしまう",
@@ -209,6 +221,18 @@ const RULES: &[Rule] = &[
         kana_in: "ちゃった",
         kana_out: "て",
         reason: "Rút gọn てしまった",
+        pos_hint: "v",
+    },
+    Rule {
+        kana_in: "じゃう",
+        kana_out: "で",
+        reason: "Rút gọn でしまう",
+        pos_hint: "v",
+    },
+    Rule {
+        kana_in: "じゃった",
+        kana_out: "で",
+        reason: "Rút gọn でしまった",
         pos_hint: "v",
     },
     // Negative & past negative
@@ -596,6 +620,12 @@ const RULES: &[Rule] = &[
         pos_hint: "v5t",
     },
     Rule {
+        kana_in: "にたい",
+        kana_out: "ぬ",
+        reason: "Mong muốn (~たい)",
+        pos_hint: "v5n",
+    },
+    Rule {
         kana_in: "びたい",
         kana_out: "ぶ",
         reason: "Mong muốn (~たい)",
@@ -675,6 +705,12 @@ const RULES: &[Rule] = &[
         pos_hint: "v5t",
     },
     Rule {
+        kana_in: "なれる",
+        kana_out: "ぬ",
+        reason: "Bị động (nhóm 1)",
+        pos_hint: "v5n",
+    },
+    Rule {
         kana_in: "ばれる",
         kana_out: "ぶ",
         reason: "Bị động (nhóm 1)",
@@ -722,6 +758,12 @@ const RULES: &[Rule] = &[
         kana_out: "つ",
         reason: "Khả năng (nhóm 1)",
         pos_hint: "v5t",
+    },
+    Rule {
+        kana_in: "ねる",
+        kana_out: "ぬ",
+        reason: "Khả năng (nhóm 1)",
+        pos_hint: "v5n",
     },
     Rule {
         kana_in: "べる",
@@ -791,6 +833,12 @@ const RULES: &[Rule] = &[
         pos_hint: "v5t",
     },
     Rule {
+        kana_in: "ねば",
+        kana_out: "ぬ",
+        reason: "Điều kiện (~ば)",
+        pos_hint: "v5n",
+    },
+    Rule {
         kana_in: "べば",
         kana_out: "ぶ",
         reason: "Điều kiện (~ば)",
@@ -850,6 +898,12 @@ const RULES: &[Rule] = &[
         kana_out: "つ",
         reason: "Ý chí (~おう)",
         pos_hint: "v5t",
+    },
+    Rule {
+        kana_in: "のう",
+        kana_out: "ぬ",
+        reason: "Ý chí (~おう)",
+        pos_hint: "v5n",
     },
     Rule {
         kana_in: "ぼう",

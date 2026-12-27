@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,21 +40,27 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.appwidget.updateAll
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.kotojp_core.DictEntry
 import uniffi.kotojp_core.KotoJpCore
 import uniffi.kotojp_core.QuickLookupResult
-import uniffi.kotojp_core.dictPackVersion
-import uniffi.kotojp_core.vocabDatasetVersion
+import vn.kotojp.app.data.KotoCoreInitializer
 import vn.kotojp.app.ui.theme.KotoTheme
-import java.io.File
+import vn.kotojp.app.widget.KotoJpWidget
 import java.util.Locale
 
 class QuickLookupActivity : ComponentActivity(), TextToSpeech.OnInitListener {
+    @Volatile
     private var core: KotoJpCore? = null
+    @Volatile
+    private var destroyed = false
     private var tts: TextToSpeech? = null
+    @Volatile
     private var ttsReady = false
 
     @OptIn(ExperimentalMaterial3Api::class)
@@ -69,36 +76,56 @@ class QuickLookupActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
         setContent {
             var query by remember { mutableStateOf(initialText) }
+            var loading by remember { mutableStateOf(true) }
+            var initError by remember { mutableStateOf<String?>(null) }
             var result by remember { mutableStateOf<QuickLookupResult?>(null) }
             var toast by remember { mutableStateOf("") }
             var dark by remember { mutableStateOf(false) }
+            var coreState by remember { mutableStateOf<KotoJpCore?>(null) }
             val scope = rememberCoroutineScope()
 
             LaunchedEffect(Unit) {
-                withContext(Dispatchers.IO) {
-                    System.loadLibrary("kotojp_core")
-                    val opened = KotoJpCore.open(File(filesDir, "kotojp.db").absolutePath)
-                    if (opened.vocabCount() == 0 || opened.getSetting("vocab_dataset_version") != vocabDatasetVersion()) {
-                        val vocabJson = assets.open("vocab_data.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
-                        opened.importVocabJson(vocabJson)
-                        opened.setSetting("vocab_dataset_version", vocabDatasetVersion())
+                try {
+                    val (openedCore, isDark, initialRes) = withContext(Dispatchers.IO) {
+                        val opened = KotoCoreInitializer.openAndSeed(
+                            context = this@QuickLookupActivity,
+                            isCancelled = { destroyed }
+                        )
+                        val d = opened.getSetting("theme_mode") == "dark"
+                        val r = opened.quickLookupFiltered(query, 0, -1, 12, 0)
+                        Triple(opened, d, r)
                     }
-                    if (opened.dictCount() == 0 || opened.kanjiCount() == 0 || opened.getSetting("dict_pack_version") != dictPackVersion()) {
-                        val dictGz = assets.open("dict_core.json.gz").use { it.readBytes() }
-                        val kanjiGz = assets.open("kanji_joyo.json.gz").use { it.readBytes() }
-                        opened.importDictionaryPackGzip(dictGz)
-                        opened.importKanjiPackGzip(kanjiGz)
-                        opened.setSetting("dict_pack_version", dictPackVersion())
+                    if (destroyed) {
+                        runCatching { openedCore.close() }
+                        return@LaunchedEffect
                     }
-                    dark = opened.getSetting("theme_mode") == "dark"
-                    core = opened
-                    result = opened.quickLookup(query, 0, 12, 0)
+                    core = openedCore
+                    coreState = openedCore
+                    dark = isDark
+                    result = initialRes
+                    loading = false
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: UnsatisfiedLinkError) {
+                    runCatching { android.util.Log.w("QuickLookupActivity", "native lib load failed", e) }
+                    initError = "Thiếu thư viện lõi KotoJP trên thiết bị này."
+                    loading = false
+                } catch (e: Exception) {
+                    initError = e.message ?: "Không thể khởi tạo từ điển tra nhanh."
+                    loading = false
                 }
             }
 
-            LaunchedEffect(query) {
-                val c = core ?: return@LaunchedEffect
-                result = withContext(Dispatchers.IO) { c.quickLookup(query, 0, 12, 0) }
+            LaunchedEffect(query, coreState) {
+                val c = coreState ?: return@LaunchedEffect
+                delay(120)
+                try {
+                    result = withContext(Dispatchers.IO) { c.quickLookupFiltered(query, 0, -1, 12, 0) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    toast = "Lỗi tra cứu: ${e.message ?: "Không xác định"}"
+                }
             }
 
             KotoTheme(darkTheme = dark) {
@@ -120,68 +147,102 @@ class QuickLookupActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        result?.deinflections?.firstOrNull()?.let { d ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = RoundedCornerShape(10.dp)
+                        if (loading) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                                horizontalArrangement = Arrangement.Center
                             ) {
-                                Text(
-                                    "Tách thể: '${d.surface}' → ${d.baseForm} (${d.reason})",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
+                                CircularProgressIndicator(modifier = Modifier.size(24.dp))
                             }
-                        }
-                        if (toast.isNotBlank()) {
-                            Text(toast, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                        }
-                        val entries = result?.entries.orEmpty()
-                        if (entries.isEmpty()) {
-                            Text("Không tìm thấy từ phù hợp.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else if (initError != null) {
+                            Text(initError.orEmpty(), color = MaterialTheme.colorScheme.error, fontSize = 13.5.sp)
                         } else {
-                            entries.take(6).forEach { e: DictEntry ->
-                                Card(
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                            result?.deinflections?.firstOrNull()?.let { d ->
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    shape = RoundedCornerShape(10.dp)
                                 ) {
-                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text("${e.kanji}  (${e.hiragana})", fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                                            Text(if (e.level == "EXP") "Mở rộng" else e.level, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                                        }
-                                        val m = e.meaningVi.ifBlank { e.meaningEn }
-                                        Text(m, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                                        if (e.meaningVi.isNotBlank() && e.meaningEn.isNotBlank()) {
-                                            Text("EN: ${e.meaningEn}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OutlinedButton(onClick = {
-                                                if (ttsReady) {
-                                                    tts?.setSpeechRate(0.95f)
-                                                    tts?.speak(e.hiragana.ifBlank { e.kanji }, TextToSpeech.QUEUE_FLUSH, null, "ql_${System.currentTimeMillis()}")
+                                    Text(
+                                        "Tách thể: '${d.surface}' → ${d.baseForm} (${d.reason})",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                            if (toast.isNotBlank()) {
+                                Text(toast, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            }
+                            val entries = result?.entries.orEmpty()
+                            if (entries.isEmpty()) {
+                                Text("Không tìm thấy từ phù hợp.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                entries.take(6).forEach { e: DictEntry ->
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                val header = if (e.hiragana.isNotBlank() && e.hiragana != e.kanji) {
+                                                    "${e.kanji}  (${e.hiragana})"
+                                                } else {
+                                                    e.kanji
                                                 }
-                                            }) {
-                                                Icon(painterResource(R.drawable.ic_ui_speaker), contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Text(" Nghe", fontSize = 12.sp)
+                                                Text(header, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                                                Text(if (e.level == "EXP") "Mở rộng" else e.level, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                                             }
-                                            if (!e.isInSrs) {
-                                                Button(onClick = {
-                                                    val c = core ?: return@Button
-                                                    scope.launch {
-                                                        withContext(Dispatchers.IO) { c.mineDictEntryToSrs(e.id) }
-                                                        toast = "Đã thêm '${e.kanji}' vào thẻ ôn SRS!"
-                                                        result = withContext(Dispatchers.IO) { c.quickLookup(query, 0, 12, 0) }
+                                            val m = e.meaningVi.ifBlank { e.meaningEn }
+                                            Text(m, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                                            if (e.meaningVi.isNotBlank() && e.meaningEn.isNotBlank()) {
+                                                Text("EN: ${e.meaningEn}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                OutlinedButton(onClick = {
+                                                    if (ttsReady) {
+                                                        tts?.setSpeechRate(0.95f)
+                                                        tts?.speak(e.hiragana.ifBlank { e.kanji }, TextToSpeech.QUEUE_FLUSH, null, "ql_${System.currentTimeMillis()}")
+                                                    } else {
+                                                        toast = "Điện thoại chưa có giọng đọc tiếng Nhật."
                                                     }
                                                 }) {
-                                                    Icon(painterResource(R.drawable.ic_ui_plus), contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    Text(" Thêm SRS", fontSize = 12.sp)
+                                                    Icon(painterResource(R.drawable.ic_ui_speaker), contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Text(" Nghe", fontSize = 12.sp)
+                                                }
+                                                if (!e.isInSrs) {
+                                                    Button(onClick = {
+                                                        val c = core ?: return@Button
+                                                        scope.launch {
+                                                            try {
+                                                                val updated = withContext(Dispatchers.IO) {
+                                                                    c.mineDictEntryToSrs(e.id)
+                                                                    try {
+                                                                        KotoJpWidget().updateAll(applicationContext)
+                                                                    } catch (wEx: CancellationException) {
+                                                                        throw wEx
+                                                                    } catch (wEx: Exception) {
+                                                                        runCatching { android.util.Log.w("QuickLookupActivity", "widget refresh failed", wEx) }
+                                                                    }
+                                                                    c.quickLookupFiltered(query, 0, -1, 12, 0)
+                                                                }
+                                                                toast = "Đã thêm '${e.kanji}' vào thẻ ôn SRS!"
+                                                                result = updated
+                                                            } catch (ex: CancellationException) {
+                                                                throw ex
+                                                            } catch (ex: Exception) {
+                                                                toast = "Không thể thêm vào SRS: ${ex.message ?: "Lỗi"}"
+                                                            }
+                                                        }
+                                                    }) {
+                                                        Icon(painterResource(R.drawable.ic_ui_plus), contentDescription = null, modifier = Modifier.size(16.dp))
+                                                        Text(" Thêm SRS", fontSize = 12.sp)
+                                                    }
                                                 }
                                             }
                                         }
@@ -203,11 +264,13 @@ class QuickLookupActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        destroyed = true
         tts?.stop()
         tts?.shutdown()
         try {
             core?.close()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            runCatching { android.util.Log.w("QuickLookupActivity", "core close failed", e) }
         }
         core = null
         super.onDestroy()

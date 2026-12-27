@@ -125,9 +125,7 @@ fn render_quick_dictionary_modal(
             } else {
                 e.meaning_en.clone()
             };
-            let lvl_lbl = if e.vocab_id.is_some() {
-                "N3".to_string()
-            } else if e.level == "EXP" {
+            let lvl_lbl = if e.level == "EXP" || e.level.is_empty() {
                 "Mở rộng".to_string()
             } else {
                 e.level.clone()
@@ -512,8 +510,9 @@ fn render_quick_dictionary_modal(
                     .tooltip(|window, cx| {
                         gpui_component::tooltip::Tooltip::new("Đóng (Esc)").build(window, cx)
                     })
-                    .on_click(cx.listener(|this, _, _, cx| {
+                    .on_click(cx.listener(|this, _, window, cx| {
                         this.state.spotlight_open = false;
+                        window.focus(&this.focus_handle, cx);
                         cx.notify();
                     })),
                 ),
@@ -551,7 +550,11 @@ fn render_quick_dictionary_modal(
                 .font_family(FONT_UI_FAMILY)
                 .text_size(px(11.5))
                 .text_color(theme.text_muted)
-                .child("↑/↓ chọn · Enter mở chi tiết · Ctrl+Shift+J gọi nhanh từ mọi ứng dụng · Esc đóng"),
+                .child(if app.platform.is_macos() {
+                    "↑/↓ chọn · Enter mở chi tiết · Cmd+Shift+J gọi nhanh · Esc đóng"
+                } else {
+                    "↑/↓ chọn · Enter mở chi tiết · Ctrl+Shift+J gọi nhanh từ mọi ứng dụng · Esc đóng"
+                }),
         );
 
     div()
@@ -566,8 +569,9 @@ fn render_quick_dictionary_modal(
         .pt(px(48.0))
         .on_mouse_down(
             MouseButton::Left,
-            cx.listener(|this, _, _, cx| {
+            cx.listener(|this, _, window, cx| {
                 this.state.spotlight_open = false;
+                window.focus(&this.focus_handle, cx);
                 cx.notify();
             }),
         )

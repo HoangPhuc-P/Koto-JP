@@ -45,11 +45,22 @@ while bundled fonts and third-party libraries remain subject to their respective
 - **License:** Creative Commons Attribution-ShareAlike 4.0 (CC-BY-SA 4.0)
 - **Usage:** Common N5–N1 Japanese vocabulary, English glosses, POS tags, Gairaigo origins, and 2,136 Jōyō Kanji metadata bundled in `data/dict_core.json.gz` and `data/kanji_joyo.json.gz`.
 
-### JLPT Word Lists & Sino-Vietnamese Hán Việt Mappings
+### KanjiVG (Stroke Order SVG Data)
+- **Source:** https://github.com/KanjiVG/kanjivg
+- **Author:** Ulrich Apel and KanjiVG contributors
+- **License:** Creative Commons Attribution-ShareAlike 3.0 Unported (CC-BY-SA 3.0)
+- **Usage:** Ordered stroke SVG path geometry for all 2,136 Jōyō Kanji embedded in `data/kanji_joyo.json.gz` and rendered interactively offline on Desktop (GPUI `PathBuilder`) and Android (Compose `Canvas`).
+
+### JLPT Word Lists, Vietnamese Glosses & Sino-Vietnamese Hán Việt Mappings
 - **Sources:**
   - https://github.com/elzup/jlpt-word-list (MIT)
+  - https://github.com/meiiie/hoc-tieng-nhat (MIT; N5–N1 Vietnamese glosses & Tatoeba CC BY 2.0 FR example sentences)
+  - https://github.com/vimitan/tu-dien-nhat-viet-yomitan (Hoang8F JDict & JaViDic Vietnamese definitions)
+  - https://github.com/orme-jp/jlpt-kanji (CC-BY-SA 4.0; Vietnamese Kanji meanings)
+  - https://github.com/trungnt2910/KanjiDictVN (MIT; Hán Nôm Kanji glosses, radicals & Hán Việt readings)
   - https://github.com/vanvuvuong/japanese_anki_generator (`hanviet.json`)
-- **Usage:** JLPT N5–N1 level tagging and Kanji Hán Việt readings compiled by `scripts/build-dictionary-pack.py`.
+  - https://tatoeba.org (CC BY 2.0 FR; Japanese–Vietnamese example sentence pairs)
+- **Usage:** Expanded N5/N4/N3 curriculum (`data/vocab_data.json`), 23,000-entry Vietnamese–Japanese dictionary (`data/dict_core.json.gz`), and 2,136 Jōyō Kanji metadata (`data/kanji_joyo.json.gz`) compiled reproducibly by `scripts/build-vocab-curriculum.py` and `scripts/build-dictionary-pack.py`.
 
 ---
 

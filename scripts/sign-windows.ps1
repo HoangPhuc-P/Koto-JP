@@ -12,7 +12,7 @@ param(
     [string]$TargetExe = "target\release\kotojp-desktop.exe",
     [string]$PfxPath,
     [string]$PfxPassword,
-    [string]$TimestampUrl = "http://timestamp.digicert.com"
+    [string]$TimestampUrl = "https://timestamp.digicert.com"
 )
 
 $ErrorActionPreference = "Stop"
@@ -43,16 +43,16 @@ if (-not (Test-Path $TargetExe)) {
     Write-Error "Target binary not found: $TargetExe"
 }
 
-$args = @("sign", "/fd", "SHA256", "/tr", $TimestampUrl, "/td", "SHA256")
+$signArgs = @("sign", "/fd", "SHA256", "/tr", $TimestampUrl, "/td", "SHA256")
 if ($PfxPath) {
-    $args += @("/f", $PfxPath)
-    if ($PfxPassword) { $args += @("/p", $PfxPassword) }
+    $signArgs += @("/f", $PfxPath)
+    if ($PfxPassword) { $signArgs += @("/p", $PfxPassword) }
 } else {
-    $args += @("/a")
+    $signArgs += @("/a")
 }
-$args += $TargetExe
+$signArgs += $TargetExe
 
-& $SignTool @args
+& $SignTool @signArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 & $SignTool verify /pa $TargetExe

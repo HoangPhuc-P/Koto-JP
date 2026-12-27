@@ -3,23 +3,35 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use kotojp_core::KotoJpCore;
 use kotojp_ui::platform::{LanSyncSessionInfo, PlatformEvent};
 use qrcode::QrCode;
+use rand::rngs::OsRng;
+use rand::{Rng, RngCore};
+use rcgen::{CertificateParams, DnType, KeyPair, SanType};
+use rustls::ServerConfig;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use sha2::{Digest, Sha256};
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, watch};
+use tokio_rustls::TlsAcceptor;
 
 const MAX_SYNC_BODY_BYTES: usize = 16 * 1024 * 1024;
 const SESSION_TIMEOUT_SECS: u64 = 180;
+const MAX_CONCURRENT_CONNS: usize = 4;
+const MAX_FAILED_PINS: usize = 5;
 
 #[derive(Default)]
 pub struct LanSyncHandle {
     cancel_tx: Mutex<Option<watch::Sender<bool>>>,
+    generation: Arc<AtomicU64>,
 }
 
 impl LanSyncHandle {
     pub fn stop(&self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
         if let Ok(mut guard) = self.cancel_tx.lock()
             && let Some(tx) = guard.take()
         {
@@ -34,20 +46,49 @@ impl LanSyncHandle {
         ev_tx: mpsc::Sender<PlatformEvent>,
         sig_tx: async_channel::Sender<()>,
     ) {
-        self.stop();
+        let gen_id = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        if let Ok(mut guard) = self.cancel_tx.lock()
+            && let Some(tx) = guard.take()
+        {
+            let _ = tx.send(true);
+        }
         let (tx, rx) = watch::channel(false);
         if let Ok(mut guard) = self.cancel_tx.lock() {
-            *guard = Some(tx);
+            *guard = Some(tx.clone());
         }
+        let gen_arc = Arc::clone(&self.generation);
         rt.spawn(async move {
-            run_sync_session(core, ev_tx, sig_tx, rx).await;
+            run_sync_session_inner(
+                core,
+                ev_tx,
+                sig_tx,
+                tx,
+                rx,
+                false,
+                None,
+                Some((gen_id, gen_arc)),
+            )
+            .await;
         });
     }
 }
 
-fn is_rfc1918_ipv4(ip: Ipv4Addr) -> bool {
+pub fn is_rfc1918_ipv4(ip: Ipv4Addr) -> bool {
     let o = ip.octets();
     o[0] == 10 || (o[0] == 172 && (16..=31).contains(&o[1])) || (o[0] == 192 && o[1] == 168)
+}
+
+fn is_allowed_peer(ip: IpAddr, allow_loopback: bool) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_rfc1918_ipv4(v4) || (allow_loopback && v4.is_loopback()),
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                is_rfc1918_ipv4(mapped) || (allow_loopback && mapped.is_loopback())
+            } else {
+                allow_loopback && v6.is_loopback()
+            }
+        }
+    }
 }
 
 fn collect_lan_ipv4s() -> Vec<String> {
@@ -61,7 +102,6 @@ fn collect_lan_ipv4s() -> Vec<String> {
         }
     };
 
-    // Primary outbound interface via UDP connect probe (no packets sent)
     if let Ok(sock) = UdpSocket::bind("0.0.0.0:0")
         && sock.connect("8.8.8.8:80").is_ok()
         && let Ok(addr) = sock.local_addr()
@@ -70,7 +110,6 @@ fn collect_lan_ipv4s() -> Vec<String> {
         push_unique(v4);
     }
 
-    // Fallback: parse `ipconfig` on Windows so multi-NIC setups list all LAN IPs
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -93,7 +132,35 @@ fn collect_lan_ipv4s() -> Vec<String> {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(output) = std::process::Command::new("ifconfig").output() {
+            let text = String::from_utf8_lossy(&output.stdout);
+            for ip in parse_ifconfig_ipv4s(&text) {
+                push_unique(ip);
+            }
+        }
+    }
+
     out
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_ifconfig_ipv4s(text: &str) -> Vec<Ipv4Addr> {
+    let mut ips = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        let Some(rest) = trimmed.strip_prefix("inet ") else {
+            continue;
+        };
+        if let Some(cand) = rest.split_whitespace().next()
+            && let Ok(ip) = cand.parse::<Ipv4Addr>()
+            && is_rfc1918_ipv4(ip)
+        {
+            ips.push(ip);
+        }
+    }
+    ips
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
@@ -107,61 +174,181 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
+fn build_ephemeral_tls(ips: &[String]) -> Result<(TlsAcceptor, String), String> {
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+
+    let mut params = CertificateParams::default();
+    params
+        .distinguished_name
+        .push(DnType::CommonName, "KotoJP LAN Sync");
+    for ip_str in ips {
+        if let Ok(ip) = ip_str.parse::<IpAddr>() {
+            params.subject_alt_names.push(SanType::IpAddress(ip));
+        }
+    }
+    params
+        .subject_alt_names
+        .push(SanType::IpAddress(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+
+    let key_pair =
+        KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).map_err(|e| e.to_string())?;
+    let cert = params
+        .self_signed(&key_pair)
+        .map_err(|e| format!("Không thể tạo chứng chỉ TLS: {e}"))?;
+    let cert_der_bytes = cert.der().to_vec();
+    let fp_hash = Sha256::digest(&cert_der_bytes);
+    let cert_fp = URL_SAFE_NO_PAD.encode(fp_hash);
+
+    let key_der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_pair.serialize_der()));
+    let cert_der = CertificateDer::from(cert_der_bytes);
+    let server_cfg = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| format!("Không thể thiết lập phiên bản TLS: {e}"))?
+        .with_no_client_auth()
+        .with_single_cert(vec![cert_der], key_der)
+        .map_err(|e| format!("Không thể cấu hình TLS server: {e}"))?;
+
+    Ok((TlsAcceptor::from(Arc::new(server_cfg)), cert_fp))
+}
+
 fn build_qr_modules(uri: &str) -> Result<(Vec<bool>, usize), String> {
     let code = QrCode::new(uri.as_bytes()).map_err(|e| format!("Không thể tạo mã QR: {e}"))?;
     let size = code.width();
     let mut modules = Vec::with_capacity(size * size);
     for y in 0..size {
         for x in 0..size {
-            let is_dark = matches!(code[(x, y)], qrcode::Color::Dark);
-            modules.push(is_dark);
+            modules.push(matches!(code[(x, y)], qrcode::Color::Dark));
         }
     }
     Ok((modules, size))
 }
 
-async fn run_sync_session(
+fn is_session_active(guard: &Option<(u64, Arc<AtomicU64>)>) -> bool {
+    match guard {
+        Some((id, cur)) => cur.load(Ordering::Acquire) == *id,
+        None => true,
+    }
+}
+
+fn emit_if_active(
+    ev_tx: &mpsc::Sender<PlatformEvent>,
+    sig_tx: &async_channel::Sender<()>,
+    guard: &Option<(u64, Arc<AtomicU64>)>,
+    ev: PlatformEvent,
+) {
+    if is_session_active(guard) {
+        let _ = ev_tx.send(ev);
+        let _ = sig_tx.try_send(());
+    }
+}
+
+pub async fn run_sync_session(
     core: Arc<KotoJpCore>,
     ev_tx: mpsc::Sender<PlatformEvent>,
     sig_tx: async_channel::Sender<()>,
-    mut cancel_rx: watch::Receiver<bool>,
+    cancel_tx: watch::Sender<bool>,
+    cancel_rx: watch::Receiver<bool>,
+    allow_loopback: bool,
+    bind_override: Option<&str>,
 ) {
-    let ips = collect_lan_ipv4s();
-    if ips.is_empty() {
-        let _ = ev_tx.send(PlatformEvent::LanSyncError(
-            "Không tìm thấy mạng Wi-Fi / LAN nội bộ trên máy tính.".into(),
-        ));
-        let _ = sig_tx.try_send(());
+    run_sync_session_inner(
+        core,
+        ev_tx,
+        sig_tx,
+        cancel_tx,
+        cancel_rx,
+        allow_loopback,
+        bind_override,
+        None,
+    )
+    .await;
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_sync_session_inner(
+    core: Arc<KotoJpCore>,
+    ev_tx: mpsc::Sender<PlatformEvent>,
+    sig_tx: async_channel::Sender<()>,
+    cancel_tx: watch::Sender<bool>,
+    mut cancel_rx: watch::Receiver<bool>,
+    allow_loopback: bool,
+    bind_override: Option<&str>,
+    gen_guard: Option<(u64, Arc<AtomicU64>)>,
+) {
+    let ips = if let Some(b) = bind_override {
+        if let Ok(addr) = b.parse::<std::net::SocketAddr>() {
+            vec![addr.ip().to_string()]
+        } else {
+            tokio::task::spawn_blocking(collect_lan_ipv4s)
+                .await
+                .unwrap_or_default()
+        }
+    } else {
+        tokio::task::spawn_blocking(collect_lan_ipv4s)
+            .await
+            .unwrap_or_default()
+    };
+
+    if !is_session_active(&gen_guard) {
         return;
     }
 
-    let listener = match TcpListener::bind("0.0.0.0:0").await {
+    if ips.is_empty() {
+        emit_if_active(
+            &ev_tx,
+            &sig_tx,
+            &gen_guard,
+            PlatformEvent::LanSyncError(
+                "Không tìm thấy mạng Wi-Fi / LAN nội bộ trên máy tính.".into(),
+            ),
+        );
+        return;
+    }
+
+    let (tls_acceptor, cert_fp) = match build_ephemeral_tls(&ips) {
+        Ok(v) => v,
+        Err(msg) => {
+            emit_if_active(
+                &ev_tx,
+                &sig_tx,
+                &gen_guard,
+                PlatformEvent::LanSyncError(msg),
+            );
+            return;
+        }
+    };
+
+    let bind_addr = bind_override.unwrap_or("0.0.0.0:0");
+    let listener = match TcpListener::bind(bind_addr).await {
         Ok(l) => l,
         Err(e) => {
-            let _ = ev_tx.send(PlatformEvent::LanSyncError(format!(
-                "Không thể mở cổng đồng bộ nội bộ: {e}"
-            )));
-            let _ = sig_tx.try_send(());
+            emit_if_active(
+                &ev_tx,
+                &sig_tx,
+                &gen_guard,
+                PlatformEvent::LanSyncError(format!("Không thể mở cổng đồng bộ nội bộ: {e}")),
+            );
             return;
         }
     };
     let port = match listener.local_addr() {
         Ok(a) => a.port(),
         Err(e) => {
-            let _ = ev_tx.send(PlatformEvent::LanSyncError(format!(
-                "Không thể xác định cổng đồng bộ: {e}"
-            )));
-            let _ = sig_tx.try_send(());
+            emit_if_active(
+                &ev_tx,
+                &sig_tx,
+                &gen_guard,
+                PlatformEvent::LanSyncError(format!("Không thể xác định cổng đồng bộ: {e}")),
+            );
             return;
         }
     };
 
     let mut key_bytes = [0u8; 32];
-    for b in &mut key_bytes {
-        *b = rand::random::<u8>();
-    }
+    OsRng.fill_bytes(&mut key_bytes);
     let key_b64 = URL_SAFE_NO_PAD.encode(key_bytes);
-    let pin_num: u32 = 100_000 + (rand::random::<u32>() % 900_000);
+    let pin_num: u32 = OsRng.gen_range(100_000..1_000_000);
     let pin = format!("{pin_num:06}");
     let host = std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
@@ -173,15 +360,19 @@ async fn run_sync_session(
         .collect();
 
     let uri = format!(
-        "kotojp://sync?v=1&ips={}&port={port}&key={key_b64}&pin={pin}&host={host_clean}",
+        "kotojp://sync?v=2&ips={}&port={port}&key={key_b64}&pin={pin}&fp={cert_fp}&host={host_clean}",
         ips.join(",")
     );
 
     let (qr_modules, qr_size) = match build_qr_modules(&uri) {
         Ok(q) => q,
         Err(msg) => {
-            let _ = ev_tx.send(PlatformEvent::LanSyncError(msg));
-            let _ = sig_tx.try_send(());
+            emit_if_active(
+                &ev_tx,
+                &sig_tx,
+                &gen_guard,
+                PlatformEvent::LanSyncError(msg),
+            );
             return;
         }
     };
@@ -191,19 +382,28 @@ async fn run_sync_session(
         .map(|d| d.as_secs() + SESSION_TIMEOUT_SECS)
         .unwrap_or(0);
 
-    let _ = ev_tx.send(PlatformEvent::LanSyncStarted(LanSyncSessionInfo {
-        qr_modules,
-        qr_size,
-        ips,
-        port,
-        pin: pin.clone(),
-        key_b64: key_b64.clone(),
-        expires_at_sec,
-    }));
-    let _ = sig_tx.try_send(());
+    emit_if_active(
+        &ev_tx,
+        &sig_tx,
+        &gen_guard,
+        PlatformEvent::LanSyncStarted(LanSyncSessionInfo {
+            qr_modules,
+            qr_size,
+            ips,
+            port,
+            pin: pin.clone(),
+            key_b64: key_b64.clone(),
+            cert_fp,
+            expires_at_sec,
+        }),
+    );
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(SESSION_TIMEOUT_SECS);
-    let mut synced_once = false;
+    let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_CONNS));
+    let failed_pins = Arc::new(AtomicUsize::new(0));
+    let synced_once = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let pin_arc = Arc::new(pin);
+    let key_arc = Arc::new(key_b64);
 
     loop {
         tokio::select! {
@@ -217,22 +417,75 @@ async fn run_sync_session(
             }
             accepted = listener.accept() => {
                 match accepted {
-                    Ok((stream, _peer)) => {
-                        match handle_connection(stream, &core, &pin, &key_b64).await {
-                            Ok(Some(summary)) => {
-                                synced_once = true;
-                                let _ = ev_tx.send(PlatformEvent::LanSyncCompleted(summary));
-                                let _ = sig_tx.try_send(());
-                                // Keep alive briefly or finish cleanly after 1 successful 2-way sync
-                                tokio::time::sleep(Duration::from_millis(250)).await;
-                                break;
-                            }
-                            Ok(None) => {}
-                            Err(err) => {
-                                let _ = ev_tx.send(PlatformEvent::LanSyncError(err));
-                                let _ = sig_tx.try_send(());
-                            }
+                    Ok((tcp, peer)) => {
+                        if !is_allowed_peer(peer.ip(), allow_loopback) {
+                            drop(tcp);
+                            continue;
                         }
+                        let Ok(permit) = semaphore.clone().try_acquire_owned() else {
+                            drop(tcp);
+                            continue;
+                        };
+                        let acceptor = tls_acceptor.clone();
+                        let core_c = Arc::clone(&core);
+                        let pin_c = Arc::clone(&pin_arc);
+                        let key_c = Arc::clone(&key_arc);
+                        let ev_c = ev_tx.clone();
+                        let sig_c = sig_tx.clone();
+                        let cancel_c = cancel_tx.clone();
+                        let fails_c = Arc::clone(&failed_pins);
+                        let done_c = Arc::clone(&synced_once);
+                        let gen_c = gen_guard.clone();
+
+                        tokio::spawn(async move {
+                            let _permit = permit;
+                            let tls_res = tokio::time::timeout(
+                                Duration::from_secs(5),
+                                acceptor.accept(tcp),
+                            )
+                            .await;
+                            let Ok(Ok(tls_stream)) = tls_res else {
+                                return;
+                            };
+
+                            match handle_connection(tls_stream, &core_c, &pin_c, &key_c).await {
+                                Ok(Some(summary)) => {
+                                    done_c.store(true, Ordering::SeqCst);
+                                    emit_if_active(
+                                        &ev_c,
+                                        &sig_c,
+                                        &gen_c,
+                                        PlatformEvent::LanSyncCompleted(summary),
+                                    );
+                                    tokio::time::sleep(Duration::from_millis(200)).await;
+                                    let _ = cancel_c.send(true);
+                                }
+                                Ok(None) => {}
+                                Err((is_bad_pin, err)) => {
+                                    if is_bad_pin {
+                                        let count = fails_c.fetch_add(1, Ordering::SeqCst) + 1;
+                                        if count >= MAX_FAILED_PINS {
+                                            emit_if_active(
+                                                &ev_c,
+                                                &sig_c,
+                                                &gen_c,
+                                                PlatformEvent::LanSyncError(
+                                                    "Đã hủy đồng bộ do nhập sai mã PIN quá 5 lần.".into(),
+                                                ),
+                                            );
+                                            let _ = cancel_c.send(true);
+                                            return;
+                                        }
+                                    }
+                                    emit_if_active(
+                                        &ev_c,
+                                        &sig_c,
+                                        &gen_c,
+                                        PlatformEvent::LanSyncError(err),
+                                    );
+                                }
+                            }
+                        });
                     }
                     Err(_) => break,
                 }
@@ -240,27 +493,25 @@ async fn run_sync_session(
         }
     }
 
-    if !synced_once {
-        let _ = ev_tx.send(PlatformEvent::LanSyncStopped);
-        let _ = sig_tx.try_send(());
+    if !synced_once.load(Ordering::SeqCst) {
+        emit_if_active(&ev_tx, &sig_tx, &gen_guard, PlatformEvent::LanSyncStopped);
     }
 }
 
 async fn handle_connection(
-    mut stream: TcpStream,
+    mut stream: tokio_rustls::server::TlsStream<TcpStream>,
     core: &Arc<KotoJpCore>,
     expected_pin: &str,
     key_b64: &str,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, (bool, String)> {
     let mut buf = Vec::with_capacity(8192);
     let mut tmp = [0u8; 4096];
 
-    // Read HTTP headers up to \r\n\r\n (max 16 KB)
     let header_end = loop {
         let n = tokio::time::timeout(Duration::from_secs(10), stream.read(&mut tmp))
             .await
-            .map_err(|_| "Kết nối đồng bộ bị hết thời gian.".to_string())?
-            .map_err(|e| format!("Lỗi đọc kết nối: {e}"))?;
+            .map_err(|_| (false, "Kết nối đồng bộ bị hết thời gian.".to_string()))?
+            .map_err(|e| (false, format!("Lỗi đọc kết nối: {e}")))?;
         if n == 0 {
             return Ok(None);
         }
@@ -287,14 +538,22 @@ async fn handle_connection(
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("");
 
-    let mut content_len: usize = 0;
+    let mut content_len: Option<usize> = None;
+    let mut bad_framing = false;
     let mut pin_header = String::new();
     for line in lines {
         if let Some((k, v)) = line.split_once(':') {
             let kl = k.trim().to_ascii_lowercase();
             let vl = v.trim();
             if kl == "content-length" {
-                content_len = vl.parse::<usize>().unwrap_or(0);
+                match vl.parse::<usize>() {
+                    Ok(n) if content_len.is_none() || content_len == Some(n) => {
+                        content_len = Some(n);
+                    }
+                    _ => bad_framing = true,
+                }
+            } else if kl == "transfer-encoding" {
+                bad_framing = true;
             } else if kl == "x-kotojp-pin" {
                 pin_header = vl.to_string();
             }
@@ -302,7 +561,7 @@ async fn handle_connection(
     }
 
     if method == "GET" && path == "/kotojp/ping" {
-        write_http_response(&mut stream, "200 OK", "text/plain", b"kotojp-sync-v1").await;
+        write_http_response(&mut stream, "200 OK", "text/plain", b"kotojp-sync-v2").await;
         return Ok(None);
     }
 
@@ -313,10 +572,11 @@ async fn handle_connection(
 
     if !constant_time_eq(pin_header.as_bytes(), expected_pin.as_bytes()) {
         write_http_response(&mut stream, "403 Forbidden", "text/plain", b"invalid pin").await;
-        return Err("Điện thoại gửi sai mã PIN đồng bộ.".into());
+        return Err((true, "Điện thoại gửi sai mã PIN đồng bộ.".into()));
     }
 
-    if content_len == 0 || content_len > MAX_SYNC_BODY_BYTES {
+    let content_len = content_len.unwrap_or(0);
+    if bad_framing || content_len == 0 || content_len > MAX_SYNC_BODY_BYTES {
         write_http_response(
             &mut stream,
             "400 Bad Request",
@@ -324,47 +584,51 @@ async fn handle_connection(
             b"invalid body size",
         )
         .await;
-        return Err("Kích thước gói đồng bộ không hợp lệ.".into());
+        return Err((false, "Kích thước gói đồng bộ không hợp lệ.".into()));
     }
 
     let body_start = header_end + 4;
-    let mut body = Vec::with_capacity(content_len);
+    let mut body = Vec::with_capacity(content_len.min(64 * 1024));
     if buf.len() > body_start {
-        body.extend_from_slice(&buf[body_start..]);
+        let take = (buf.len() - body_start).min(content_len);
+        body.extend_from_slice(&buf[body_start..body_start + take]);
     }
     while body.len() < content_len {
         let n = tokio::time::timeout(Duration::from_secs(15), stream.read(&mut tmp))
             .await
-            .map_err(|_| "Hết thời gian nhận dữ liệu đồng bộ.".to_string())?
-            .map_err(|e| format!("Lỗi đọc dữ liệu đồng bộ: {e}"))?;
+            .map_err(|_| (false, "Hết thời gian nhận dữ liệu đồng bộ.".to_string()))?
+            .map_err(|e| (false, format!("Lỗi đọc dữ liệu đồng bộ: {e}")))?;
         if n == 0 {
-            break;
+            return Err((false, "Kết nối đồng bộ bị ngắt giữa chừng.".into()));
         }
-        body.extend_from_slice(&tmp[..n]);
+        let need = content_len - body.len();
+        body.extend_from_slice(&tmp[..n.min(need)]);
     }
-    body.truncate(content_len);
 
-    // 1. Decrypt incoming backup JSON from Android
-    let incoming_json = kotojp_core::decrypt_sync_payload(body, key_b64.to_string())
-        .map_err(|e| format!("Giải mã đồng bộ thất bại: {e}"))?;
-
-    // 2. 2-way merge inside SQLite transaction
-    let merge_res = core
-        .import_backup_json(incoming_json)
-        .map_err(|e| format!("Gộp dữ liệu thất bại: {e}"))?;
-
-    // 3. Export merged DB state & encrypt response back to Android
-    let merged_json = core
-        .export_backup_json()
-        .map_err(|e| format!("Xuất dữ liệu gộp thất bại: {e}"))?;
-    let enc_resp = kotojp_core::encrypt_sync_payload(merged_json, key_b64.to_string())
-        .map_err(|e| format!("Mã hóa phản hồi thất bại: {e}"))?;
+    let core_bg = Arc::clone(core);
+    let key_bg = key_b64.to_string();
+    let (enc_resp, cards_updated, logs_added) = tokio::task::spawn_blocking(move || {
+        let incoming_json = kotojp_core::decrypt_sync_payload(body, key_bg.clone())
+            .map_err(|e| format!("Giải mã đồng bộ thất bại: {e}"))?;
+        let merge_res = core_bg
+            .import_backup_json(incoming_json)
+            .map_err(|e| format!("Gộp dữ liệu thất bại: {e}"))?;
+        let merged_json = core_bg
+            .export_backup_json()
+            .map_err(|e| format!("Xuất dữ liệu gộp thất bại: {e}"))?;
+        let enc_resp = kotojp_core::encrypt_sync_payload(merged_json, key_bg)
+            .map_err(|e| format!("Mã hóa phản hồi thất bại: {e}"))?;
+        Ok::<_, String>((enc_resp, merge_res.cards_updated, merge_res.logs_added))
+    })
+    .await
+    .map_err(|e| (false, format!("Lỗi tác vụ đồng bộ nền: {e}")))?
+    .map_err(|e| (false, e))?;
 
     write_http_response(&mut stream, "200 OK", "application/octet-stream", &enc_resp).await;
 
     Ok(Some(format!(
-        "Đồng bộ QR thành công! Gộp {} mục, thêm {} lượt ôn mới.",
-        merge_res.cards_updated, merge_res.logs_added
+        "Đồng bộ QR bảo mật (TLS) thành công! Gộp {} mục, thêm {} lượt ôn mới.",
+        cards_updated, logs_added
     )))
 }
 
@@ -373,7 +637,7 @@ fn find_header_end(buf: &[u8]) -> Option<usize> {
 }
 
 async fn write_http_response(
-    stream: &mut TcpStream,
+    stream: &mut tokio_rustls::server::TlsStream<TcpStream>,
     status: &str,
     content_type: &str,
     body: &[u8],
@@ -382,7 +646,36 @@ async fn write_http_response(
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
-    let _ = stream.write_all(header.as_bytes()).await;
-    let _ = stream.write_all(body).await;
-    let _ = stream.flush().await;
+    let _ = tokio::time::timeout(Duration::from_secs(10), async {
+        let _ = stream.write_all(header.as_bytes()).await;
+        let _ = stream.write_all(body).await;
+        let _ = stream.flush().await;
+        let _ = stream.shutdown().await;
+    })
+    .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_ifconfig_ipv4s() {
+        let sample = "\
+lo0: flags=8049<UP,LOOPBACK> mtu 16384
+\tinet 127.0.0.1 netmask 0xff000000
+en0: flags=8863<UP,BROADCAST,SMART,RUNNING> mtu 1500
+\tinet6 fe80::1%en0 prefixlen 64
+\tinet 192.168.1.42 netmask 0xffffff00 broadcast 192.168.1.255
+utun0: flags=8051<UP,POINTOPOINT> mtu 1380
+\tinet 10.0.0.5 --> 10.0.0.1 netmask 0xff000000
+en1: flags=8863<UP> mtu 1500
+\tinet 169.254.10.2 netmask 0xffff0000
+";
+        let ips = parse_ifconfig_ipv4s(sample);
+        assert_eq!(
+            ips,
+            vec![Ipv4Addr::new(192, 168, 1, 42), Ipv4Addr::new(10, 0, 0, 5)]
+        );
+    }
 }

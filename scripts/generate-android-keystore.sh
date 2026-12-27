@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANDROID_DIR="$REPO_ROOT/appandroid-kt"
@@ -13,7 +14,12 @@ if [[ -f "$KEYSTORE_PATH" ]]; then
   exit 1
 fi
 
-PASSWORD="$(openssl rand -hex 12)"
+if [[ -f "$PROPS_PATH" ]]; then
+  echo "Error: keystore.properties already exists at $PROPS_PATH" >&2
+  exit 1
+fi
+
+PASSWORD="$(openssl rand -hex 24)"
 mkdir -p "$(dirname "$KEYSTORE_PATH")"
 
 keytool -genkeypair -v \

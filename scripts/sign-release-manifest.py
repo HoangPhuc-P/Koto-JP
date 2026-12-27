@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 
@@ -93,6 +94,41 @@ def resolve_private_key_b64(
     )
 
 
+def _validate_url_segment(value: str, label: str) -> None:
+    if not value or not re.fullmatch(r"[A-Za-z0-9._-]+", value) or value in (".", ".."):
+        raise ValueError(f"Invalid {label} for download URL: {value!r}")
+
+
+def _add_optional_asset(
+    *,
+    manifest: dict,
+    sums: list[tuple[str, str]],
+    repo: str,
+    tag: str,
+    key: str,
+    label: str,
+    asset_file: Path | None,
+    extra: dict | None = None,
+) -> None:
+    if asset_file is None:
+        return
+    if not asset_file.is_file():
+        raise FileNotFoundError(f"{label} asset not found: {asset_file}")
+    size, sha = sha256_file(asset_file)
+    name = asset_file.name
+    _validate_url_segment(name, f"{label} asset filename")
+    entry: dict = {
+        "filename": name,
+        "size": size,
+        "sha256": sha,
+        "download_url": f"https://github.com/{repo}/releases/download/{tag}/{name}",
+    }
+    if extra:
+        entry.update(extra)
+    manifest[key] = entry
+    sums.append((sha, name))
+
+
 def build_manifest_and_sums(
     *,
     repo: str,
@@ -103,9 +139,19 @@ def build_manifest_and_sums(
     android_file: Path | None,
     release_notes: str,
     published_at: str | None = None,
+    windows_installer: Path | None = None,
+    macos_dmg: Path | None = None,
+    ios_ipa: Path | None = None,
 ) -> tuple[dict, list[tuple[str, str]]]:
-    if not windows_file and not android_file:
-        raise ValueError("At least one of --windows-file or --android-file must be provided")
+    if not any((windows_file, android_file, windows_installer, macos_dmg, ios_ipa)):
+        raise ValueError(
+            "At least one asset (--windows-file, --android-file, --windows-installer, "
+            "--macos-dmg, or --ios-ipa) must be provided"
+        )
+
+    if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", repo):
+        raise ValueError(f"Invalid GitHub repository slug: {repo!r}")
+    _validate_url_segment(tag, "release tag")
 
     ts = published_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     manifest: dict = {
@@ -119,35 +165,60 @@ def build_manifest_and_sums(
     }
     sums: list[tuple[str, str]] = []
 
-    if windows_file is not None:
-        if not windows_file.is_file():
-            raise FileNotFoundError(f"Windows asset not found: {windows_file}")
-        win_size, win_sha = sha256_file(windows_file)
-        win_name = windows_file.name
-        manifest["windows"] = {
-            "filename": win_name,
-            "size": win_size,
-            "sha256": win_sha,
-            "download_url": f"https://github.com/{repo}/releases/download/{tag}/{win_name}",
-            "min_os": "Windows 10 x64",
-        }
-        sums.append((win_sha, win_name))
-
-    if android_file is not None:
-        if not android_file.is_file():
-            raise FileNotFoundError(f"Android asset not found: {android_file}")
-        and_size, and_sha = sha256_file(android_file)
-        and_name = android_file.name
-        manifest["android"] = {
-            "filename": and_name,
+    _add_optional_asset(
+        manifest=manifest,
+        sums=sums,
+        repo=repo,
+        tag=tag,
+        key="windows",
+        label="Windows",
+        asset_file=windows_file,
+        extra={"min_os": "Windows 10 x64"},
+    )
+    _add_optional_asset(
+        manifest=manifest,
+        sums=sums,
+        repo=repo,
+        tag=tag,
+        key="android",
+        label="Android",
+        asset_file=android_file,
+        extra={
             "version_code": android_version_code,
-            "size": and_size,
-            "sha256": and_sha,
-            "download_url": f"https://github.com/{repo}/releases/download/{tag}/{and_name}",
             "min_sdk": 26,
             "supported_abis": ["arm64-v8a", "x86_64"],
-        }
-        sums.append((and_sha, and_name))
+        },
+    )
+    _add_optional_asset(
+        manifest=manifest,
+        sums=sums,
+        repo=repo,
+        tag=tag,
+        key="windows_installer",
+        label="Windows installer",
+        asset_file=windows_installer,
+        extra={"min_os": "Windows 10 x64", "installer_type": "inno"},
+    )
+    _add_optional_asset(
+        manifest=manifest,
+        sums=sums,
+        repo=repo,
+        tag=tag,
+        key="macos_dmg",
+        label="macOS DMG",
+        asset_file=macos_dmg,
+        extra={"min_os": "macOS 13.0", "arch": "arm64"},
+    )
+    _add_optional_asset(
+        manifest=manifest,
+        sums=sums,
+        repo=repo,
+        tag=tag,
+        key="ios_ipa",
+        label="iOS IPA",
+        asset_file=ios_ipa,
+        extra={"min_os": "iOS 16.0", "build_number": android_version_code},
+    )
 
     return manifest, sums
 
@@ -184,6 +255,9 @@ def cmd_sign(args: argparse.Namespace) -> int:
         android_version_code=args.android_version_code,
         windows_file=args.windows_file,
         android_file=args.android_file,
+        windows_installer=getattr(args, "windows_installer", None),
+        macos_dmg=getattr(args, "macos_dmg", None),
+        ios_ipa=getattr(args, "ios_ipa", None),
         release_notes=notes,
     )
 
@@ -249,21 +323,57 @@ def cmd_self_test(_: argparse.Namespace) -> int:
         ).decode("ascii")
 
         win = tmp_dir / "KotoJP-windows-x64.zip"
+        win_inst = tmp_dir / "KotoJP-windows-x64-setup.exe"
         and_apk = tmp_dir / "KotoJP-android.apk"
+        mac_dmg = tmp_dir / "KotoJP-macos.dmg"
+        ios_ipa = tmp_dir / "KotoJP-ios.ipa"
         win.write_bytes(b"PK\x03\x04test-windows-zip-archive")
+        win_inst.write_bytes(b"MZtest-windows-installer")
         and_apk.write_bytes(b"PK-test-android-apk")
+        mac_dmg.write_bytes(b"DMG-test-macos")
+        ios_ipa.write_bytes(b"PK-test-ios-ipa")
 
         priv_file = tmp_dir / "test.key"
         priv_file.write_text(priv_b64, encoding="utf-8")
 
-        out_dir = tmp_dir / "out"
-        sign_args = argparse.Namespace(
-            repo="HoangPhuc-P/kotojp-releases",
-            version="2.4.0",
-            tag="v2.4.0",
-            android_version_code=6,
+        # 1) Backward-compatibility check (v4 manifest: windows + android only)
+        out_v4 = tmp_dir / "out-v4"
+        sign_v4 = argparse.Namespace(
+            repo="HoangPhuc-P/Koto-JP",
+            version="4.0.0",
+            tag="v4.0.0",
+            android_version_code=13,
             windows_file=win,
             android_file=and_apk,
+            windows_installer=None,
+            macos_dmg=None,
+            ios_ipa=None,
+            release_notes="Test v4 release notes",
+            release_notes_file=None,
+            private_key_env=None,
+            private_key_file=priv_file,
+            public_key=pub_b64,
+            config=DEFAULT_CONFIG,
+            out_dir=out_v4,
+        )
+        rc = cmd_sign(sign_v4)
+        if rc != 0:
+            return rc
+        m_v4 = json.loads((out_v4 / "manifest.json").read_text(encoding="utf-8"))
+        assert "windows_installer" not in m_v4 and "macos_dmg" not in m_v4 and "ios_ipa" not in m_v4
+
+        # 2) Full 4-OS v5 manifest check
+        out_dir = tmp_dir / "out"
+        sign_args = argparse.Namespace(
+            repo="HoangPhuc-P/Koto-JP",
+            version="5.0.0",
+            tag="v5.0.0",
+            android_version_code=14,
+            windows_file=win,
+            android_file=and_apk,
+            windows_installer=win_inst,
+            macos_dmg=mac_dmg,
+            ios_ipa=ios_ipa,
             release_notes="Test release notes",
             release_notes_file=None,
             private_key_env=None,
@@ -283,10 +393,21 @@ def cmd_self_test(_: argparse.Namespace) -> int:
             pub, manifest_bytes + b" ", manifest_sig
         ), "Tampered manifest accepted!"
 
+        sums_bytes = (out_dir / "SHA256SUMS.txt").read_bytes()
+        sums_sig = (out_dir / "SHA256SUMS.txt.sig").read_text(encoding="utf-8")
+        assert verify_bytes(pub, sums_bytes, sums_sig), "Valid SHA256SUMS signature failed"
+        assert not verify_bytes(
+            pub, sums_bytes + b" ", sums_sig
+        ), "Tampered SHA256SUMS accepted!"
+
         manifest_obj = json.loads(manifest_bytes.decode("utf-8"))
+        assert manifest_obj["schema_version"] == 1
         assert manifest_obj["windows"]["sha256"] == hashlib.sha256(win.read_bytes()).hexdigest()
         assert manifest_obj["android"]["sha256"] == hashlib.sha256(and_apk.read_bytes()).hexdigest()
-        print("[PASS] sign-release-manifest.py self-test passed!")
+        assert manifest_obj["windows_installer"]["sha256"] == hashlib.sha256(win_inst.read_bytes()).hexdigest()
+        assert manifest_obj["macos_dmg"]["sha256"] == hashlib.sha256(mac_dmg.read_bytes()).hexdigest()
+        assert manifest_obj["ios_ipa"]["sha256"] == hashlib.sha256(ios_ipa.read_bytes()).hexdigest()
+        print("[PASS] sign-release-manifest.py self-test passed (v4 compat + v5 4-OS)!")
         return 0
 
 
@@ -301,6 +422,9 @@ def main() -> int:
     p_sign.add_argument("--android-version-code", type=int, required=True)
     p_sign.add_argument("--windows-file", type=Path, default=None)
     p_sign.add_argument("--android-file", type=Path, default=None)
+    p_sign.add_argument("--windows-installer", type=Path, default=None)
+    p_sign.add_argument("--macos-dmg", type=Path, default=None)
+    p_sign.add_argument("--ios-ipa", type=Path, default=None)
     p_sign.add_argument("--release-notes", default="")
     p_sign.add_argument("--release-notes-file", type=Path, default=None)
     p_sign.add_argument("--private-key-env", default="UPDATE_SIGNING_PRIVATE_KEY")

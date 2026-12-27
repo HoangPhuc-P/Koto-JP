@@ -94,31 +94,79 @@ class KotoJpUnitTest {
         assertTrue(!vn.kotojp.app.sync.LanSyncClient.isPrivateIpv4("127.0.0.1"))
         assertTrue(!vn.kotojp.app.sync.LanSyncClient.isPrivateIpv4("169.254.1.1"))
 
-        val vocabFile = File("../../data/vocab_data.json")
-        assertTrue("Missing shared vocab_data.json at ${vocabFile.absolutePath}", vocabFile.isFile)
-        val arr = JSONArray(vocabFile.readText(Charsets.UTF_8))
-        assertEquals(807, arr.length())
+        val vocabFile = File("../../data/vocab_data.json.gz")
+        assertTrue("Missing shared vocab_data.json.gz at ${vocabFile.absolutePath}", vocabFile.isFile)
+        val vocabJson = java.util.zip.GZIPInputStream(vocabFile.inputStream()).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val arr = JSONArray(vocabJson)
+        assertEquals(7115, arr.length())
 
         val lessons = mutableSetOf<Int>()
         val titlesByLesson = mutableMapOf<Int, String>()
         val kanjis = mutableSetOf<String>()
+        val levelCounts = mutableMapOf<String, Int>()
         for (i in 0 until arr.length()) {
             val obj = arr.getJSONObject(i)
             val lesson = obj.getInt("lesson")
             val title = obj.getString("lessonTitle")
             val kanji = obj.getString("kanji")
-            assertEquals("N3", obj.getString("level"))
+            val level = obj.getString("level")
+            assertTrue("Unexpected level: $level", level in setOf("N5", "N4", "N3", "N2", "N1"))
+            levelCounts[level] = (levelCounts[level] ?: 0) + 1
             assertTrue("Duplicate kanji: $kanji", kanjis.add(kanji))
             assertTrue("Title must not start with 'Bài ': $title", !title.startsWith("Bài "))
             assertTrue("Empty exampleJp for ${obj.getString("id")}", obj.getString("exampleJp").isNotBlank())
             assertTrue("Empty exampleVi for ${obj.getString("id")}", obj.getString("exampleVi").isNotBlank())
-            assertTrue("Empty note for ${obj.getString("id")}", obj.getString("note").isNotBlank())
+            val note = obj.getString("note")
+            assertTrue("Robotic note found for ${obj.getString("id")}: $note", !note.startsWith("Từ vựng N"))
             lessons.add(lesson)
             val prev = titlesByLesson.putIfAbsent(lesson, title)
             if (prev != null) {
                 assertEquals("Conflicting title in lesson $lesson", prev, title)
             }
         }
-        assertEquals((1..20).toSet(), lessons)
+        assertEquals((1..237).toSet(), lessons)
+        assertTrue("Expected >= 600 N5 words", (levelCounts["N5"] ?: 0) >= 600)
+        assertTrue("Expected >= 550 N4 words", (levelCounts["N4"] ?: 0) >= 550)
+        assertEquals(807, levelCounts["N3"])
+        assertTrue("Expected >= 1500 N2 words", (levelCounts["N2"] ?: 0) >= 1500)
+        assertTrue("Expected >= 3000 N1 words", (levelCounts["N1"] ?: 0) >= 3000)
+
+        // Verify Vietnamese coverage inside compressed offline packs
+        val dictJson = java.util.zip.GZIPInputStream(File("../../data/dict_core.json.gz").inputStream()).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val dictArr = JSONArray(dictJson)
+        var dictVi = 0
+        for (i in 0 until dictArr.length()) {
+            if (dictArr.getJSONObject(i).optString("meaningVi", "").isNotBlank()) dictVi++
+        }
+        assertTrue("Expected >= 95% Vietnamese dict coverage, got $dictVi/${dictArr.length()}", dictVi.toDouble() / dictArr.length() >= 0.95)
+
+        val kanjiJson = java.util.zip.GZIPInputStream(File("../../data/kanji_joyo.json.gz").inputStream()).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val kanjiArr = JSONArray(kanjiJson)
+        assertEquals(2136, kanjiArr.length())
+        var kVi = 0
+        var kHv = 0
+        var kKvg = 0
+        for (i in 0 until kanjiArr.length()) {
+            val k = kanjiArr.getJSONObject(i)
+            if (k.optString("meaningVi", "").isNotBlank()) kVi++
+            if (k.optString("hanviet", "").isNotBlank()) kHv++
+            if (k.optString("strokePaths", "").isNotBlank()) kKvg++
+        }
+        assertTrue("Expected >= 2100 VI kanji, got $kVi", kVi >= 2100)
+        assertTrue("Expected >= 2100 HV kanji, got $kHv", kHv >= 2100)
+        assertTrue("Expected >= 2130 KanjiVG strokes, got $kKvg", kKvg >= 2130)
+
+        val grammarFile = File("../../data/grammar_n5_n1.json.gz")
+        assertTrue("Missing grammar_n5_n1.json.gz", grammarFile.isFile)
+        val grammarJson = java.util.zip.GZIPInputStream(grammarFile.inputStream()).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val grammarArr = JSONArray(grammarJson)
+        assertTrue("Expected >= 150 grammar entries, got ${grammarArr.length()}", grammarArr.length() >= 150)
+        val gLevels = mutableSetOf<String>()
+        for (i in 0 until grammarArr.length()) {
+            val g = grammarArr.getJSONObject(i)
+            gLevels.add(g.getString("level"))
+            assertTrue("Empty meaningVi in grammar", g.getString("meaningVi").isNotBlank())
+        }
+        assertEquals(setOf("N5", "N4", "N3", "N2", "N1"), gLevels)
     }
 }

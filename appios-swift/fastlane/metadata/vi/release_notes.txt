@@ -1,0 +1,5 @@
+Bản đầu tiên cho iOS — KotoJP v4.1.0:
+• 7.115 từ vựng / 237 bài học JLPT N5–N1, 23.000 mục từ điển Việt–Nhật, 2.136 Kanji Jōyō có Hán Việt chuẩn hóa và nét vẽ KanjiVG.
+• Bảng chữ cái Hiragana/Katakana kèm mini-quiz & 150 mẫu ngữ pháp có trắc nghiệm.
+• Đồng bộ QR Wi-Fi nội bộ (TLS + AES-256-GCM) với Windows, macOS và Android.
+• Sao lưu iCloud Drive (.kotojp), xuất Anki TSV (.tsv), WidgetKit & nhắc ôn theo giờ tùy chọn.

@@ -44,6 +44,7 @@ object GithubAppUpdater {
     private const val MAX_MANIFEST_BYTES = 512 * 1024
     private const val MAX_SIG_BYTES = 4 * 1024
     private const val MIN_FREE_BYTES = 50L * 1024L * 1024L
+    private val SAFE_TAG_RE = Regex("""^[A-Za-z0-9._-]+$""")
 
     private data class EtagCache(val repo: String, val etag: String, val body: String)
 
@@ -72,11 +73,11 @@ object GithubAppUpdater {
             prevCache?.etag?.let { setRequestProperty("If-None-Match", it) }
         }
 
-        val releaseBody: String = try {
+        val usedCache = try {
             val code = conn.responseCode
             when (code) {
-                304 -> prevCache?.body
-                    ?: throw IOException("Chưa có dữ liệu cập nhật. Vui lòng thử lại.")
+                304 -> Pair(prevCache?.body
+                    ?: throw IOException("Chưa có dữ liệu cập nhật. Vui lòng thử lại."), true)
                 404 -> throw IOException("Chưa có bản cập nhật mới nào.")
                 403, 429 -> throw IOException(
                     "Máy chủ đang bận, vui lòng thử lại sau ít phút."
@@ -86,7 +87,7 @@ object GithubAppUpdater {
                     conn.getHeaderField("ETag")?.takeIf { it.isNotBlank() }?.let { etag ->
                         etagCache = EtagCache(repo, etag, body)
                     }
-                    body
+                    Pair(body, false)
                 }
                 else -> throw IOException("Không thể kiểm tra cập nhật lúc này. Vui lòng thử lại sau.")
             }
@@ -94,13 +95,20 @@ object GithubAppUpdater {
             conn.disconnect()
         }
 
-        return parseAndVerifyRelease(
-            releaseBody = releaseBody,
-            repo = repo,
-            publicKeyB64 = publicKeyB64,
-            currentVersionName = currentVersionName,
-            currentVersionCode = currentVersionCode
-        )
+        return try {
+            parseAndVerifyRelease(
+                releaseBody = usedCache.first,
+                repo = repo,
+                publicKeyB64 = publicKeyB64,
+                currentVersionName = currentVersionName,
+                currentVersionCode = currentVersionCode
+            )
+        } catch (e: org.json.JSONException) {
+            if (usedCache.second && etagCache?.repo.equals(repo, ignoreCase = true)) {
+                etagCache = null
+            }
+            throw e
+        }
     }
 
     internal fun parseAndVerifyRelease(
@@ -135,6 +143,9 @@ object GithubAppUpdater {
                 fetcher(sigUrl, repo, MAX_SIG_BYTES)
             )
         } else {
+            if (!SAFE_TAG_RE.matches(tagName) || tagName.contains("..")) {
+                throw IOException("Tên phiên bản phát hành không hợp lệ.")
+            }
             val rawBase = "https://raw.githubusercontent.com/$repo/updater-metadata"
             val candidates = listOf(
                 "$rawBase/releases/$tagName/manifest.json" to "$rawBase/releases/$tagName/manifest.json.sig",
@@ -152,6 +163,9 @@ object GithubAppUpdater {
                 } catch (e: Exception) {
                     lastErr = e
                 }
+            }
+            if (fetched == null && lastErr != null) {
+                runCatching { android.util.Log.w("GithubAppUpdater", "metadata fallback failed for $tagName", lastErr) }
             }
             fetched ?: throw IOException(
                 "Bản cập nhật $tagName thiếu thông tin xác thực. Vui lòng thử lại sau."
@@ -186,6 +200,10 @@ object GithubAppUpdater {
         val m = JSONObject(manifestJson)
         if (m.optInt("schema_version", 0) != 1) {
             throw IOException("Định dạng bản cập nhật không được hỗ trợ.")
+        }
+        val manifestApp = m.optString("app", "").trim()
+        if (!manifestApp.equals("KotoJP", ignoreCase = true)) {
+            throw IOException("Tên ứng dụng bản cập nhật không hợp lệ.")
         }
         val manifestRepo = m.optString("repo", "").trim()
         if (!manifestRepo.equals(expectedRepo, ignoreCase = true)) {
@@ -344,6 +362,10 @@ object GithubAppUpdater {
         )
 
         try {
+            val contentLen = conn.contentLengthLong
+            if (contentLen > update.sizeBytes) {
+                throw IOException("Tệp tải về không hợp lệ. Vui lòng thử lại.")
+            }
             var totalRead = 0L
             var lastReported = 0L
             val buf = ByteArray(16 * 1024)

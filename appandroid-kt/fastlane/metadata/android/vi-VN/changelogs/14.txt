@@ -1,0 +1,5 @@
+KotoJP 4.1.0:
+• Làm sạch dữ liệu: 7.115 từ / 237 bài học theo chủ đề, Hán Việt chuẩn hóa, sửa lỗi từ loại Katakana.
+• Chọn trình độ mục tiêu (Chưa biết chữ / N5–N1) & lọc JLPT ở Tra cứu, Luyện tập.
+• Mới: Bảng chữ cái Hiragana/Katakana + mini-quiz & Trắc nghiệm ngữ pháp.
+• Hẹn giờ nhắc ôn tùy chỉnh, tự sao lưu ra thư mục Cloud & xuất Anki (.tsv).

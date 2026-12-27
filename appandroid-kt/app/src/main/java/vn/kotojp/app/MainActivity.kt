@@ -31,6 +31,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -39,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,7 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import vn.kotojp.app.ui.screens.CoursesScreen
 import vn.kotojp.app.ui.screens.DictionaryScreen
 import vn.kotojp.app.ui.screens.HomeScreen
-import vn.kotojp.app.ui.screens.PracticeScreen
+import vn.kotojp.app.ui.screens.practice.PracticeScreen
 import vn.kotojp.app.ui.screens.StatsScreen
 import vn.kotojp.app.ui.theme.KotoTheme
 
@@ -93,6 +96,9 @@ class MainActivity : ComponentActivity() {
             var dictInitialQuery by rememberSaveable { mutableStateOf("") }
             var dictInitialLesson by rememberSaveable { mutableIntStateOf(-1) }
             var dictNavNonce by rememberSaveable { mutableIntStateOf(0) }
+
+            var coursesInitialSubTab by rememberSaveable { mutableIntStateOf(0) }
+            var coursesNavNonce by rememberSaveable { mutableIntStateOf(0) }
 
             // Handle deep-links from Home Widget or Reminder Notification
             val deepTab by pendingTabIntent
@@ -159,7 +165,16 @@ class MainActivity : ComponentActivity() {
                     }
                     else -> {
                         val imeVisible = WindowInsets.isImeVisible
+                        val snackbarHostState = remember { SnackbarHostState() }
+                        LaunchedEffect(state.snackbarMessage) {
+                            val msg = state.snackbarMessage
+                            if (!msg.isNullOrBlank()) {
+                                snackbarHostState.showSnackbar(msg)
+                                vm.clearSnackbar()
+                            }
+                        }
                         Scaffold(
+                            snackbarHost = { SnackbarHost(snackbarHostState) },
                             topBar = {
                                 // Zen-Clean TopAppBar: title + Dark Mode toggle ONLY (zero ambiguous pills!)
                                 TopAppBar(
@@ -280,6 +295,12 @@ class MainActivity : ComponentActivity() {
                                         0 -> HomeScreen(
                                             state = state,
                                             onSetDailyGoal = { goal -> vm.setDailyGoal(goal) },
+                                            onSetTargetLevel = { lvl -> vm.setTargetJlptLevel(lvl) },
+                                            onOpenKanaChart = {
+                                                coursesInitialSubTab = 2
+                                                coursesNavNonce += 1
+                                                currentTab = 3
+                                            },
                                             onStartQuickReview = {
                                                 vm.loadDueCards(-1)
                                                 practiceInitialMode = 0
@@ -326,7 +347,13 @@ class MainActivity : ComponentActivity() {
                                                 dictInitialLesson = lesson
                                                 dictNavNonce += 1
                                                 currentTab = 1
-                                            }
+                                            },
+                                            initialSubTab = coursesInitialSubTab,
+                                            navNonce = coursesNavNonce,
+                                            onSearchGrammar = { q, lvl -> vm.searchGrammar(q, lvl) },
+                                            onToggleGrammarMastered = { id -> vm.toggleGrammarMastered(id) },
+                                            onGenerateGrammarQuiz = { lvl, count -> vm.generateGrammarQuiz(lvl, count) },
+                                            onSpeak = { text -> vm.speak(text) }
                                         )
                                         4 -> StatsScreen(
                                             state = state,

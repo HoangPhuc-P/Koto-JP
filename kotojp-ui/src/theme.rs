@@ -45,6 +45,10 @@ pub struct KotoTheme {
     pub n5_fg: Hsla,
     pub n4_bg: Hsla,
     pub n4_fg: Hsla,
+    pub n2_bg: Hsla,
+    pub n2_fg: Hsla,
+    pub n1_bg: Hsla,
+    pub n1_fg: Hsla,
     pub heatmap: [Hsla; 5],
 }
 
@@ -89,6 +93,10 @@ pub mod light_hex {
     pub const N5_FG: u32 = 0x14532D;
     pub const N4_BG: u32 = 0xE0F2FE;
     pub const N4_FG: u32 = 0x0C4A6E;
+    pub const N2_BG: u32 = 0xFEF3C7;
+    pub const N2_FG: u32 = 0x78350F;
+    pub const N1_BG: u32 = 0xFFE4E6;
+    pub const N1_FG: u32 = 0x881337;
     pub const HEATMAP: [u32; 5] = [0xCBD5E1, 0xA5B4FC, 0x6366F1, 0x4338CA, 0x312E81];
 }
 
@@ -128,6 +136,10 @@ pub mod dark_hex {
     pub const N5_FG: u32 = 0xBBF7D0;
     pub const N4_BG: u32 = 0x0A3E5E;
     pub const N4_FG: u32 = 0xBAE6FD;
+    pub const N2_BG: u32 = 0x5C320A;
+    pub const N2_FG: u32 = 0xFDE68A;
+    pub const N1_BG: u32 = 0x6B122B;
+    pub const N1_FG: u32 = 0xFFE4E6;
     pub const HEATMAP: [u32; 5] = [0x1E293B, 0x312E81, 0x4F46E5, 0x818CF8, 0xC7D2FE];
 }
 
@@ -177,6 +189,10 @@ impl KotoTheme {
             n5_fg: hex(light_hex::N5_FG),
             n4_bg: hex(light_hex::N4_BG),
             n4_fg: hex(light_hex::N4_FG),
+            n2_bg: hex(light_hex::N2_BG),
+            n2_fg: hex(light_hex::N2_FG),
+            n1_bg: hex(light_hex::N1_BG),
+            n1_fg: hex(light_hex::N1_FG),
             heatmap: light_hex::HEATMAP.map(hex),
         }
     }
@@ -219,6 +235,10 @@ impl KotoTheme {
             n5_fg: hex(dark_hex::N5_FG),
             n4_bg: hex(dark_hex::N4_BG),
             n4_fg: hex(dark_hex::N4_FG),
+            n2_bg: hex(dark_hex::N2_BG),
+            n2_fg: hex(dark_hex::N2_FG),
+            n1_bg: hex(dark_hex::N1_BG),
+            n1_fg: hex(dark_hex::N1_FG),
             heatmap: dark_hex::HEATMAP.map(hex),
         }
     }
@@ -227,6 +247,8 @@ impl KotoTheme {
         match level.to_uppercase().as_str() {
             "N5" => (self.n5_bg, self.n5_fg),
             "N4" => (self.n4_bg, self.n4_fg),
+            "N2" => (self.n2_bg, self.n2_fg),
+            "N1" => (self.n1_bg, self.n1_fg),
             _ => (self.primary_soft, self.on_primary_soft),
         }
     }

@@ -10,16 +10,17 @@ use kotojp_ui::{
 };
 use std::sync::Arc;
 
-const VOCAB_JSON: &str = include_str!("../../data/vocab_data.json");
+const VOCAB_GZ: &[u8] = include_bytes!("../../data/vocab_data.json.gz");
 const DICT_GZ: &[u8] = include_bytes!("../../data/dict_core.json.gz");
 const KANJI_GZ: &[u8] = include_bytes!("../../data/kanji_joyo.json.gz");
+const GRAMMAR_GZ: &[u8] = include_bytes!("../../data/grammar_n5_n1.json.gz");
 
 fn setup_core() -> Arc<KotoJpCore> {
     let core = Arc::new(KotoJpCore::open(":memory:".into()).expect("open in-memory core"));
     let count = core
-        .import_vocab_json(VOCAB_JSON.into())
+        .import_vocab_json_gzip(VOCAB_GZ.to_vec())
         .expect("import vocab");
-    assert_eq!(count, 807);
+    assert_eq!(count, 7115);
     let dc = core
         .import_dictionary_pack_gzip(DICT_GZ.to_vec())
         .expect("import dict");
@@ -28,6 +29,10 @@ fn setup_core() -> Arc<KotoJpCore> {
         .import_kanji_pack_gzip(KANJI_GZ.to_vec())
         .expect("import kanji");
     assert_eq!(kc, 2136);
+    let gc = core
+        .import_grammar_pack_gzip(GRAMMAR_GZ.to_vec())
+        .expect("import grammar");
+    assert!(gc >= 150);
     core
 }
 
@@ -65,8 +70,8 @@ fn flow_01_onboarding_and_stats_daily_goal(cx: &mut TestAppContext) {
     view.read_with(vcx, |v, _| {
         assert!(!v.state.onboarding_done);
         assert_eq!(v.state.daily_goal, 20);
-        assert_eq!(v.state.stats.total_vocab, 807);
-        assert_eq!(v.state.stats.total_lessons, 20);
+        assert_eq!(v.state.stats.total_vocab, 7115);
+        assert_eq!(v.state.stats.total_lessons, 237);
         assert_eq!(v.state.stats.retention_rate, 0.0);
     });
 
@@ -91,30 +96,33 @@ fn flow_01_onboarding_and_stats_daily_goal(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn flow_02_dictionary_full_807_search_filters_and_reset(cx: &mut TestAppContext) {
+fn flow_02_dictionary_courses_lesson_filter_and_reset(cx: &mut TestAppContext) {
     let (view, vcx, _) = mount_app(cx, setup_core());
 
     view.update(vcx, |v, cx| {
-        v.state.active_tab = AppTab::Dictionary;
-        assert_eq!(v.state.vocab_results.len(), 807);
+        v.state.active_tab = AppTab::Courses;
+        v.state.courses_level_filter = Some("N5");
+        let n5_lessons: Vec<_> = v.state.lessons.iter().filter(|l| l.level == "N5").collect();
+        assert_eq!(n5_lessons.len(), 27);
+
+        v.state.open_lesson_in_dictionary(1);
+        assert_eq!(v.state.active_tab, AppTab::Dictionary);
+        assert_eq!(v.state.lesson_filter, 1);
+        assert!(!v.state.dict_entries.is_empty());
 
         v.state.search_query = "センキョ".into();
-        v.state.reload_vocab_search();
-        assert!(!v.state.vocab_results.is_empty());
-        assert_eq!(v.state.vocab_results[0].kanji, "選挙");
+        v.state.lesson_filter = -1;
+        v.state.dict_source_filter = 0;
+        v.state.reload_dict_lookup();
+        assert!(!v.state.dict_entries.is_empty());
+        assert_eq!(v.state.dict_entries[0].kanji, "選挙");
 
         v.state.toggle_selected_favorite();
         v.state.toggle_selected_mastered();
         assert!(v.state.selected_vocab.as_ref().unwrap().is_favorite);
         assert!(v.state.selected_vocab.as_ref().unwrap().is_mastered);
 
-        v.state.search_query.clear();
-        v.state.status_filter = 1;
-        v.state.reload_vocab_search();
-        assert_eq!(v.state.vocab_results.len(), 1);
-
         v.state.reset_dict_filters();
-        assert_eq!(v.state.vocab_results.len(), 807);
         assert_eq!(v.state.status_filter, 0);
         assert_eq!(v.state.lesson_filter, -1);
 
@@ -400,6 +408,7 @@ fn flow_10_unified_brand_png_and_lan_sync_events(cx: &mut TestAppContext) {
                 port: 54321,
                 pin: "123456".into(),
                 key_b64: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY".into(),
+                cert_fp: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".into(),
                 expires_at_sec: 9999999999,
             },
         ));
@@ -408,6 +417,351 @@ fn flow_10_unified_brand_png_and_lan_sync_events(cx: &mut TestAppContext) {
             .apply_platform_event(PlatformEvent::LanSyncCompleted("OK".into()));
         assert!(v.state.lan_sync_session.is_none());
         assert!(!v.state.lan_sync_is_error);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn flow_grammar_browser_and_kanjivg_stroke_step(cx: &mut TestAppContext) {
+    let (view, vcx, _) = mount_app(cx, setup_core());
+
+    view.update(vcx, |v, cx| {
+        v.state.active_tab = AppTab::Courses;
+        v.state.courses_sub_tab = kotojp_ui::CoursesSubTab::Grammar;
+        v.state.courses_level_filter = Some("N5");
+        v.state.reload_grammar();
+        assert!(v.state.grammar_entries.len() >= 40);
+        assert!(v.state.grammar_entries.iter().all(|g| g.level == "N5"));
+
+        let k_mizu = v
+            .state
+            .core
+            .lookup_kanji_breakdown("水".into())
+            .unwrap()
+            .into_iter()
+            .next()
+            .expect("水 kanji");
+        assert!(!k_mizu.stroke_paths.is_empty());
+        v.state.open_kanji_detail(k_mizu);
+        assert!(v.state.active_kanji_stroke_step.is_none());
+        v.state.active_kanji_stroke_step = Some(2);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn flow_regression_state_sync_and_seq_invalidation(cx: &mut TestAppContext) {
+    let (view, vcx, _) = mount_app(cx, setup_core());
+
+    view.update(vcx, |v, cx| {
+        // 1. Synchronous reload bumps dict_search_seq / spotlight_search_seq
+        let d_seq = v.state.dict_search_seq;
+        v.state.reload_dict_lookup();
+        assert!(v.state.dict_search_seq > d_seq);
+
+        let s_seq = v.state.spotlight_search_seq;
+        v.state.update_spotlight_query("taberu".into());
+        assert!(v.state.spotlight_search_seq > s_seq);
+
+        // 2. Starting lesson/leech session resets stale typing state
+        v.state.typing_input_raw = "stale".into();
+        v.state.typing_input_kana = "すたれ".into();
+        v.state.typing_submitted = true;
+        v.state.typing_is_correct = true;
+        v.state.start_lesson_practice_session(1);
+        assert!(!v.state.typing_submitted);
+        assert!(!v.state.typing_is_correct);
+        assert!(v.state.typing_input_raw.is_empty());
+
+        // 3. open_vocab_in_dictionary synchronizes selected_dict_entry and detail_cache
+        let sample = v.state.core.search_vocab(String::new(), 1, 0, 5).unwrap();
+        let target = sample.into_iter().next().expect("lesson 1 word");
+        v.state.open_vocab_in_dictionary(target.clone());
+        assert_eq!(
+            v.state
+                .selected_dict_entry
+                .as_ref()
+                .and_then(|e| e.vocab_id.as_deref()),
+            Some(target.id.as_str())
+        );
+
+        // 4. Case-insensitive .kotojp backup extension check & XMOD-2 synced settings reload
+        let other = setup_core();
+        other.set_setting("daily_goal".into(), "30".into()).unwrap();
+        other
+            .set_setting("onboarding_done".into(), "true".into())
+            .unwrap();
+        other
+            .set_setting("show_romaji".into(), "false".into())
+            .unwrap();
+        other
+            .set_setting("fsrs_retention".into(), "0.95".into())
+            .unwrap();
+        other
+            .set_setting("new_cards_per_day".into(), "15".into())
+            .unwrap();
+        other
+            .set_setting("auto_speak_on_flip".into(), "false".into())
+            .unwrap();
+        let exported = other.export_backup_json().unwrap();
+        let mock_res = Ok(Some(("BACKUP.KOTOJP".into(), exported)));
+        let mock_state = kotojp_ui::MockPlatformState::new();
+        *mock_state.next_import_result.lock().unwrap() = mock_res;
+        let bridge = kotojp_ui::MockPlatformBridge::new(mock_state);
+        v.state.import_backup_via(&bridge);
+        assert!(!v.state.backup_is_error);
+        assert_eq!(v.state.daily_goal, 30);
+        assert!(v.state.onboarding_done);
+        assert!(!v.state.show_romaji);
+        assert!((v.state.fsrs_retention - 0.95).abs() < 0.001);
+        assert_eq!(v.state.new_cards_per_day, 15);
+        assert!(!v.state.auto_speak_on_flip);
+
+        // 5. LanSyncCompleted reloads synced settings & can_undo_fc
+        v.state
+            .core
+            .set_setting("daily_goal".into(), "10".into())
+            .unwrap();
+        v.state
+            .apply_platform_event(PlatformEvent::LanSyncCompleted("OK".into()));
+        assert_eq!(v.state.daily_goal, 10);
+        assert_eq!(v.state.can_undo_fc, v.state.core.can_undo_review());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn flow_11_v5_day0_hero_and_jlpt_onboarding(cx: &mut TestAppContext) {
+    use kotojp_ui::screens::home::hero_copy;
+
+    // Day-0: never claim daily goal is complete when reviewed_today == 0
+    let (h0, _, cta0) = hero_copy(0, 0, 20);
+    assert_eq!(h0, "Sẵn sàng bắt đầu buổi học hôm nay!");
+    assert_eq!(cta0, "Bắt đầu học");
+    assert!(!h0.contains("Hoàn thành mục tiêu"));
+
+    // Caught up on due cards, but daily goal not met yet
+    let (h1, _, cta1) = hero_copy(0, 5, 20);
+    assert_eq!(h1, "Đã ôn hết thẻ đến hạn!");
+    assert_eq!(cta1, "Học thêm");
+
+    // Daily goal met
+    let (h2, _, cta2) = hero_copy(0, 20, 20);
+    assert_eq!(h2, "Hoàn thành mục tiêu hôm nay!");
+    assert_eq!(cta2, "Học thêm");
+
+    // Cards still due before goal met
+    let (h3, _, cta3) = hero_copy(12, 0, 20);
+    assert_eq!(h3, "Còn 12 thẻ đến giờ ôn");
+    assert_eq!(cta3, "Ôn ngay");
+
+    let (view, vcx, _) = mount_app(cx, setup_core());
+    view.update(vcx, |v, cx| {
+        v.state.set_target_jlpt_level("N3");
+        assert_eq!(v.state.target_jlpt_level, "N3");
+        assert_eq!(
+            v.state
+                .core
+                .get_setting("target_jlpt_level".into())
+                .unwrap()
+                .as_deref(),
+            Some("N3")
+        );
+        let suggested = v.state.suggested_lessons(3);
+        assert_eq!(suggested.len(), 3);
+        assert!(suggested.iter().all(|l| l.level == "N3"));
+
+        v.state.set_target_jlpt_level("BEGINNER");
+        assert_eq!(v.state.practice_level_filter, "");
+        v.state.open_kana_starter();
+        assert_eq!(v.state.active_tab, AppTab::Courses);
+        assert_eq!(v.state.courses_sub_tab, kotojp_ui::CoursesSubTab::Kana);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn flow_12_v5_jlpt_filters_in_practice_and_dictionary(cx: &mut TestAppContext) {
+    let (view, vcx, _) = mount_app(cx, setup_core());
+
+    view.update(vcx, |v, cx| {
+        // Practice JLPT filter scopes both flashcards and quizzes
+        v.state.set_practice_level_filter("N5", None);
+        assert!(!v.state.fc_queue.is_empty());
+        assert!(v.state.fc_queue.iter().all(|c| c.level == "N5"));
+        assert!(!v.state.quiz_questions.is_empty());
+        for q in &v.state.quiz_questions {
+            let entry = v
+                .state
+                .core
+                .get_vocab_by_id(q.vocab_id.clone())
+                .unwrap()
+                .unwrap();
+            assert_eq!(entry.level, "N5");
+        }
+
+        // Dictionary JLPT filter scopes quick_lookup_with_level
+        v.state.search_query = "senkyo".into();
+        v.state.dict_level_filter = "N3".into();
+        v.state.reload_dict_lookup();
+        assert!(v.state.dict_entries.iter().any(|e| e.kanji == "選挙"));
+        assert!(v.state.dict_entries.iter().all(|e| e.level == "N3"));
+
+        v.state.dict_level_filter = "N5".into();
+        v.state.reload_dict_lookup();
+        assert!(!v.state.dict_entries.iter().any(|e| e.kanji == "選挙"));
+
+        // Reset clears dict_level_filter too
+        v.state.reset_dict_filters();
+        assert!(v.state.dict_level_filter.is_empty());
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn flow_13_v5_kana_chart_and_mini_quiz(cx: &mut TestAppContext) {
+    let (view, vcx, _) = mount_app(cx, setup_core());
+
+    view.update(vcx, |v, cx| {
+        v.state.open_kana_starter();
+        assert_eq!(v.state.kana_script, "hiragana");
+        assert_eq!(v.state.kana_items.len(), 71);
+        assert!(v.state.kana_items.iter().all(|k| !k.mnemonic_vi.is_empty()));
+
+        v.state.set_kana_script("katakana");
+        assert_eq!(v.state.kana_script, "katakana");
+        assert_eq!(v.state.kana_items.len(), 71);
+
+        v.state.start_kana_quiz();
+        assert!(v.state.kana_quiz_active);
+        let item = v.state.kana_quiz_item.clone().expect("kana quiz item");
+        assert_eq!(v.state.kana_quiz_options.len(), 4);
+        let right_idx = v
+            .state
+            .kana_quiz_options
+            .iter()
+            .position(|o| o == &item.romaji)
+            .expect("correct option present");
+        v.state.answer_kana_quiz(right_idx);
+        assert_eq!(v.state.kana_quiz_score, 1);
+        assert_eq!(v.state.kana_quiz_total, 1);
+
+        v.state.next_kana_quiz();
+        assert!(v.state.kana_quiz_chosen.is_none());
+        v.state.close_kana_quiz();
+        assert!(!v.state.kana_quiz_active);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn flow_14_v5_grammar_search_mastery_and_quiz(cx: &mut TestAppContext) {
+    let (view, vcx, _) = mount_app(cx, setup_core());
+
+    view.update(vcx, |v, cx| {
+        v.state.active_tab = AppTab::Courses;
+        v.state.courses_sub_tab = kotojp_ui::CoursesSubTab::Grammar;
+        v.state.courses_level_filter = Some("N5");
+        v.state.grammar_search_query = "kara".into();
+        v.state.reload_grammar();
+        assert!(!v.state.grammar_entries.is_empty());
+
+        let first_id = v.state.grammar_entries[0].id.clone();
+        v.state.toggle_grammar_mastered(&first_id);
+        assert!(v.state.mastered_grammar_ids.contains(&first_id));
+        v.state.toggle_grammar_mastered(&first_id);
+        assert!(!v.state.mastered_grammar_ids.contains(&first_id));
+
+        v.state.start_grammar_quiz();
+        assert!(v.state.grammar_quiz_active);
+        assert!(!v.state.grammar_quiz_questions.is_empty());
+        let ci = v.state.grammar_quiz_questions[0].correct_index as usize;
+        v.state.answer_grammar_quiz(ci);
+        assert_eq!(v.state.grammar_quiz_score, 1);
+        v.state.next_grammar_quiz();
+        assert_eq!(v.state.grammar_quiz_index, 1);
+        v.state.close_grammar_quiz();
+        assert!(!v.state.grammar_quiz_active);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui::test]
+fn flow_15_v5_audio_fallback_autobackup_anki_tsv_and_daily_update(cx: &mut TestAppContext) {
+    let (view, vcx, mock) = mount_app(cx, setup_core());
+
+    view.update(vcx, |v, cx| {
+        // Online TTS fallback toggle
+        assert!(!v.state.audio_online_fallback);
+        v.state.set_audio_online_fallback(true, v.platform.as_ref());
+        assert!(v.state.audio_online_fallback);
+        assert_eq!(
+            v.state
+                .core
+                .get_setting("audio_online_fallback".into())
+                .unwrap()
+                .as_deref(),
+            Some("true")
+        );
+        assert!(
+            mock.online_tts_fallback_calls
+                .lock()
+                .unwrap()
+                .ends_with(&[true])
+        );
+
+        // Auto-backup folder picker & quiet backup write
+        *mock.next_auto_backup_dir.lock().unwrap() = Ok(Some("C:/Cloud/KotoJP".into()));
+        v.state.pick_auto_backup_dir_via(v.platform.as_ref());
+        assert_eq!(v.state.auto_backup_dir, "C:/Cloud/KotoJP");
+        assert_eq!(mock.written_auto_backups.lock().unwrap().len(), 1);
+        v.state.run_auto_backup_quietly(v.platform.as_ref());
+        assert_eq!(mock.written_auto_backups.lock().unwrap().len(), 2);
+        v.state.clear_auto_backup_dir();
+        assert!(v.state.auto_backup_dir.is_empty());
+
+        // Anki TSV export
+        v.state.set_practice_level_filter("N5", None);
+        v.state.export_anki_tsv_via(v.platform.as_ref());
+        assert!(!v.state.backup_is_error);
+        let tsv_calls = mock.exported_tsv_payloads.lock().unwrap();
+        assert_eq!(tsv_calls.len(), 1);
+        assert!(tsv_calls[0].0.ends_with(".tsv"));
+        assert!(!tsv_calls[0].1.is_empty());
+
+        // Passive daily auto-update check fires at most once per 24h
+        let before_checks = *mock.check_update_calls.lock().unwrap();
+        v.state.maybe_check_update_daily(v.platform.as_ref());
+        assert_eq!(*mock.check_update_calls.lock().unwrap(), before_checks + 1);
+        v.state.maybe_check_update_daily(v.platform.as_ref());
+        assert_eq!(*mock.check_update_calls.lock().unwrap(), before_checks + 1);
+
+        // Silent up-to-date response keeps phase Idle
+        v.state
+            .apply_platform_event(PlatformEvent::UpdateCheckDone(Ok(UpdateAvailableInfo {
+                current_version: "5.0.0".into(),
+                latest_version: "5.0.0".into(),
+                size_bytes: 0,
+                release_notes: String::new(),
+                verified: true,
+                up_to_date: true,
+            })));
+        assert_eq!(v.state.update.phase, UpdatePhase::Idle);
+
+        // TTS settings button & macOS shortcut hint override
+        v.platform.open_tts_settings();
+        assert_eq!(*mock.open_tts_settings_calls.lock().unwrap(), 1);
+        *mock.is_macos_override.lock().unwrap() = Some(true);
+        assert!(v.platform.is_macos());
+        *mock.is_macos_override.lock().unwrap() = Some(false);
+        assert!(!v.platform.is_macos());
         cx.notify();
     });
     vcx.run_until_parked();

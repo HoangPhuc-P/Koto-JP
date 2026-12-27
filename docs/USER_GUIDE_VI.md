@@ -1,68 +1,81 @@
-# Hướng Dẫn Sử Dụng KotoJP (v4.0.0)
+# Hướng Dẫn Sử Dụng KotoJP (v4.1.0)
 
-KotoJP là ứng dụng học tiếng Nhật & từ điển offline toàn diện (**807 từ JLPT N3 cốt lõi + 23.000 từ N5–N1 + 2.136 Kanji Jōyō**), hoạt động **100% offline** (không quảng cáo, không theo dõi), đồng bộ nhanh giữa **Windows** và **Android** chỉ bằng **1 lần quét QR Code qua Wi-Fi nội bộ**.
+KotoJP là ứng dụng học tiếng Nhật & từ điển Việt–Nhật **100% offline** (không quảng cáo, không theo dõi, không cần tài khoản), đồng bộ nhanh giữa **Windows, macOS, Android và iOS** chỉ bằng **1 lần quét mã QR qua Wi-Fi nội bộ**.
 
----
-
-## Tải về & Cài đặt nhanh
-
-| Thiết bị | Liên kết tải trực tiếp (bản mới nhất) | Cách dùng |
-| :--- | :--- | :--- |
-| **Windows PC (64-bit)** | [KotoJP-windows-x64.zip](https://github.com/HoangPhuc-P/kotojp-releases/releases/latest/download/KotoJP-windows-x64.zip) | Giải nén thư mục `KotoJP` rồi mở **`KotoJP.exe`** (không cần cài đặt). |
-| **Android (8.0+)** | [KotoJP-android.apk](https://github.com/HoangPhuc-P/kotojp-releases/releases/latest/download/KotoJP-android.apk) | Tải trực tiếp về điện thoại và chạm để cài đặt. |
+Bộ dữ liệu tích hợp sẵn:
+- **7.115 từ vựng JLPT N5–N1** chia thành **237 bài học theo chủ đề** (N5: 666 · N4: 601 · N3: 807 · N2: 1.737 · N1: 3.304).
+- **23.000 từ điển Việt–Nhật** (100% nghĩa tiếng Việt, 8.788 ví dụ song ngữ JP+VI, 17.865 biểu đồ cao độ Pitch Accent, 503 từ mượn Gairaigo).
+- **2.136 Kanji Jōyō** (100% âm **Hán Việt chuẩn hóa**, nghĩa tiếng Việt & hoạt ảnh thứ tự nét **KanjiVG**).
+- **150 mẫu ngữ pháp N5–N1** (N5: 40 · N4: 35 · N3: 30 · N2: 25 · N1: 20).
+- **Bảng chữ cái Hiragana & Katakana** (142 ký tự có mẹo nhớ tiếng Việt & phát âm).
 
 ---
 
-## 1. Năm Màn Hình Chính
+## Tải về & Cài đặt
+
+| Thiết bị | Cách tải & cài đặt |
+| :--- | :--- |
+| **Windows PC (Portable)** | Tải [`KotoJP-windows-x64.zip`](https://github.com/HoangPhuc-P/Koto-JP/releases/latest/download/KotoJP-windows-x64.zip), giải nén thư mục `KotoJP` rồi mở **`KotoJP.exe`** (dữ liệu nằm gọn trong `kotojp_data/`). |
+| **Windows PC (Cài đặt)** | Tải [`KotoJP-windows-x64-setup.exe`](https://github.com/HoangPhuc-P/Koto-JP/releases/latest/download/KotoJP-windows-x64-setup.exe) để cài vào Start Menu (giữ nguyên dữ liệu học khi nâng cấp/gỡ cài đặt trừ khi bạn chọn xóa). |
+| **macOS (13.0+)** | Tải [`KotoJP-macos.dmg`](https://github.com/HoangPhuc-P/Koto-JP/releases/latest/download/KotoJP-macos.dmg), mở ra và kéo **KotoJP** vào thư mục `Applications`. |
+| **Android (8.0+)** | Tải [`KotoJP-android.apk`](https://github.com/HoangPhuc-P/Koto-JP/releases/latest/download/KotoJP-android.apk) về điện thoại và chạm để cài đặt. |
+| **iOS (16.0+)** | Cài qua **TestFlight** (khi bản phát hành App Store sẵn sàng) hoặc build từ mã nguồn `appios-swift/`. |
+
+---
+
+## 1. Bắt đầu nhanh (Lần đầu mở app)
+
+Ở màn hình **Hôm nay**, bạn chọn 2 thông tin nhỏ:
+1. **Trình độ mục tiêu:** `Chưa biết chữ`, `N5`, `N4`, `N3`, `N2`, `N1`, hoặc `Tất cả`.
+   - Nếu chọn **Chưa biết chữ**, app hiện ngay lối tắt 1 chạm dẫn thẳng vào **Bảng chữ cái (Hiragana/Katakana)**.
+2. **Nhịp học mỗi ngày:** `10`, `20`, hoặc `30` thẻ/ngày (có thể đổi bất cứ lúc nào trong **Thống kê**).
+
+> Bạn chưa học gì trong ngày? Màn hình sẽ hiển thị **"Sẵn sàng bắt đầu buổi học hôm nay!"** cùng nút **"Bắt đầu học"** — chỉ khi đạt đủ mục tiêu mới báo hoàn thành!
+
+---
+
+## 2. Năm Màn Hình Học Tập
 
 ### 1. Hôm nay
-- Chọn mục tiêu học mỗi ngày (`10`, `20`, hoặc `30` thẻ/ngày) khi mới mở app — có thể đổi lại bất cứ lúc nào trong **Thống kê**.
-- Bấm **Ôn ngay** trên thẻ chính để ôn đúng những từ bạn sắp quên.
-- Theo dõi **Chuỗi học**, **Đã thuộc**, **Độ ghi nhớ** và **3 Bài học đề xuất**.
+- Thẻ mục tiêu hàng ngày + nút **Ôn ngay** / **Bắt đầu học** tập trung đúng cấp độ JLPT bạn đã chọn.
+- Xem **Chuỗi học**, **Đã thuộc**, **Độ ghi nhớ**, nhắc ôn từ hay quên và **3 bài học đề xuất**.
 
-### 2. Tra cứu (23.000 từ N5–N1 · 807 từ N3 · 2.136 Kanji Jōyō)
-- **Tra từ điển bằng chữ Latin & tiếng Nhật:** Tìm tức thì theo Kanji (`選挙`), Hiragana/Katakana (`せんきょ` / `センキョ`), Romaji (`senkyo`), Hán Việt (`TUYỂN CỬ`), nghĩa tiếng Việt không dấu (`bau cu`), tiếng Anh (`election`), hoặc từ mượn **Gairaigo**.
-- **Tự động tách thể động từ/tính từ (Deinflection):** Gõ thẳng dạng chia như `tabenakatta` hoặc `食べなかった` → tự gợi ý dạng gốc `食べる`.
-- **Chi tiết chuyên sâu:** Biểu đồ **Pitch Accent** (cao độ phát âm), phân tách từng chữ Hán (**Hán Việt**, On/Kun, số nét, bộ thủ, bấm vào để xem từ ghép), bảng chia **10 thể động từ / 6 thể tính từ** kèm nút phát âm từng dòng.
-- **Đào từ sang SRS (`+ Thêm vào SRS`):** Lưu bất kỳ từ nào trong từ điển mở rộng vào bộ **Từ của tôi** để ôn lặp lại ngắt quãng, kèm **lịch sử tra cứu**.
-- Lọc theo **Bài 1 → Bài 20**, cấp độ JLPT, Yêu thích, Cần ôn, Đã thuộc; bấm **Nghe** / **Nghe chậm** để nghe phát âm.
+### 2. Tra cứu (23.000 từ · 2.136 Kanji Jōyō)
+- Tìm tức thì theo Kanji, Hiragana/Katakana, Romaji, **Hán Việt**, tiếng Việt không dấu, tiếng Anh hoặc từ mượn **Gairaigo**.
+- **Lọc theo cấp độ JLPT** (`Tất cả`, `N5`, `N4`, `N3`, `N2`, `N1`) và theo nguồn (`Giáo trình`, `Từ điển mở rộng`, `Từ của tôi`).
+- **Tự tách thể động từ/tính từ:** gõ `tabenakatta` hoặc `食べなかった` → tự gợi ý dạng gốc `食べる`.
+- Xem biểu đồ **Pitch Accent**, phân tách từng chữ Hán kèm nét viết **KanjiVG**, bảng chia **10 thể** có phát âm từng dòng, lưu **lịch sử tra cứu** và bấm **`+ Thêm vào SRS`** để đưa từ mới vào bộ **Từ của tôi**.
 
 ### 3. Luyện tập (3 Chế độ)
-1. **Thẻ ghi nhớ:**
-   - Chạm hoặc nhấp vào thẻ để hiện đáp án trước khi chấm 4 mức (`Quên rồi`, `Hơi khó`, `Nhớ tốt`, `Quá dễ`).
-   - Hỗ trợ **Hoàn tác** ngay khi lỡ bấm nhầm, trộn thẻ, lọc theo bài học (kể cả **Từ của tôi**), **Ghi chú cá nhân** ở mặt sau thẻ (đồng bộ qua QR/sao lưu), và **Tự phát âm khi lật thẻ**.
-   - *Phím tắt trên máy tính (xem trong tooltip khi rê chuột):* `Space` (hiện đáp án), `1`–`4` (chấm điểm *sau khi lật*), `Z` / `Backspace` (hoàn tác), `A` (nghe lại), `R` (trộn thẻ), `S` (yêu thích).
-2. **Trắc nghiệm (4 chế độ):**
-   - `Chọn nghĩa`, `Chọn cách đọc`, `Nghe hiểu` (tự động phát âm), và `Điền vào câu`, lọc được theo từng bài học.
-   - Mỗi câu trả lời được tính thẳng vào **Mục tiêu hôm nay**, **Chuỗi ngày học**, **Biểu đồ 30 ngày** và lịch ôn nhớ từ.
-   - *Phím tắt trên máy tính:* `1`–`4` (chọn đáp án), `Enter`/`Space` (câu tiếp theo).
-3. **Gõ đáp án (Active Recall Typing):**
-   - Tự động chuyển **Romaji → Hiragana** ngay khi gõ (IME tích hợp sẵn, không cần cài bộ gõ tiếng Nhật).
-   - Chấm điểm chính xác và cập nhật thẳng lịch ôn tập FSRS.
+Có bộ lọc **JLPT** (`Tất cả / N5–N1`) và **danh sách bài học nhóm theo cấp độ** gọn gàng (thay vì danh sách dài 237 bài).
+1. **Thẻ ghi nhớ:** Lật thẻ xem đáp án rồi chấm 4 mức (`Quên rồi`, `Hơi khó`, `Nhớ tốt`, `Quá dễ`). Có **Hoàn tác**, trộn thẻ, **ghi chú cá nhân** và tự phát âm khi lật.
+   - *Phím tắt máy tính:* `Space` (lật thẻ), `1`–`4` (chấm điểm), `Z` / `Backspace` (hoàn tác), `A` (nghe lại), `R` (trộn), `S` (yêu thích).
+2. **Trắc nghiệm (4 chế độ):** `Chọn nghĩa`, `Chọn cách đọc`, `Nghe hiểu`, và `Điền vào câu` — mọi câu trả lời đều cộng thẳng vào mục tiêu ngày & chuỗi học.
+3. **Gõ đáp án:** Tự động chuyển **Romaji → Hiragana** ngay khi gõ (không cần cài bộ gõ tiếng Nhật).
 
-### 4. Khóa học
-- **20 bài từ vựng JLPT N3 liên tục (`Bài 1 → Bài 20`)** kèm bộ **Từ của tôi** (các từ bạn thêm từ từ điển 23.000 từ).
-- Xem thanh tiến độ, `%` đã thuộc, bấm **Xem từ**, **Ôn thẻ (X)** khi có thẻ đến hạn hoặc **Ôn lại bài** bất cứ lúc nào.
+### 4. Khóa học (3 Mục)
+1. **Từ vựng:** **237 bài học theo chủ đề** từ N5 đến N1 (`Bài 1 → Bài 237`) + bộ **Từ của tôi**.
+2. **Ngữ pháp:** **150 mẫu ngữ pháp N5–N1** với **tìm kiếm trực tiếp**, nút đánh dấu **`Đã thuộc`**, thanh tiến độ và **`Luyện trắc nghiệm Ngữ pháp`**.
+3. **Bảng chữ cái:** Biểu đồ **Hiragana & Katakana** tương tác — chạm vào từng chữ để nghe phát âm, xem mẹo nhớ tiếng Việt và làm **mini-quiz** nhận diện mặt chữ!
 
-### 5. Thống kê, Cài đặt & Đồng bộ nhanh QR Code
-- **Biểu đồ chuyên cần 30 ngày**, **Dự báo ôn tập 14 ngày tới**, thanh **Độ chín thẻ** (Mới / Đang học / Quen / Đã thuộc) và danh sách **Từ hay quên**.
-- **Cài đặt học tập:** Đổi **Mục tiêu mỗi ngày**, **Độ ghi nhớ mục tiêu** (`85% / 90% / 95%`), **Số thẻ mới/ngày**, bật/tắt **Romaji**, **Tự đọc khi lật thẻ**, và **Nhắc ôn hàng ngày** (Android).
+### 5. Thống kê, Âm thanh, Sao lưu Cloud & Đồng bộ QR
+- **Biểu đồ chuyên cần 30 ngày**, **Dự báo ôn tập 14 ngày**, thanh **Mức độ thành thạo** và danh sách **Từ hay quên**.
+- **Cài đặt học tập:** Đổi trình độ mục tiêu, mục tiêu ngày, độ ghi nhớ (`85% / 90% / 95%`), số thẻ mới/ngày, bật/tắt **Romaji**, **Tự đọc khi lật thẻ**.
+- **Giờ nhắc ôn tùy chỉnh (Android & iOS):** Tự chọn đúng giờ nhắc học mỗi ngày (mặc định `20:00`).
+- **Giọng đọc & phương án dự phòng (Windows):** Nếu máy Windows chưa cài gói giọng tiếng Nhật, app hiện nút **`Mở cài đặt giọng đọc`** (`ms-settings:speech`). Bạn cũng có thể tự bật tùy chọn **Phát âm dự phòng qua mạng** (mặc định **TẮT** — khi bật sẽ lưu đệm audio dùng lại offline). Trên macOS, Android và iOS dùng sẵn giọng đọc hệ thống mượt mà.
+- **Tự động sao lưu vào thư mục Cloud:** Chọn thư mục **OneDrive / Google Drive / iCloud Drive** (hoặc thư mục máy) để app tự lưu tệp `kotojp-auto-backup.kotojp` sau mỗi lần ôn tập hoặc đồng bộ.
+- **Xuất thẻ sang Anki (`.tsv`):** 1 chạm xuất toàn bộ từ vựng (hoặc theo cấp độ/bài học) ra định dạng chuẩn Anki TSV để học kèm nếu muốn.
 - **Đồng bộ nhanh Wi-Fi (QR Code — 2 chiều, 100% offline):**
-  1. Đảm bảo PC và điện thoại cùng kết nối chung mạng Wi-Fi.
-  2. Trên PC: Vào **Thống kê → Đồng bộ nhanh (QR Code)** → bấm **Tạo mã QR** (mã có hiệu lực 3 phút, kèm mã PIN 6 số).
-  3. Trên Android: Vào **Thống kê → Quét QR đồng bộ PC** → quét mã (hoặc nhập tay IP/PIN/Key ở tab **Nhập tay**).
-  4. Toàn bộ thẻ ôn, lịch sử, từ yêu thích, **Từ của tôi** và ghi chú cá nhân được gộp **2 chiều** an toàn (mã hóa AES-256-GCM) trong `<1 giây`.
-- **Sao lưu & Khôi phục tệp:** Vẫn giữ nguyên xuất/nhập tệp `.kotojp` làm phương án dự phòng.
-- **Cập nhật ứng dụng:** Kiểm tra và cài đặt bản mới an toàn chỉ với 1 chạm.
+  1. Đảm bảo máy tính (Windows/macOS) và điện thoại (Android/iOS) dùng chung mạng Wi-Fi.
+  2. Trên máy tính: **Thống kê → Đồng bộ nhanh (QR Code)** → **Tạo mã QR** (hiệu lực 3 phút, có mã xác thực và PIN 6 số).
+  3. Trên điện thoại: **Thống kê → Quét QR đồng bộ PC** → quét mã (hoặc nhập tay). Toàn bộ tiến độ thẻ ôn, từ yêu thích, **Từ của tôi**, ghi chú cá nhân và tiến độ ngữ pháp được gộp **2 chiều** an toàn trong `<1 giây`.
+- **Cập nhật ứng dụng:** Tự kiểm tra nhẹ tối đa **1 lần/24h** hoặc bấm **Kiểm tra cập nhật** thủ công; luôn giữ nguyên toàn bộ dữ liệu học tập.
 
 ---
 
-## 2. Tra cứu nhanh 2.0 (Từ điển mọi lúc mọi nơi)
+## 3. Tra cứu nhanh mọi lúc mọi nơi
 
-- **Windows PC:**
-  - `Ctrl + K`: Mở cửa sổ **Tra cứu nhanh 2 khung** bên trong ứng dụng (lịch sử, tự tách thể, Pitch Accent, Kanji, `+ Thêm vào SRS`).
-  - `Ctrl + Shift + J`: Phím tắt **toàn hệ thống** — gọi nhanh KotoJP từ bất kỳ ứng dụng nào (trình duyệt, PDF, chat) và tự điền từ ngắn đang có trong clipboard.
-  - Phím điều hướng: `↑`/`↓` chọn từ, `Enter` mở, `Esc` đóng.
-- **Android:**
-  - Bôi đen từ tiếng Nhật/Romaji/Anh trong bất kỳ ứng dụng nào → chọn **Tra KotoJP** (`ACTION_PROCESS_TEXT`), hoặc dùng menu **Chia sẻ** (`ACTION_SEND`).
-  - Chạm biểu tượng kính lúp ở góc trên cùng ứng dụng để mở tra cứu nhanh tức thì.
+- **Windows:** `Ctrl + K` (trong app) hoặc `Ctrl + Shift + J` (toàn hệ thống, tự đọc từ ngắn trong clipboard).
+- **macOS:** `Cmd + K` (tra nhanh trong ứng dụng).
+- **Android:** Bôi đen văn bản ở bất kỳ ứng dụng nào → chọn **`Tra KotoJP`** (hoặc dùng nút Chia sẻ).
+- **iOS:** Mở nút kính lúp nhanh trong app và tiện ích **WidgetKit** trên màn hình chính.

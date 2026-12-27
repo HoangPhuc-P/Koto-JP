@@ -29,6 +29,10 @@ appandroid-kt/local.properties
 *.dex
 *.idsig
 *.so.bak
+dist/
+appios-swift/Frameworks/
+appios-swift/KotoJP.xcodeproj/
+packaging/windows/Output/
 
 # --- Rust / Cargo ---
 **/target/

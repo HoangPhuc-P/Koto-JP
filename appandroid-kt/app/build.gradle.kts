@@ -38,7 +38,7 @@ val releaseConfig: Map<String, Any> = if (releaseConfigFile.exists()) {
 
 val embeddedGithubRepo = (System.getenv("KOTOJP_GITHUB_REPO")?.takeIf { it.isNotBlank() }
     ?: releaseConfig["github_repo"]?.toString()
-    ?: "HoangPhuc-P/kotojp-releases").trim()
+    ?: "HoangPhuc-P/Koto-JP").trim()
 
 val embeddedUpdatePublicKey = (System.getenv("KOTOJP_UPDATE_PUBKEY")?.takeIf { it.isNotBlank() }
     ?: releaseConfig["update_public_key_ed25519"]?.toString()
@@ -52,8 +52,8 @@ android {
         applicationId = "vn.kotojp.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "4.0.0"
+        versionCode = 14
+        versionName = "4.1.0"
 
         buildConfigField("String", "GITHUB_REPO", "\"$embeddedGithubRepo\"")
         buildConfigField("String", "UPDATE_PUBLIC_KEY", "\"$embeddedUpdatePublicKey\"")
@@ -148,4 +148,5 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
 }

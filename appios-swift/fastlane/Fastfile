@@ -1,0 +1,53 @@
+default_platform(:ios)
+
+platform :ios do
+  desc "Generate Xcode project and run unit tests on iOS Simulator"
+  lane :test do
+    sh("cd .. && ./scripts/build-xcframework.sh")
+    sh("cd .. && xcodegen generate")
+    run_tests(
+      project: "KotoJP.xcodeproj",
+      scheme: "KotoJP",
+      code_signing_allowed: false
+    )
+  end
+
+  desc "Build signed IPA and upload to TestFlight"
+  lane :beta do
+    api_key = nil
+    if ENV["ASC_KEY_ID"] && ENV["ASC_ISSUER_ID"] && ENV["ASC_KEY_CONTENT_BASE64"]
+      api_key = app_store_connect_api_key(
+        key_id: ENV["ASC_KEY_ID"],
+        issuer_id: ENV["ASC_ISSUER_ID"],
+        key_content: ENV["ASC_KEY_CONTENT_BASE64"],
+        is_key_content_base64: true
+      )
+    end
+
+    sh("cd .. && ./scripts/build-xcframework.sh")
+    sh("cd .. && xcodegen generate")
+    build_app(
+      project: "KotoJP.xcodeproj",
+      scheme: "KotoJP",
+      export_method: "app-store",
+      output_directory: "../dist",
+      output_name: "KotoJP-ios.ipa"
+    )
+    upload_to_testflight(
+      api_key: api_key,
+      skip_waiting_for_build_processing: true
+    )
+  end
+
+  desc "Upload App Store metadata and release notes"
+  lane :metadata do
+    deliver(
+      app_identifier: "vn.kotojp.app",
+      metadata_path: "./metadata",
+      skip_binary_upload: true,
+      skip_screenshots: true,
+      submit_for_review: false,
+      force: true
+    )
+  end
+end

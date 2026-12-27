@@ -1,5 +1,7 @@
 use crate::lan_sync::LanSyncHandle;
+use crate::tts_win::NativeTtsHandle;
 use crate::updater::{self, UpdaterState};
+use crate::write_auto_backup_atomic;
 use kotojp_core::KotoJpCore;
 use kotojp_ui::platform::{PlatformBridge, PlatformEvent, UpdateAvailableInfo, UpdateProgressInfo};
 use std::path::{Path, PathBuf};
@@ -63,42 +65,20 @@ fn migrate_legacy_dir(legacy_dir: &Path, new_dir: &Path) {
     }
 }
 
-struct TtsRequest {
-    text: String,
-    rate: f32,
-}
-
-#[derive(Default)]
-struct TtsGuard {
-    shutting_down: bool,
-    active_child: Option<std::process::Child>,
-    active_stdin: Option<std::process::ChildStdin>,
-}
-
 #[derive(Clone)]
 pub struct WindowsShutdownHandle {
-    tts_tx: Arc<Mutex<Option<mpsc::Sender<TtsRequest>>>>,
-    tts_state: Arc<Mutex<TtsGuard>>,
+    tts: NativeTtsHandle,
     hotkey_thread_id: Arc<AtomicU32>,
+    hotkey_stop: Arc<AtomicBool>,
     lan_sync: Arc<LanSyncHandle>,
 }
 
 impl WindowsShutdownHandle {
-    /// Cleanly terminate the warm TTS worker thread, global hotkey thread, and LAN sync server.
+    /// Cleanly terminate the native COM SAPI TTS worker thread, global hotkey thread, and LAN sync server.
     pub fn shutdown(&self) {
         self.lan_sync.stop();
-        stop_global_hotkey_thread(&self.hotkey_thread_id);
-        if let Ok(mut tx) = self.tts_tx.lock() {
-            tx.take();
-        }
-        if let Ok(mut st) = self.tts_state.lock() {
-            st.shutting_down = true;
-            st.active_stdin.take();
-            if let Some(mut ch) = st.active_child.take() {
-                let _ = ch.kill();
-                let _ = ch.wait();
-            }
-        }
+        stop_global_hotkey_thread(&self.hotkey_thread_id, &self.hotkey_stop);
+        self.tts.shutdown();
     }
 }
 
@@ -115,23 +95,33 @@ pub struct WindowsPlatformBridge {
 
 impl WindowsPlatformBridge {
     pub fn new(ev_tx: mpsc::Sender<PlatformEvent>, ev_rx: mpsc::Receiver<PlatformEvent>) -> Self {
+        Self::with_data_dir(ev_tx, ev_rx, resolve_data_dir())
+    }
+
+    pub fn with_data_dir(
+        ev_tx: mpsc::Sender<PlatformEvent>,
+        ev_rx: mpsc::Receiver<PlatformEvent>,
+        data_dir: PathBuf,
+    ) -> Self {
         let (sig_tx, sig_rx) = async_channel::bounded(1);
         let hotkey_enabled = Arc::new(AtomicBool::new(true));
+        let hotkey_stop = Arc::new(AtomicBool::new(false));
         let hotkey_thread_id = Arc::new(AtomicU32::new(0));
         let lan_sync = Arc::new(LanSyncHandle::default());
         spawn_global_hotkey_thread(
             ev_tx.clone(),
             sig_tx.clone(),
             Arc::clone(&hotkey_enabled),
+            Arc::clone(&hotkey_stop),
             Arc::clone(&hotkey_thread_id),
         );
         Self {
             rt: OnceLock::new(),
             updater: Arc::new(UpdaterState::default()),
             shutdown: WindowsShutdownHandle {
-                tts_tx: Arc::new(Mutex::new(None)),
-                tts_state: Arc::new(Mutex::new(TtsGuard::default())),
+                tts: NativeTtsHandle::with_data_dir(data_dir),
                 hotkey_thread_id,
+                hotkey_stop,
                 lan_sync,
             },
             hotkey_enabled,
@@ -146,33 +136,22 @@ impl WindowsPlatformBridge {
         self.shutdown.clone()
     }
 
-    fn runtime(&self) -> &tokio::runtime::Runtime {
-        self.rt.get_or_init(|| {
-            tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .worker_threads(2)
-                .build()
-                .expect("tokio runtime")
-        })
-    }
-
-    fn ensure_tts_sender(&self) -> Option<mpsc::Sender<TtsRequest>> {
-        let mut guard = self.shutdown.tts_tx.lock().ok()?;
-        if let Ok(st) = self.shutdown.tts_state.lock()
-            && st.shutting_down
-        {
-            return None;
+    fn runtime(&self) -> Option<&tokio::runtime::Runtime> {
+        if let Some(rt) = self.rt.get() {
+            return Some(rt);
         }
-        if let Some(tx) = guard.as_ref() {
-            return Some(tx.clone());
-        }
-        let (tts_tx, tts_rx) = mpsc::channel::<TtsRequest>();
-        let tts_state = Arc::clone(&self.shutdown.tts_state);
-        let ev_tx = self.ev_tx.clone();
-        let sig_tx = self.sig_tx.clone();
-        std::thread::spawn(move || tts_worker_loop(tts_rx, tts_state, ev_tx, sig_tx));
-        *guard = Some(tts_tx.clone());
-        Some(tts_tx)
+        let built = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .worker_threads(2)
+            .build()
+            .or_else(|_| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+            })
+            .ok()?;
+        let _ = self.rt.set(built);
+        self.rt.get()
     }
 }
 
@@ -182,186 +161,50 @@ impl Drop for WindowsPlatformBridge {
     }
 }
 
-#[cfg(target_os = "windows")]
-fn spawn_warm_tts(
-    tts_state: &Arc<Mutex<TtsGuard>>,
-    ev_tx: &mpsc::Sender<PlatformEvent>,
-    sig_tx: &async_channel::Sender<()>,
-) -> bool {
-    use std::io::{BufRead, BufReader};
-    use std::os::windows::process::CommandExt;
-
-    let ps = "\
-Add-Type -AssemblyName System.Speech; \
-$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \
-$jp = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like 'ja*' } | Select-Object -First 1; \
-if (-not $jp) { [Console]::Out.WriteLine('NO_JA'); [Console]::Out.Flush(); exit 0 }; \
-$s.SelectVoice($jp.VoiceInfo.Name); \
-[Console]::Out.WriteLine('READY'); [Console]::Out.Flush(); \
-while (($line = [Console]::In.ReadLine()) -ne $null) { \
-  $parts = $line.Split('|', 2); \
-  if ($parts.Length -eq 2) { \
-    try { \
-      $s.Rate = [int]$parts[0]; \
-      $bytes = [Convert]::FromBase64String($parts[1]); \
-      $txt = [System.Text.Encoding]::UTF8.GetString($bytes); \
-      $s.SpeakAsyncCancelAll(); \
-      [void]$s.SpeakAsync($txt); \
-    } catch {} \
-  } \
-}";
-
-    let mut cmd = std::process::Command::new("powershell.exe");
-    cmd.args([
-        "-NoProfile",
-        "-NonInteractive",
-        "-WindowStyle",
-        "Hidden",
-        "-Command",
-        ps,
-    ])
-    .stdin(std::process::Stdio::piped())
-    .stdout(std::process::Stdio::piped())
-    .stderr(std::process::Stdio::null())
-    .creation_flags(0x08000000);
-
-    let Ok(mut child) = cmd.spawn() else {
-        let _ = ev_tx.send(PlatformEvent::TtsNotice(
-            "Không thể khởi động giọng đọc trên máy tính này.".into(),
-        ));
-        let _ = sig_tx.try_send(());
-        return false;
-    };
-
-    let Some(stdout) = child.stdout.take() else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return false;
-    };
-    let mut reader = BufReader::new(stdout);
-    let mut status_line = String::new();
-    let _ = reader.read_line(&mut status_line);
-    let status = status_line.trim();
-
-    if status == "NO_JA" {
-        let _ = child.wait();
-        let _ = ev_tx.send(PlatformEvent::TtsNotice(
-            "Máy tính chưa cài gói giọng đọc tiếng Nhật. Hãy vào Cài đặt Windows → Thời gian & ngôn ngữ → Giọng nói để thêm tiếng Nhật.".into(),
-        ));
-        let _ = sig_tx.try_send(());
-        return false;
-    }
-
-    if status != "READY" {
-        let _ = child.kill();
-        let _ = child.wait();
-        return false;
-    }
-
-    let stdin = child.stdin.take();
-    if let Ok(mut st) = tts_state.lock() {
-        if st.shutting_down {
-            drop(stdin);
-            let _ = child.kill();
-            let _ = child.wait();
-            return false;
-        }
-        st.active_stdin = stdin;
-        st.active_child = Some(child);
-        true
-    } else {
-        drop(stdin);
-        let _ = child.kill();
-        let _ = child.wait();
-        false
-    }
-}
-
-fn tts_worker_loop(
-    rx: mpsc::Receiver<TtsRequest>,
-    tts_state: Arc<Mutex<TtsGuard>>,
-    ev_tx: mpsc::Sender<PlatformEvent>,
-    sig_tx: async_channel::Sender<()>,
-) {
-    #[cfg(target_os = "windows")]
-    let mut no_ja_notified = false;
-
-    while let Ok(mut req) = rx.recv() {
-        while let Ok(newer) = rx.try_recv() {
-            req = newer;
-        }
-        if let Ok(st) = tts_state.lock()
-            && st.shutting_down
-        {
-            break;
-        }
-
-        #[cfg(target_os = "windows")]
-        {
-            use base64::Engine as _;
-            use std::io::Write;
-
-            let has_alive = if let Ok(mut st) = tts_state.lock() {
-                if let Some(ch) = st.active_child.as_mut() {
-                    ch.try_wait().ok().flatten().is_none() && st.active_stdin.is_some()
-                } else {
-                    false
-                }
-            } else {
-                false
-            };
-
-            if !has_alive {
-                if no_ja_notified {
-                    continue;
-                }
-                if !spawn_warm_tts(&tts_state, &ev_tx, &sig_tx) {
-                    no_ja_notified = true;
-                    continue;
-                }
-            }
-
-            let sapi_rate = if req.rate < 0.85 { "-3" } else { "0" };
-            let encoded = base64::engine::general_purpose::STANDARD.encode(req.text.as_bytes());
-            let payload = format!("{sapi_rate}|{encoded}\n");
-
-            if let Ok(mut st) = tts_state.lock()
-                && let Some(stdin) = st.active_stdin.as_mut()
-                && stdin.write_all(payload.as_bytes()).is_ok()
-            {
-                let _ = stdin.flush();
-            } else if let Ok(mut st) = tts_state.lock() {
-                st.active_stdin.take();
-                if let Some(mut ch) = st.active_child.take() {
-                    let _ = ch.kill();
-                    let _ = ch.wait();
-                }
-            }
-        }
-        #[cfg(not(target_os = "windows"))]
-        let _ = (&req, &ev_tx, &sig_tx);
-    }
-
-    if let Ok(mut st) = tts_state.lock() {
-        st.active_stdin.take();
-        if let Some(mut ch) = st.active_child.take() {
-            let _ = ch.kill();
-            let _ = ch.wait();
-        }
-    }
-}
-
 impl PlatformBridge for WindowsPlatformBridge {
     fn speak_japanese(&self, text: &str, rate: f32) {
-        if text.trim().is_empty() {
-            return;
-        }
-        if let Some(tx) = self.ensure_tts_sender() {
-            let _ = tx.send(TtsRequest {
-                text: text.to_string(),
-                rate,
-            });
-        }
+        self.shutdown
+            .tts
+            .speak(text, rate, &self.ev_tx, &self.sig_tx);
+    }
+
+    fn open_tts_settings(&self) {
+        crate::tts_win::open_windows_speech_settings();
+    }
+
+    fn set_online_tts_fallback(&self, enabled: bool) {
+        self.shutdown.tts.set_online_fallback(enabled);
+    }
+
+    fn pick_auto_backup_dir(&self) -> Result<Option<String>, String> {
+        Ok(rfd::FileDialog::new()
+            .pick_folder()
+            .map(|p| p.display().to_string()))
+    }
+
+    fn write_auto_backup(&self, dir: &str, content: &str) -> Result<String, String> {
+        write_auto_backup_atomic(dir, content)
+    }
+
+    fn is_macos(&self) -> bool {
+        false
+    }
+
+    fn export_tsv_dialog(
+        &self,
+        default_name: &str,
+        content: &str,
+    ) -> Result<Option<String>, String> {
+        let Some(path) = rfd::FileDialog::new()
+            .set_file_name(default_name)
+            .add_filter("Anki TSV", &["tsv", "txt"])
+            .save_file()
+        else {
+            return Ok(None);
+        };
+        std::fs::write(&path, content.as_bytes())
+            .map_err(|e| format!("Không thể ghi tệp TSV: {}", e))?;
+        Ok(Some(path.display().to_string()))
     }
 
     fn export_backup_dialog(
@@ -406,7 +249,14 @@ impl PlatformBridge for WindowsPlatformBridge {
         let updater = Arc::clone(&self.updater);
         let tx = self.ev_tx.clone();
         let sig = self.sig_tx.clone();
-        self.runtime().spawn(async move {
+        let Some(rt) = self.runtime() else {
+            let _ = tx.send(PlatformEvent::UpdateCheckDone(Err(
+                "Không thể khởi tạo runtime mạng nền.".into(),
+            )));
+            let _ = sig.try_send(());
+            return;
+        };
+        rt.spawn(async move {
             let res = updater::check_for_update(&updater)
                 .await
                 .map(|r| UpdateAvailableInfo {
@@ -426,7 +276,14 @@ impl PlatformBridge for WindowsPlatformBridge {
         let updater = Arc::clone(&self.updater);
         let tx = self.ev_tx.clone();
         let sig = self.sig_tx.clone();
-        self.runtime().spawn(async move {
+        let Some(rt) = self.runtime() else {
+            let _ = tx.send(PlatformEvent::UpdateInstallError(
+                "Không thể khởi tạo runtime mạng nền.".into(),
+            ));
+            let _ = sig.try_send(());
+            return;
+        };
+        rt.spawn(async move {
             let tx_p = tx.clone();
             let sig_p = sig.clone();
             let cb = Arc::new(move |ev: updater::UpdateProgressEvent| {
@@ -465,12 +322,16 @@ impl PlatformBridge for WindowsPlatformBridge {
     }
 
     fn start_lan_sync(&self, core: Arc<KotoJpCore>) {
-        self.shutdown.lan_sync.start(
-            self.runtime(),
-            core,
-            self.ev_tx.clone(),
-            self.sig_tx.clone(),
-        );
+        if let Some(rt) = self.runtime() {
+            self.shutdown
+                .lan_sync
+                .start(rt, core, self.ev_tx.clone(), self.sig_tx.clone());
+        } else {
+            let _ = self.ev_tx.send(PlatformEvent::LanSyncError(
+                "Không thể khởi tạo runtime mạng nền cho LAN Sync.".into(),
+            ));
+            let _ = self.sig_tx.try_send(());
+        }
     }
 
     fn stop_lan_sync(&self) {
@@ -493,6 +354,7 @@ fn read_short_clipboard_text() -> Option<String> {
     unsafe extern "system" {
         fn GlobalLock(hmem: *mut c_void) -> *mut u16;
         fn GlobalUnlock(hmem: *mut c_void) -> i32;
+        fn GlobalSize(hmem: *mut c_void) -> usize;
     }
 
     unsafe {
@@ -503,27 +365,44 @@ fn read_short_clipboard_text() -> Option<String> {
         let result = if handle.is_null() {
             None
         } else {
-            let ptr = GlobalLock(handle);
+            let max_u16 = GlobalSize(handle) / std::mem::size_of::<u16>();
+            let ptr = if max_u16 == 0 {
+                std::ptr::null_mut()
+            } else {
+                GlobalLock(handle)
+            };
             if ptr.is_null() {
                 None
             } else {
+                let scan_cap = max_u16.min(256);
                 let mut len = 0usize;
-                while len < 128 && *ptr.add(len) != 0 {
+                let mut found_nul = false;
+                while len < scan_cap {
+                    if *ptr.add(len) == 0 {
+                        found_nul = true;
+                        break;
+                    }
                     len += 1;
                 }
-                let slice = std::slice::from_raw_parts(ptr, len);
-                let text = String::from_utf16_lossy(slice);
-                GlobalUnlock(handle);
-                let trimmed = text.trim();
-                if !trimmed.is_empty()
-                    && trimmed.chars().count() <= 64
-                    && !trimmed.contains('\n')
-                    && !trimmed.contains('\r')
-                {
-                    Some(trimmed.to_string())
+                let text_opt = if found_nul && len > 0 {
+                    let slice = std::slice::from_raw_parts(ptr, len);
+                    Some(String::from_utf16_lossy(slice))
                 } else {
                     None
-                }
+                };
+                GlobalUnlock(handle);
+                text_opt.and_then(|text| {
+                    let trimmed = text.trim();
+                    if !trimmed.is_empty()
+                        && trimmed.chars().count() <= 64
+                        && !trimmed.contains('\n')
+                        && !trimmed.contains('\r')
+                    {
+                        Some(trimmed.to_string())
+                    } else {
+                        None
+                    }
+                })
             }
         };
         CloseClipboard();
@@ -577,6 +456,7 @@ fn spawn_global_hotkey_thread(
     ev_tx: mpsc::Sender<PlatformEvent>,
     sig_tx: async_channel::Sender<()>,
     enabled: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
     thread_id_slot: Arc<AtomicU32>,
 ) {
     #[repr(C)]
@@ -595,6 +475,7 @@ fn spawn_global_hotkey_thread(
     const MOD_NOREPEAT: u32 = 0x4000;
     const VK_J: u32 = 0x4A;
     const WM_HOTKEY: u32 = 0x0312;
+    const PM_NOREMOVE: u32 = 0x0000;
     const HOTKEY_ID: i32 = 0x4B54;
 
     #[link(name = "kernel32")]
@@ -605,6 +486,13 @@ fn spawn_global_hotkey_thread(
     unsafe extern "system" {
         fn RegisterHotKey(hwnd: *mut std::ffi::c_void, id: i32, fs_modifiers: u32, vk: u32) -> i32;
         fn UnregisterHotKey(hwnd: *mut std::ffi::c_void, id: i32) -> i32;
+        fn PeekMessageW(
+            lp_msg: *mut Msg,
+            hwnd: *mut std::ffi::c_void,
+            wmsg_filter_min: u32,
+            wmsg_filter_max: u32,
+            wremove_msg: u32,
+        ) -> i32;
         fn GetMessageW(
             lp_msg: *mut Msg,
             hwnd: *mut std::ffi::c_void,
@@ -614,16 +502,7 @@ fn spawn_global_hotkey_thread(
     }
 
     std::thread::spawn(move || unsafe {
-        let tid = GetCurrentThreadId();
-        thread_id_slot.store(tid, Ordering::Relaxed);
-        if RegisterHotKey(
-            std::ptr::null_mut(),
-            HOTKEY_ID,
-            MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT,
-            VK_J,
-        ) == 0
-        {
-            thread_id_slot.store(0, Ordering::Relaxed);
+        if stop.load(Ordering::Acquire) {
             return;
         }
         let mut msg = Msg {
@@ -635,7 +514,26 @@ fn spawn_global_hotkey_thread(
             pt_x: 0,
             pt_y: 0,
         };
-        while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+        // Force message queue creation before publishing thread ID so PostThreadMessageW never races.
+        PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_NOREMOVE);
+        let tid = GetCurrentThreadId();
+        thread_id_slot.store(tid, Ordering::Release);
+        if stop.load(Ordering::Acquire) {
+            thread_id_slot.store(0, Ordering::Release);
+            return;
+        }
+        if RegisterHotKey(
+            std::ptr::null_mut(),
+            HOTKEY_ID,
+            MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT,
+            VK_J,
+        ) == 0
+        {
+            thread_id_slot.store(0, Ordering::Release);
+            return;
+        }
+        while !stop.load(Ordering::Acquire) && GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0
+        {
             if msg.message == WM_HOTKEY
                 && msg.wparam == HOTKEY_ID as usize
                 && enabled.load(Ordering::Relaxed)
@@ -647,18 +545,19 @@ fn spawn_global_hotkey_thread(
             }
         }
         UnregisterHotKey(std::ptr::null_mut(), HOTKEY_ID);
-        thread_id_slot.store(0, Ordering::Relaxed);
+        thread_id_slot.store(0, Ordering::Release);
     });
 }
 
 #[cfg(target_os = "windows")]
-fn stop_global_hotkey_thread(thread_id_slot: &AtomicU32) {
+fn stop_global_hotkey_thread(thread_id_slot: &AtomicU32, stop: &AtomicBool) {
     const WM_QUIT: u32 = 0x0012;
     #[link(name = "user32")]
     unsafe extern "system" {
         fn PostThreadMessageW(id_thread: u32, msg: u32, wparam: usize, lparam: isize) -> i32;
     }
-    let tid = thread_id_slot.swap(0, Ordering::Relaxed);
+    stop.store(true, Ordering::Release);
+    let tid = thread_id_slot.swap(0, Ordering::AcqRel);
     if tid != 0 {
         unsafe {
             PostThreadMessageW(tid, WM_QUIT, 0, 0);
@@ -671,9 +570,12 @@ fn spawn_global_hotkey_thread(
     _ev_tx: mpsc::Sender<PlatformEvent>,
     _sig_tx: async_channel::Sender<()>,
     _enabled: Arc<AtomicBool>,
+    _stop: Arc<AtomicBool>,
     _thread_id_slot: Arc<AtomicU32>,
 ) {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn stop_global_hotkey_thread(_thread_id_slot: &AtomicU32) {}
+fn stop_global_hotkey_thread(_thread_id_slot: &AtomicU32, stop: &AtomicBool) {
+    stop.store(true, Ordering::Release);
+}

@@ -20,14 +20,16 @@ object UpdateVerifier {
 
     fun isAllowedHttpsUrl(urlStr: String, repo: String): Boolean {
         return try {
-            val url = URL(urlStr.trim())
+            val trimmed = urlStr.trim()
+            if (trimmed.contains('\\')) return false
+            val url = URL(trimmed)
             if (!url.protocol.equals("https", ignoreCase = true)) return false
             if (!url.userInfo.isNullOrEmpty()) return false
             if (url.port != -1 && url.port != 443) return false
             val host = url.host.lowercase()
             if (host !in ALLOWED_HOSTS) return false
             val lowerPath = url.path.lowercase()
-            if (lowerPath.contains("..") || lowerPath.contains("%2e%2e")) return false
+            if (lowerPath.contains("..") || lowerPath.contains("%2e")) return false
             val normalizedRepo = repo.trim().lowercase()
             when (host) {
                 "api.github.com" -> if (!lowerPath.startsWith("/repos/$normalizedRepo/")) return false
@@ -107,7 +109,7 @@ object UpdateVerifier {
         currentVersion: String,
         currentVersionCode: Int
     ): Boolean {
-        if (parseSemverTriple(remoteVersion) == null) return false
+        if (parseSemverTriple(remoteVersion) == null || parseSemverTriple(currentVersion) == null) return false
         if (remoteVersionCode <= currentVersionCode) return false
         return compareSemver(remoteVersion, currentVersion) >= 0
     }

@@ -1,0 +1,5 @@
+Initial iOS build — KotoJP v4.1.0:
+• 7,115 JLPT N5–N1 words across 237 thematic lessons, 23,000 offline dictionary entries, 2,136 Joyo Kanji with normalized Han Viet & KanjiVG strokes.
+• Interactive Hiragana/Katakana chart with mini-quiz & 150 grammar patterns with quizzes.
+• Encrypted QR Code Wi-Fi LAN sync (TLS certificate pinning + AES-256-GCM) with Windows, macOS, and Android.
+• Native Files / iCloud Drive backup, Anki TSV export, WidgetKit & custom daily reminders.

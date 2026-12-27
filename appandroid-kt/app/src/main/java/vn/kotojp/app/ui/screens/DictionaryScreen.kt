@@ -66,16 +66,27 @@ import uniffi.kotojp_core.KanjiInfo
 import uniffi.kotojp_core.RubySegment
 import vn.kotojp.app.KotoJpViewModel
 import vn.kotojp.app.R
-import vn.kotojp.app.UiState
+import vn.kotojp.app.state.UiState
+import uniffi.kotojp_core.VocabEntry
 import vn.kotojp.app.ui.components.FuriganaText
+import vn.kotojp.app.ui.components.KanjiStrokeDiagram
 import vn.kotojp.app.ui.theme.LocalKotoColors
 import vn.kotojp.app.ui.theme.kotoCardBorder
 
 private val SOURCE_FILTERS = listOf(
     "Tất cả" to 0,
-    "Giáo trình N3" to 1,
-    "N5–N1" to 2,
+    "Giáo trình N5–N1" to 1,
+    "Từ điển mở rộng" to 2,
     "Từ của tôi" to 3
+)
+
+private val DICT_LEVEL_CHIPS = listOf(
+    "Tất cả" to "",
+    "N5" to "N5",
+    "N4" to "N4",
+    "N3" to "N3",
+    "N2" to "N2",
+    "N1" to "N1"
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -89,7 +100,9 @@ fun DictionaryScreen(
     navNonce: Int = 0
 ) {
     var query by rememberSaveable { mutableStateOf(initialQuery) }
-    var sourceFilter by rememberSaveable { mutableIntStateOf(if (initialLesson > 0) 1 else 0) }
+    var sourceFilter by rememberSaveable { mutableIntStateOf(if (initialLesson > 0) 1 else state.activeDictSourceFilter) }
+    var lessonFilter by rememberSaveable { mutableIntStateOf(if (initialLesson > 0) initialLesson else state.activeDictLessonFilter) }
+    var levelFilter by rememberSaveable { mutableStateOf(if (initialLesson > 0) "" else state.activeDictLevelFilter) }
     var resultLimit by rememberSaveable { mutableIntStateOf(100) }
     var selectedEntry by remember { mutableStateOf<DictEntry?>(null) }
     val focusManager = LocalFocusManager.current
@@ -100,8 +113,10 @@ fun DictionaryScreen(
         if (navNonce > 0) {
             query = initialQuery
             sourceFilter = if (initialLesson > 0) 1 else 0
+            lessonFilter = initialLesson
+            levelFilter = ""
             resultLimit = 100
-            vm.quickLookupDict(query, sourceFilter, resultLimit)
+            vm.quickLookupDict(query, sourceFilter, lessonFilter, resultLimit, immediate = true, jlptLevel = "")
         }
     }
 
@@ -109,7 +124,7 @@ fun DictionaryScreen(
         if (listState.isScrollInProgress) focusManager.clearFocus()
     }
 
-    val hasActiveFilter = query.isNotBlank() || sourceFilter != 0
+    val hasActiveFilter = query.isNotBlank() || sourceFilter != 0 || lessonFilter > 0 || levelFilter.isNotBlank()
 
     Column(
         modifier = modifier
@@ -122,7 +137,7 @@ fun DictionaryScreen(
             onValueChange = {
                 query = it
                 resultLimit = 100
-                vm.quickLookupDict(it, sourceFilter, 100)
+                vm.quickLookupDict(it, sourceFilter, lessonFilter, 100, jlptLevel = levelFilter)
             },
             modifier = Modifier.fillMaxWidth(),
             placeholder = {
@@ -145,7 +160,7 @@ fun DictionaryScreen(
                     IconButton(onClick = {
                         query = ""
                         resultLimit = 100
-                        vm.quickLookupDict("", sourceFilter, 100)
+                        vm.quickLookupDict("", sourceFilter, lessonFilter, 100, jlptLevel = levelFilter)
                     }) {
                         Icon(
                             painterResource(R.drawable.ic_ui_close),
@@ -164,15 +179,48 @@ fun DictionaryScreen(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (lessonFilter > 0) {
+                FilterChip(
+                    selected = true,
+                    onClick = {
+                        lessonFilter = -1
+                        resultLimit = 100
+                        vm.quickLookupDict(query, sourceFilter, -1, 100, immediate = true, jlptLevel = levelFilter)
+                    },
+                    label = { Text("Bài $lessonFilter ×", maxLines = 1, softWrap = false) }
+                )
+            }
             SOURCE_FILTERS.forEach { (lbl, sf) ->
                 FilterChip(
-                    selected = sourceFilter == sf,
+                    selected = sourceFilter == sf && lessonFilter <= 0,
                     onClick = {
                         sourceFilter = sf
+                        lessonFilter = -1
                         resultLimit = 100
-                        vm.quickLookupDict(query, sf, 100)
+                        vm.quickLookupDict(query, sf, -1, 100, immediate = true, jlptLevel = levelFilter)
                     },
                     label = { Text(lbl, maxLines = 1, softWrap = false) }
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            DICT_LEVEL_CHIPS.forEach { (lbl, lvl) ->
+                FilterChip(
+                    selected = levelFilter == lvl,
+                    onClick = {
+                        levelFilter = lvl
+                        lessonFilter = -1
+                        resultLimit = 100
+                        vm.quickLookupDict(query, sourceFilter, -1, 100, immediate = true, jlptLevel = lvl)
+                    },
+                    label = { Text(lbl, fontSize = 11.5.sp, maxLines = 1, softWrap = false) }
                 )
             }
         }
@@ -187,7 +235,7 @@ fun DictionaryScreen(
                         selected = false,
                         onClick = {
                             query = hq
-                            vm.quickLookupDict(hq, sourceFilter, 100)
+                            vm.quickLookupDict(hq, sourceFilter, lessonFilter, 100, immediate = true, jlptLevel = levelFilter)
                         },
                         leadingIcon = {
                             Icon(painterResource(R.drawable.ic_ui_history), contentDescription = null, modifier = Modifier.size(14.dp))
@@ -233,8 +281,10 @@ fun DictionaryScreen(
                 TextButton(onClick = {
                     query = ""
                     sourceFilter = 0
+                    lessonFilter = -1
+                    levelFilter = ""
                     resultLimit = 100
-                    vm.quickLookupDict("", 0, 100)
+                    vm.quickLookupDict("", 0, -1, 100, immediate = true, jlptLevel = "")
                 }) {
                     Text("Đặt lại bộ lọc", fontSize = 12.sp)
                 }
@@ -292,7 +342,7 @@ fun DictionaryScreen(
                                     }
                                     Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                                         Text(
-                                            text = if (e.vocabId != null) "N3" else if (e.level == "EXP") "Mở rộng" else e.level,
+                                            text = if (e.level == "EXP") "Mở rộng" else e.level,
                                             fontSize = 10.5.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
@@ -314,11 +364,11 @@ fun DictionaryScreen(
                     }
                 }
                 if (state.dictEntries.size >= resultLimit && resultLimit < 500) {
-                    item {
+                    item(key = "load_more", contentType = "load_more") {
                         OutlinedButton(
                             onClick = {
                                 resultLimit = (resultLimit + 100).coerceAtMost(500)
-                                vm.quickLookupDict(query, sourceFilter, resultLimit)
+                                vm.quickLookupDict(query, sourceFilter, lessonFilter, resultLimit, immediate = true, jlptLevel = levelFilter)
                             },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
                         ) {
@@ -340,11 +390,12 @@ fun DictionaryScreen(
         var showConj by remember(e.id) { mutableStateOf(false) }
         var userNote by remember(noteId) { mutableStateOf("") }
         var noteSaved by remember(noteId) { mutableStateOf(false) }
+        var srsVocab by remember(e.id) { mutableStateOf<VocabEntry?>(null) }
         val conjugations = remember(e.id) { vm.getConjugations(e.kanji, e.hiragana, e.posTags) }
 
-        LaunchedEffect(e.id) {
+        LaunchedEffect(e.id, e.isInSrs) {
             rubies = vm.getFurigana(
-                uniffi.kotojp_core.VocabEntry(
+                VocabEntry(
                     id = e.id, lesson = 0, lessonTitle = "", kanji = e.kanji, hiragana = e.hiragana,
                     romaji = e.romaji, hanviet = e.hanviet, meaning = e.meaningVi, wordType = e.wordType,
                     level = e.level, exampleJp = e.exampleJp, exampleRomaji = "", exampleVi = e.exampleVi,
@@ -355,8 +406,10 @@ fun DictionaryScreen(
             )
             kanjiInfos = vm.lookupKanji(e.kanji)
             userNote = vm.getUserNote(noteId)
+            srsVocab = if (e.isInSrs) vm.getVocabById(e.vocabId ?: e.id) else null
         }
         LaunchedEffect(activeKanji?.character) {
+            compounds = emptyList()
             val ch = activeKanji?.character ?: return@LaunchedEffect
             compounds = vm.findKanjiCompounds(ch)
         }
@@ -416,9 +469,12 @@ fun DictionaryScreen(
                             Text("Thêm SRS", fontSize = 12.5.sp, maxLines = 1)
                         }
                     } else {
-                        val sv = state.vocabResults.find { it.id == (e.vocabId ?: e.id) }
+                        val sv = srsVocab
                         if (sv != null) {
-                            OutlinedButton(onClick = { vm.toggleFavorite(sv.id) }, modifier = Modifier.weight(1f).heightIn(min = 46.dp)) {
+                            OutlinedButton(onClick = {
+                                vm.toggleFavorite(sv.id)
+                                srsVocab = sv.copy(isFavorite = !sv.isFavorite)
+                            }, modifier = Modifier.weight(1f).heightIn(min = 46.dp)) {
                                 Icon(painterResource(if (sv.isFavorite) R.drawable.ic_ui_star_filled else R.drawable.ic_ui_star), contentDescription = null, modifier = Modifier.size(16.dp))
                                 Text(if (sv.isFavorite) " Thích" else " Lưu", fontSize = 12.sp, maxLines = 1)
                             }
@@ -456,9 +512,13 @@ fun DictionaryScreen(
                     activeKanji?.let { kd ->
                         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("${kd.character} — ${kd.hanviet.ifBlank { kd.meaningEn }} · ${kd.strokeCount} nét · Bộ: ${kd.radical.ifBlank { "—" }}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text("${kd.character} — ${kd.hanviet.ifBlank { kd.meaningVi.ifBlank { kd.meaningEn } }} · ${kd.strokeCount} nét · Bộ: ${kd.radical.ifBlank { "—" }}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                 Text("On: ${kd.onReadings.ifBlank { "—" }}  |  Kun: ${kd.kunReadings.ifBlank { "—" }}", fontSize = 12.sp)
-                                if (kd.meaningEn.isNotBlank()) Text("Nghĩa: ${kd.meaningEn}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (kd.meaningVi.isNotBlank()) Text("Nghĩa: ${kd.meaningVi}", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                if (kd.meaningEn.isNotBlank()) Text("EN: ${kd.meaningEn}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (kd.strokePaths.isNotBlank()) {
+                                    KanjiStrokeDiagram(strokePaths = kd.strokePaths)
+                                }
                                 if (compounds.isNotEmpty()) {
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         compounds.take(5).forEach { comp ->

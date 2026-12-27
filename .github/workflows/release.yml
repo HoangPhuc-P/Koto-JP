@@ -13,7 +13,7 @@ on:
         type: boolean
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -59,8 +59,8 @@ jobs:
             done
           fi
 
-          VERSION=$(python -c "import json; print(json.load(open('release.config.json'))['version'])")
-          CODE=$(python -c "import json; print(json.load(open('release.config.json'))['android_version_code'])")
+          VERSION=$(python -c "import json; cfg=json.load(open('release.config.json', encoding='utf-8')); print(cfg['version'])")
+          CODE=$(python -c "import json; cfg=json.load(open('release.config.json', encoding='utf-8')); print(cfg['android_version_code'])")
           TAG="v${VERSION}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -68,7 +68,7 @@ jobs:
           echo "is_tag_release=$IS_TAG" >> "$GITHUB_OUTPUT"
 
   build-windows:
-    name: Build Windows Desktop
+    name: Build Windows Desktop (ZIP + Installer)
     needs: validate-release
     runs-on: windows-latest
     env:
@@ -119,10 +119,78 @@ jobs:
             --exe dist/KotoJP.exe `
             --out dist/KotoJP-windows-x64.zip `
             --version "${{ needs.validate-release.outputs.version }}"
+      - name: Install Inno Setup & build Windows installer
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe not found after installing Inno Setup." }
+          & $iscc "/DAppVersion=${{ needs.validate-release.outputs.version }}" "/DSourceExe=..\..\dist\KotoJP.exe" "/DOutputDir=..\..\dist" "packaging\windows\KotoJP.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Sign & verify Windows installer (when configured)
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_BASE64)) {
+            $pfxPath = "$env:RUNNER_TEMP\codesign-setup.pfx"
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_BASE64.Trim()))
+            powershell -ExecutionPolicy Bypass -File .\scripts\sign-windows.ps1 `
+              -TargetExe "dist\KotoJP-windows-x64-setup.exe" `
+              -PfxPath $pfxPath `
+              -PfxPassword $env:WINDOWS_CERTIFICATE_PASSWORD
+            Remove-Item -Force $pfxPath
+          } else {
+            Write-Host "Skipping installer Authenticode signing (WINDOWS_CERTIFICATE_BASE64 not configured)."
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: kotojp-windows-x64
-          path: dist/KotoJP-windows-x64.zip
+          path: |
+            dist/KotoJP-windows-x64.zip
+            dist/KotoJP-windows-x64-setup.exe
+
+  build-macos:
+    name: Build macOS Desktop (DMG)
+    needs: validate-release
+    runs-on: macos-14
+    env:
+      KOTOJP_GITHUB_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run tests & build release binary
+        run: |
+          cargo test --workspace
+          cargo build -p kotojp-desktop --release
+      - name: Self-test release binary
+        run: |
+          out="${RUNNER_TEMP}/selftest.txt"
+          ./target/release/kotojp-desktop --self-test --self-test-out "$out"
+          cat "$out"
+          rm -f "$out"
+      - name: Package, optionally sign & notarize KotoJP-macos.dmg
+        env:
+          MACOS_CERT_BASE64: ${{ secrets.MACOS_CERT_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          mkdir -p dist
+          bash scripts/package-macos-dmg.sh \
+            --bin target/release/kotojp-desktop \
+            --out dist/KotoJP-macos.dmg \
+            --version "${{ needs.validate-release.outputs.version }}" \
+            --build "${{ needs.validate-release.outputs.android_code }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kotojp-macos-dmg
+          path: dist/KotoJP-macos.dmg
 
   build-android:
     name: Build Signed Android APK & AAB
@@ -152,6 +220,7 @@ jobs:
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             mkdir -p appandroid-kt/keystore
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > appandroid-kt/keystore/kotojp-release.jks
+            chmod 600 appandroid-kt/keystore/kotojp-release.jks
           else
             echo "Skipping keystore decode (ANDROID_KEYSTORE_BASE64 not configured)."
           fi
@@ -191,26 +260,107 @@ jobs:
             dist/KotoJP-android.apk
             dist/KotoJP-android.aab
 
+  build-ios:
+    name: Build iOS XCFramework & IPA (optional TestFlight)
+    needs: validate-release
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build KotoJPCore.xcframework & generate Xcode project
+        working-directory: appios-swift
+        run: |
+          chmod +x scripts/build-xcframework.sh
+          ./scripts/build-xcframework.sh
+          xcodegen generate
+      - name: Build unsigned IPA (or signed TestFlight upload when secrets exist)
+        env:
+          IOS_CERT_BASE64: ${{ secrets.IOS_CERT_BASE64 }}
+          IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_CONTENT_BASE64: ${{ secrets.ASC_KEY_CONTENT_BASE64 }}
+        run: |
+          mkdir -p dist
+          if [ -n "$IOS_CERT_BASE64" ] && [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_CONTENT_BASE64" ]; then
+            echo "Signed TestFlight build configured; invoking Fastlane beta lane..."
+            gem install fastlane --no-document
+            WORK_TMP="$(mktemp -d)"
+            KEYCHAIN="${WORK_TMP}/ios-signing.keychain-db"
+            KEYCHAIN_PW="$(openssl rand -base64 24)"
+            trap 'security delete-keychain "$KEYCHAIN" >/dev/null 2>&1 || true; rm -rf "$WORK_TMP"' EXIT
+            printf '%s' "$IOS_CERT_BASE64" | tr -d '\r\n ' | base64 --decode > "${WORK_TMP}/ios.p12"
+            security create-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN"
+            security unlock-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN"
+            security import "${WORK_TMP}/ios.p12" -P "$IOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PW" "$KEYCHAIN" >/dev/null
+            security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+            if [ -n "$IOS_PROVISIONING_PROFILE_BASE64" ]; then
+              mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+              printf '%s' "$IOS_PROVISIONING_PROFILE_BASE64" | tr -d '\r\n ' | base64 --decode > ~/Library/MobileDevice/Provisioning\ Profiles/kotojp.mobileprovision
+            fi
+            (cd appios-swift && fastlane beta)
+          else
+            echo "Skipping iOS code signing / TestFlight upload (Apple secrets not configured); building unsigned IPA artifact."
+            DERIVED="${RUNNER_TEMP}/ios-derived"
+            xcodebuild build \
+              -project appios-swift/KotoJP.xcodeproj \
+              -scheme KotoJP \
+              -sdk iphoneos \
+              -configuration Release \
+              -derivedDataPath "$DERIVED" \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY=""
+            APP_PATH="${DERIVED}/Build/Products/Release-iphoneos/KotoJP.app"
+            mkdir -p "${RUNNER_TEMP}/ipa/Payload"
+            cp -R "$APP_PATH" "${RUNNER_TEMP}/ipa/Payload/"
+            (cd "${RUNNER_TEMP}/ipa" && zip -r "${GITHUB_WORKSPACE}/dist/KotoJP-ios-unsigned.ipa" Payload)
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kotojp-ios-ipa
+          path: dist/*.ipa
+
   sign-and-publish:
     name: Sign Manifest & Publish Release
-    needs: [validate-release, build-windows, build-android]
+    needs: [validate-release, build-windows, build-macos, build-android, build-ios]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install cryptography
-        run: python -m pip install --no-cache-dir cryptography
+        run: python -m pip install --no-cache-dir -r scripts/requirements-dev.txt
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
       - name: Assemble release directory
         run: |
-          mkdir -p release-dist release-play
+          mkdir -p release-dist release-play release-ios
           cp artifacts/kotojp-windows-x64/KotoJP-windows-x64.zip release-dist/
+          if [ -f artifacts/kotojp-windows-x64/KotoJP-windows-x64-setup.exe ]; then
+            cp artifacts/kotojp-windows-x64/KotoJP-windows-x64-setup.exe release-dist/
+          fi
+          if [ -f artifacts/kotojp-macos-dmg/KotoJP-macos.dmg ]; then
+            cp artifacts/kotojp-macos-dmg/KotoJP-macos.dmg release-dist/
+          fi
           cp artifacts/kotojp-android-release/KotoJP-android.apk release-dist/
           cp artifacts/kotojp-android-release/KotoJP-android.aab release-play/
+          if [ -f artifacts/kotojp-ios-ipa/KotoJP-ios.ipa ]; then
+            cp artifacts/kotojp-ios-ipa/KotoJP-ios.ipa release-dist/
+          elif [ -f artifacts/kotojp-ios-ipa/KotoJP-ios-unsigned.ipa ]; then
+            cp artifacts/kotojp-ios-ipa/KotoJP-ios-unsigned.ipa release-ios/
+          fi
       - name: Extract release notes from CHANGELOG.md
         env:
           RELEASE_VERSION: ${{ needs.validate-release.outputs.version }}
@@ -228,6 +378,10 @@ jobs:
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
         run: |
           if [ -n "$UPDATE_SIGNING_PRIVATE_KEY" ]; then
+            EXTRA_ARGS=()
+            [ -f release-dist/KotoJP-windows-x64-setup.exe ] && EXTRA_ARGS+=(--windows-installer release-dist/KotoJP-windows-x64-setup.exe)
+            [ -f release-dist/KotoJP-macos.dmg ] && EXTRA_ARGS+=(--macos-dmg release-dist/KotoJP-macos.dmg)
+            [ -f release-dist/KotoJP-ios.ipa ] && EXTRA_ARGS+=(--ios-ipa release-dist/KotoJP-ios.ipa)
             python scripts/sign-release-manifest.py sign \
               --repo "${{ github.repository }}" \
               --version "${{ needs.validate-release.outputs.version }}" \
@@ -235,6 +389,7 @@ jobs:
               --android-version-code "${{ needs.validate-release.outputs.android_code }}" \
               --windows-file release-dist/KotoJP-windows-x64.zip \
               --android-file release-dist/KotoJP-android.apk \
+              "${EXTRA_ARGS[@]}" \
               --release-notes-file changelog-body.md \
               --out-dir release-meta
             python scripts/sign-release-manifest.py verify \
@@ -266,13 +421,34 @@ jobs:
           notes = pathlib.Path("changelog-body.md").read_text(encoding="utf-8").strip()
           sums_path = pathlib.Path("release-meta/SHA256SUMS.txt")
           sums = sums_path.read_text(encoding="utf-8").strip() if sums_path.exists() else ""
+          rows = [
+              f"| **Windows PC (Portable)** | [`KotoJP-windows-x64.zip`]({base_url}/KotoJP-windows-x64.zip) | Giải nén thư mục `KotoJP` rồi mở **`KotoJP.exe`** |",
+          ]
+          if pathlib.Path("release-dist/KotoJP-windows-x64-setup.exe").exists():
+              rows.append(
+                  f"| **Windows PC (Installer)** | [`KotoJP-windows-x64-setup.exe`]({base_url}/KotoJP-windows-x64-setup.exe) | Trình cài đặt tự động (giữ nguyên dữ liệu khi cập nhật) |"
+              )
+          if pathlib.Path("release-dist/KotoJP-macos.dmg").exists():
+              rows.append(
+                  f"| **macOS (13.0+)** | [`KotoJP-macos.dmg`]({base_url}/KotoJP-macos.dmg) | Mở `.dmg` và kéo **KotoJP** vào thư mục `Applications` |"
+              )
+          rows.append(
+              f"| **Android (8.0+)** | [`KotoJP-android.apk`]({base_url}/KotoJP-android.apk) | Tải trực tiếp và cài đặt trên điện thoại |"
+          )
+          if pathlib.Path("release-dist/KotoJP-ios.ipa").exists():
+              rows.append(
+                  f"| **iOS (16.0+)** | [`KotoJP-ios.ipa`]({base_url}/KotoJP-ios.ipa) | Bản ký số (hoặc TestFlight nếu được phát hành) |"
+              )
+          else:
+              rows.append(
+                  "| **iOS (16.0+)** | TestFlight / tự ký (`KotoJP-ios-unsigned.ipa`) | Cài qua TestFlight hoặc xem artifact workflow |"
+              )
           header = (
               f"## 📥 Tải về nhanh ({tag})\n\n"
               "| Thiết bị | Tệp tải trực tiếp | Cách dùng |\n"
               "| :--- | :--- | :--- |\n"
-              f"| **Windows PC (64-bit)** | [`KotoJP-windows-x64.zip`]({base_url}/KotoJP-windows-x64.zip) | Giải nén thư mục `KotoJP` rồi mở **`KotoJP.exe`** (Portable) |\n"
-              f"| **Android (8.0+)** | [`KotoJP-android.apk`]({base_url}/KotoJP-android.apk) | Tải trực tiếp và cài đặt trên điện thoại |\n\n"
-              "---\n\n"
+              + "\n".join(rows)
+              + "\n\n---\n\n"
           )
           footer = ""
           if sums:
@@ -329,7 +505,6 @@ jobs:
           name: KotoJP ${{ needs.validate-release.outputs.tag }}
           body_path: release-notes.md
           files: |
-            release-dist/KotoJP-windows-x64.zip
-            release-dist/KotoJP-android.apk
+            release-dist/*
             release-meta/manifest.json
             release-meta/manifest.json.sig

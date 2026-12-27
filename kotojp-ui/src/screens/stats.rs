@@ -4,7 +4,7 @@ use crate::components::{
     ButtonVariant, koto_badge, koto_button, koto_card, koto_chip, koto_forecast_14d,
     koto_heatmap_30d, koto_maturity_bar, koto_progress_bar, koto_qr_matrix, koto_soft_card,
 };
-use crate::state::UpdatePhase;
+use crate::state::{TARGET_JLPT_OPTIONS, UpdatePhase};
 use crate::theme::KotoTheme;
 use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, ParentElement,
@@ -200,7 +200,7 @@ pub fn render_stats(
                         .text_size(px(16.0))
                         .font_weight(gpui::FontWeight::BOLD)
                         .text_color(theme.text_primary)
-                        .child("Độ chín thẻ học (Card Maturity)"),
+                        .child("Mức độ thành thạo thẻ học"),
                 )
                 .child(koto_maturity_bar(&app.state.maturity, theme)),
         )
@@ -224,7 +224,25 @@ pub fn render_stats(
         );
     }
 
-    let settings_card = koto_card(theme)
+    let mut target_lvl_row = div().flex().flex_row().flex_wrap().gap(px(6.0));
+    for (idx, (code, label)) in TARGET_JLPT_OPTIONS.iter().enumerate() {
+        let code_str = *code;
+        target_lvl_row = target_lvl_row.child(
+            koto_chip(
+                ("stats-target-lvl", idx),
+                None,
+                *label,
+                app.state.target_jlpt_level == code_str,
+                theme,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.state.set_target_jlpt_level(code_str);
+                cx.notify();
+            })),
+        );
+    }
+
+    let mut settings_card = koto_card(theme)
         .flex()
         .flex_col()
         .gap(px(12.0))
@@ -235,6 +253,21 @@ pub fn render_stats(
                 .font_weight(gpui::FontWeight::BOLD)
                 .text_color(theme.text_primary)
                 .child("Cài đặt học tập"),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .font_family(FONT_UI_FAMILY)
+                        .text_size(px(13.0))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme.text_secondary)
+                        .child("Trình độ mục tiêu"),
+                )
+                .child(target_lvl_row),
         )
         .child(
             div()
@@ -294,7 +327,7 @@ pub fn render_stats(
                         .text_size(px(13.0))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.text_secondary)
-                        .child("Tỉ lệ ghi nhớ mục tiêu (FSRS)"),
+                        .child("Tỉ lệ ghi nhớ mục tiêu (Lịch ôn thông minh)"),
                 )
                 .child(
                     div().flex().flex_row().flex_wrap().gap(px(8.0)).children(
@@ -377,39 +410,78 @@ pub fn render_stats(
                         cx.notify();
                     })),
                 ),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .child(
-                    div()
-                        .font_family(FONT_UI_FAMILY)
-                        .text_size(px(13.5))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(theme.text_primary)
-                        .child("Phím tắt toàn cục Ctrl+Shift+J"),
-                )
-                .child(
-                    koto_chip(
-                        "stats-toggle-hotkey",
-                        None,
-                        if app.state.global_hotkey_enabled {
-                            "Đang bật"
-                        } else {
-                            "Đang tắt"
-                        },
-                        app.state.global_hotkey_enabled,
-                        theme,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.state.toggle_global_hotkey(this.platform.as_ref());
-                        cx.notify();
-                    })),
-                ),
         );
+
+    if !app.platform.is_macos() {
+        settings_card = settings_card
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .font_family(FONT_UI_FAMILY)
+                            .text_size(px(13.5))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.text_primary)
+                            .child("Phát âm dự phòng qua mạng (tùy chọn)"),
+                    )
+                    .child(
+                        koto_chip(
+                            "stats-toggle-online-tts",
+                            None,
+                            if app.state.audio_online_fallback {
+                                "Đang bật"
+                            } else {
+                                "Đang tắt"
+                            },
+                            app.state.audio_online_fallback,
+                            theme,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let next = !this.state.audio_online_fallback;
+                            this.state
+                                .set_audio_online_fallback(next, this.platform.as_ref());
+                            cx.notify();
+                        })),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .font_family(FONT_UI_FAMILY)
+                            .text_size(px(13.5))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.text_primary)
+                            .child("Phím tắt toàn cục Ctrl+Shift+J"),
+                    )
+                    .child(
+                        koto_chip(
+                            "stats-toggle-hotkey",
+                            None,
+                            if app.state.global_hotkey_enabled {
+                                "Đang bật"
+                            } else {
+                                "Đang tắt"
+                            },
+                            app.state.global_hotkey_enabled,
+                            theme,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.state.toggle_global_hotkey(this.platform.as_ref());
+                            cx.notify();
+                        })),
+                    ),
+            );
+    }
 
     let mut backup_card = koto_card(theme)
         .flex()
@@ -489,6 +561,87 @@ pub fn render_stats(
                         this.state.import_backup_via(this.platform.as_ref());
                         cx.notify();
                     })),
+                )
+                .child(
+                    koto_button(
+                        "stats-export-anki",
+                        Some(icons::DOWNLOAD),
+                        "Xuất thẻ sang Anki (.tsv)",
+                        ButtonVariant::Secondary,
+                        36.0,
+                        theme,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.state.export_anki_tsv_via(this.platform.as_ref());
+                        cx.notify();
+                    })),
+                ),
+        )
+        .child(
+            koto_soft_card(theme.surface_var, theme.border)
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .font_family(FONT_UI_FAMILY)
+                        .text_size(px(13.0))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme.text_primary)
+                        .child("Thư mục tự động sao lưu (OneDrive/Google Drive/iCloud)"),
+                )
+                .child(
+                    div()
+                        .font_family(FONT_UI_FAMILY)
+                        .text_size(px(12.0))
+                        .text_color(theme.text_muted)
+                        .child(if app.state.auto_backup_dir.is_empty() {
+                            "Chưa chọn thư mục — tự động lưu sau mỗi lần ôn hoặc đồng bộ.".to_string()
+                        } else {
+                            format!("Đang tự động lưu vào: {}", app.state.auto_backup_dir)
+                        }),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(px(8.0))
+                        .child(
+                            koto_button(
+                                "stats-autobackup-pick",
+                                Some(icons::BOOK),
+                                if app.state.auto_backup_dir.is_empty() {
+                                    "Chọn thư mục sao lưu"
+                                } else {
+                                    "Đổi thư mục"
+                                },
+                                ButtonVariant::Secondary,
+                                32.0,
+                                theme,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.state.pick_auto_backup_dir_via(this.platform.as_ref());
+                                cx.notify();
+                            })),
+                        )
+                        .child(if !app.state.auto_backup_dir.is_empty() {
+                            koto_button(
+                                "stats-autobackup-clear",
+                                Some(icons::CLOSE),
+                                "Tắt tự động lưu",
+                                ButtonVariant::Ghost,
+                                32.0,
+                                theme,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.state.clear_auto_backup_dir();
+                                cx.notify();
+                            }))
+                            .into_any_element()
+                        } else {
+                            div().into_any_element()
+                        }),
                 ),
         );
     if let Some(sess) = app.state.lan_sync_session.clone() {
@@ -540,15 +693,49 @@ pub fn render_stats(
                                 .font_family(FONT_UI_FAMILY)
                                 .text_size(px(10.5))
                                 .text_color(theme.text_muted)
-                                .child(format!("Khóa: {}", sess.key_b64)),
+                                .child(format!(
+                                    "Mã xác thực: {}…",
+                                    sess.cert_fp.chars().take(12).collect::<String>()
+                                )),
                         )
                         .child(
                             div()
                                 .font_family(FONT_UI_FAMILY)
                                 .text_size(px(11.0))
                                 .text_color(theme.text_muted)
-                                .child("Mã hóa đầu-cuối AES-256-GCM · Tự đóng sau 3 phút"),
-                        ),
+                                .child("Kết nối mã hóa nội bộ · Tự đóng sau 3 phút"),
+                        )
+                        .child({
+                            let pairing_uri = format!(
+                                "kotojp://sync?v=2&ips={}&port={}&key={}&pin={}&fp={}",
+                                sess.ips.join(","),
+                                sess.port,
+                                sess.key_b64,
+                                sess.pin,
+                                sess.cert_fp,
+                            );
+                            div().flex().flex_row().pt(px(2.0)).child(
+                                koto_button(
+                                    "stats-qr-copy-uri",
+                                    Some(icons::SYNC),
+                                    "Sao chép mã ghép nối",
+                                    ButtonVariant::Secondary,
+                                    30.0,
+                                    theme,
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                            pairing_uri.clone(),
+                                        ));
+                                        this.state.lan_sync_is_error = false;
+                                        this.state.lan_sync_status =
+                                            "Đã sao chép mã ghép nối vào bộ nhớ tạm.".into();
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                        }),
                 ),
         );
     }

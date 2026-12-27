@@ -3,7 +3,14 @@
 use gpui::{AppContext, Bounds, QuitMode, WindowBounds, WindowOptions, px, size};
 use gpui_component::{Root, TitleBar};
 use gpui_platform::application;
-use kotojp_desktop_lib::platform_win::{WindowsPlatformBridge, resolve_data_dir};
+#[cfg(target_os = "macos")]
+use kotojp_desktop_lib::platform_macos::{
+    MacOsPlatformBridge as HostPlatformBridge, resolve_data_dir,
+};
+#[cfg(target_os = "windows")]
+use kotojp_desktop_lib::platform_win::{
+    WindowsPlatformBridge as HostPlatformBridge, resolve_data_dir,
+};
 use kotojp_desktop_lib::{init_core, updater};
 use kotojp_ui::KotoAppView;
 use kotojp_ui::platform::PlatformEvent;
@@ -201,6 +208,7 @@ fn main() {
 
     set_app_user_model_id();
 
+    let data_dir_for_bridge = data_dir.clone();
     application()
         .with_assets(KotoAssets)
         .with_quit_mode(QuitMode::LastWindowClosed)
@@ -209,9 +217,16 @@ fn main() {
             register_fonts(cx);
 
             let (ev_tx, ev_rx) = mpsc::channel::<PlatformEvent>();
-            let bridge = WindowsPlatformBridge::new(ev_tx, ev_rx);
+            #[cfg(target_os = "windows")]
+            let bridge = HostPlatformBridge::with_data_dir(ev_tx, ev_rx, data_dir_for_bridge);
+            #[cfg(target_os = "macos")]
+            let bridge = {
+                let _ = data_dir_for_bridge;
+                HostPlatformBridge::new(ev_tx, ev_rx)
+            };
             let shutdown_handle = bridge.shutdown_handle();
-            updater::register_shutdown_hook(shutdown_handle.clone());
+            let shutdown_for_updater = shutdown_handle.clone();
+            updater::register_shutdown_hook(move || shutdown_for_updater.shutdown());
 
             cx.on_app_quit(move |_| {
                 shutdown_handle.shutdown();

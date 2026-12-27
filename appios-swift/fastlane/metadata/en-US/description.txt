@@ -1,0 +1,15 @@
+KotoJP is a distraction-free, 100% offline Japanese learning studio and Vietnamese–Japanese dictionary for JLPT N5–N1 learners — zero ads, zero tracking, zero account required.
+
+COMPLETE OFFLINE CONTENT
+• 7,115 JLPT N5–N1 vocabulary words across 237 thematic lessons (N5: 666, N4: 601, N3: 807, N2: 1,737, N1: 3,304).
+• 23,000-entry offline dictionary with 100% Vietnamese meanings, 8,788 JP+VI examples, 17,865 pitch accent contours, and Gairaigo origins.
+• 2,136 Joyo Kanji with normalized Sino-Vietnamese readings, Vietnamese meanings, radicals, and animated KanjiVG stroke order diagrams.
+• 150 N5–N1 grammar patterns with search, mastery tracking, and grammar quizzes.
+• Interactive Hiragana & Katakana charts with audio and Vietnamese mnemonics.
+
+ACTIVE PRACTICE & SYNC
+• 3 modes: Smart Flashcards (Undo, personal notes, auto-speak), 4-mode Quiz, and Active Recall Typing with built-in Romaji-to-Hiragana input.
+• Automatic verb/adjective deinflection and 10-form conjugation tables with audio.
+• Encrypted 2-way QR Code Wi-Fi LAN sync with Windows, macOS, and Android.
+• Native Files / iCloud Drive backup & restore (.kotojp) and one-tap Anki TSV export.
+• Home Screen WidgetKit extension and customizable daily reminders.

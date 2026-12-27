@@ -18,16 +18,16 @@ import java.util.Base64
 class UpdateVerifierTest {
     @Test
     fun httpsAllowlist_acceptsGithubAndRejectsUntrusted() {
-        val repo = "HoangPhuc-P/kotojp-releases"
+        val repo = "HoangPhuc-P/Koto-JP"
         assertTrue(
             UpdateVerifier.isAllowedHttpsUrl(
-                "https://api.github.com/repos/HoangPhuc-P/kotojp-releases/releases/latest",
+                "https://api.github.com/repos/HoangPhuc-P/Koto-JP/releases/latest",
                 repo
             )
         )
         assertTrue(
             UpdateVerifier.isAllowedHttpsUrl(
-                "https://github.com/HoangPhuc-P/kotojp-releases/releases/download/v2.4.0/KotoJP-android.apk",
+                "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v2.4.0/KotoJP-android.apk",
                 repo
             )
         )
@@ -39,13 +39,13 @@ class UpdateVerifierTest {
         )
         assertTrue(
             UpdateVerifier.isAllowedHttpsUrl(
-                "https://raw.githubusercontent.com/HoangPhuc-P/kotojp-releases/updater-metadata/latest/manifest.json",
+                "https://raw.githubusercontent.com/HoangPhuc-P/Koto-JP/updater-metadata/latest/manifest.json",
                 repo
             )
         )
         assertFalse(
             UpdateVerifier.isAllowedHttpsUrl(
-                "https://raw.githubusercontent.com/HoangPhuc-P/kotojp-releases/main/manifest.json",
+                "https://raw.githubusercontent.com/HoangPhuc-P/Koto-JP/main/manifest.json",
                 repo
             )
         )
@@ -57,7 +57,7 @@ class UpdateVerifierTest {
         )
         assertFalse(
             UpdateVerifier.isAllowedHttpsUrl(
-                "http://github.com/HoangPhuc-P/kotojp-releases/releases/download/v2.4.0/KotoJP-android.apk",
+                "http://github.com/HoangPhuc-P/Koto-JP/releases/download/v2.4.0/KotoJP-android.apk",
                 repo
             )
         )
@@ -70,6 +70,18 @@ class UpdateVerifierTest {
         assertFalse(
             UpdateVerifier.isAllowedHttpsUrl(
                 "https://github.com/someone/else/releases/download/v1.0.0/KotoJP-android.apk",
+                repo
+            )
+        )
+        assertFalse(
+            UpdateVerifier.isAllowedHttpsUrl(
+                "https://api.github.com\\@evil.example/repos/HoangPhuc-P/Koto-JP/releases/latest",
+                repo
+            )
+        )
+        assertFalse(
+            UpdateVerifier.isAllowedHttpsUrl(
+                "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v1.0.0/%2e./evil.apk",
                 repo
             )
         )
@@ -109,6 +121,7 @@ class UpdateVerifierTest {
         assertFalse(UpdateVerifier.isValidUpgrade("2.4.0", 6, "2.4.0", 6))
         assertFalse(UpdateVerifier.isValidUpgrade("2.3.0", 5, "2.4.0", 6))
         assertFalse(UpdateVerifier.isValidUpgrade("invalid", 99, "2.4.0", 6))
+        assertFalse(UpdateVerifier.isValidUpgrade("2.5.0", 7, "bad-cur", 6))
     }
 
     @Test
@@ -131,7 +144,7 @@ class UpdateVerifierTest {
             {
               "schema_version": 1,
               "app": "KotoJP",
-              "repo": "HoangPhuc-P/kotojp-releases",
+              "repo": "HoangPhuc-P/Koto-JP",
               "version": "2.5.0",
               "tag": "v2.5.0",
               "release_notes": "Signed update",
@@ -140,7 +153,7 @@ class UpdateVerifierTest {
                 "version_code": 7,
                 "size": 123456,
                 "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-                "download_url": "https://github.com/HoangPhuc-P/kotojp-releases/releases/download/v2.5.0/KotoJP-android.apk"
+                "download_url": "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v2.5.0/KotoJP-android.apk"
               }
             }
         """.trimIndent()
@@ -158,17 +171,17 @@ class UpdateVerifierTest {
                 {
                   "name": "manifest.json",
                   "size": ${manifestBytes.size},
-                  "browser_download_url": "https://github.com/HoangPhuc-P/kotojp-releases/releases/download/v2.5.0/manifest.json"
+                  "browser_download_url": "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v2.5.0/manifest.json"
                 },
                 {
                   "name": "manifest.json.sig",
                   "size": ${sigBytes.size},
-                  "browser_download_url": "https://github.com/HoangPhuc-P/kotojp-releases/releases/download/v2.5.0/manifest.json.sig"
+                  "browser_download_url": "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v2.5.0/manifest.json.sig"
                 },
                 {
                   "name": "KotoJP-android.apk",
                   "size": 123456,
-                  "browser_download_url": "https://github.com/HoangPhuc-P/kotojp-releases/releases/download/v2.5.0/KotoJP-android.apk"
+                  "browser_download_url": "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v2.5.0/KotoJP-android.apk"
                 }
               ]
             }
@@ -176,7 +189,7 @@ class UpdateVerifierTest {
 
         val result = GithubAppUpdater.parseAndVerifyRelease(
             releaseBody = releaseJson,
-            repo = "HoangPhuc-P/kotojp-releases",
+            repo = "HoangPhuc-P/Koto-JP",
             publicKeyB64 = pubB64,
             currentVersionName = "2.4.0",
             currentVersionCode = 6,
@@ -192,7 +205,7 @@ class UpdateVerifierTest {
 
     @Test
     fun embeddedBuildConfig_hasRepoAndValidPublicKey() {
-        assertEquals("HoangPhuc-P/kotojp-releases", BuildConfig.GITHUB_REPO)
+        assertEquals("HoangPhuc-P/Koto-JP", BuildConfig.GITHUB_REPO)
         val raw = Base64.getDecoder().decode(BuildConfig.UPDATE_PUBLIC_KEY)
         assertEquals(32, raw.size)
     }
@@ -208,7 +221,7 @@ class UpdateVerifierTest {
             {
               "schema_version": 1,
               "app": "KotoJP",
-              "repo": "HoangPhuc-P/kotojp-releases",
+              "repo": "HoangPhuc-P/Koto-JP",
               "version": "2.7.0",
               "tag": "v2.7.0",
               "release_notes": "Clean 2-asset release",
@@ -217,7 +230,7 @@ class UpdateVerifierTest {
                 "version_code": 9,
                 "size": 222222,
                 "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-                "download_url": "https://github.com/HoangPhuc-P/kotojp-releases/releases/download/v2.7.0/KotoJP-android.apk"
+                "download_url": "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v2.7.0/KotoJP-android.apk"
               }
             }
         """.trimIndent()
@@ -236,7 +249,7 @@ class UpdateVerifierTest {
                 {
                   "name": "KotoJP-android.apk",
                   "size": 222222,
-                  "browser_download_url": "https://github.com/HoangPhuc-P/kotojp-releases/releases/download/v2.7.0/KotoJP-android.apk"
+                  "browser_download_url": "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v2.7.0/KotoJP-android.apk"
                 }
               ]
             }
@@ -245,7 +258,7 @@ class UpdateVerifierTest {
         val requestedUrls = mutableListOf<String>()
         val result = GithubAppUpdater.parseAndVerifyRelease(
             releaseBody = releaseJson,
-            repo = "HoangPhuc-P/kotojp-releases",
+            repo = "HoangPhuc-P/Koto-JP",
             publicKeyB64 = pubB64,
             currentVersionName = "2.6.0",
             currentVersionCode = 8,
@@ -259,5 +272,63 @@ class UpdateVerifierTest {
         assertEquals("2.7.0", avail.versionName)
         assertEquals(9, avail.versionCode)
         assertTrue(requestedUrls.any { it.contains("/updater-metadata/releases/v2.7.0/manifest.json") })
+    }
+
+    @Test
+    fun parseAndVerifyRelease_rejectsUnsafeTagInMetadataFallback() {
+        val releaseJson = """
+            {
+              "tag_name": "../main",
+              "body": "evil",
+              "assets": []
+            }
+        """.trimIndent()
+        try {
+            GithubAppUpdater.parseAndVerifyRelease(
+                releaseBody = releaseJson,
+                repo = "HoangPhuc-P/Koto-JP",
+                publicKeyB64 = BuildConfig.UPDATE_PUBLIC_KEY,
+                currentVersionName = "2.6.0",
+                currentVersionCode = 8,
+                fetcher = { _, _, _ -> throw AssertionError("fetcher must not be called for unsafe tag") }
+            )
+            org.junit.Assert.fail("Expected IOException for unsafe tag_name")
+        } catch (e: java.io.IOException) {
+            assertTrue(e.message.orEmpty().contains("không hợp lệ"))
+        }
+    }
+
+    @Test
+    fun verifyManifestObject_rejectsWrongAppName() {
+        val manifestJson = """
+            {
+              "schema_version": 1,
+              "app": "EvilApp",
+              "repo": "HoangPhuc-P/Koto-JP",
+              "version": "2.7.0",
+              "tag": "v2.7.0",
+              "android": {
+                "filename": "KotoJP-android.apk",
+                "version_code": 9,
+                "size": 222222,
+                "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "download_url": "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v2.7.0/KotoJP-android.apk"
+              }
+            }
+        """.trimIndent()
+        try {
+            GithubAppUpdater.verifyManifestObject(
+                manifestJson = manifestJson,
+                expectedRepo = "HoangPhuc-P/Koto-JP",
+                expectedTag = "v2.7.0",
+                assetSizes = mapOf("KotoJP-android.apk" to 222222L),
+                releaseNotesFallback = "",
+                currentVersionName = "2.6.0",
+                currentVersionCode = 8
+            )
+            org.junit.Assert.fail("Expected IOException for wrong app name")
+        } catch (e: java.io.IOException) {
+            assertTrue(e.message.orEmpty().contains("không hợp lệ"))
+        }
     }
 }

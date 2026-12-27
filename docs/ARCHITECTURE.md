@@ -1,6 +1,6 @@
-# KotoJP Technical Architecture (v4.0.0)
+# KotoJP Technical Architecture (v4.1.0)
 
-KotoJP follows a **shared-core, native-shell** architecture: all domain logic, persistence, Japanese search normalization, spaced repetition, quiz generation, and `.kotojp` backup merging live in a single Rust crate (`kotojp-core`), consumed natively by both Windows Desktop (`apppc-rs` + `kotojp-ui`) and Android (`appandroid-kt`).
+KotoJP follows a **shared-core, native-shell** architecture: all domain logic, persistence, Japanese search normalization, spaced repetition, Kana starter data, grammar progress, Anki TSV export, quiz generation, and `.kotojp` backup merging live in a single Rust crate (`kotojp-core`), consumed natively across **Windows**, **macOS**, **Android**, and **iOS**.
 
 ---
 
@@ -8,47 +8,69 @@ KotoJP follows a **shared-core, native-shell** architecture: all domain logic, p
 
 | Module | File | Responsibility |
 | :--- | :--- | :--- |
-| **Database & Search** | `src/db.rs`, `src/db_ext.rs` | Embedded SQLite (`WAL`, `busy_timeout = 5000`) with FTS5 + escaped `LIKE` ranking; 23,000-entry offline N5–N1 dictionary + 2,136 Jōyō Kanji; `custom_vocab` (Mine-to-SRS `lesson = 0`), `user_notes`, `search_history`, 14-day review forecast, card maturity stats; `undo_stack`; quiz-to-SRS integration; v2 backup merge with `favorite_updated_at`, `custom_vocab`, and `user_notes` |
-| **Japanese NLP & Sync Crypto** | `src/romaji.rs`, `src/deinflect.rs`, `src/conjugate.rs`, `src/sync.rs` | Live Hepburn/Kunrei Romaji → Hiragana IME, recursive verb/adjective deinflection (incl. Latin input), 10-form conjugation tables, and gzip + AES-256-GCM (`AAD = "kotojp-sync-v1"`) payload encryption/decryption shared by PC and Android |
+| **Database & Search** | `src/db/` (`mod.rs`, `vocab.rs`, `dict.rs`, `grammar.rs`, `srs.rs`, `quiz.rs`, `backup.rs`) | Embedded SQLite (`WAL`, `busy_timeout = 5000`) with FTS5 + `idx_vocab_level` / `idx_dict_level` indexes; 23,000-entry offline dictionary, 2,136 Jōyō Kanji, 150 grammar patterns; `grammar_progress` table (LWW merge by `updated_at`), `custom_vocab` (`lesson = 0`), `user_notes`, `search_history`, 14-day review forecast, maturity stats, `undo_stack`, `export_anki_tsv`, and `SYNCABLE_SETTINGS` (`target_jlpt_level`, `reminder_hour`, `reminder_minute`, `audio_online_fallback`) |
+| **Kana Starter Data** | `src/kana.rs` | `list_kana_chart(script)` returning 71 Hiragana, 71 Katakana, or 142 combined `KanaItem` entries with romaji, group name, and Vietnamese mnemonics |
+| **Japanese NLP & Sync Crypto** | `src/romaji.rs`, `src/deinflect.rs`, `src/conjugate.rs`, `src/sync.rs` | Live Hepburn/Kunrei Romaji → Hiragana IME, recursive verb/adjective deinflection (incl. Latin input), 10-form conjugation tables, and gzip + AES-256-GCM (`AAD = "kotojp-sync-v1"`) payload encryption/decryption shared across all 4 OSes |
 | **Spaced Repetition** | `src/fsrs.rs` | FSRS v5 19-weight scheduler (`New`, `Learning`, `Review`, `Relearning`), configurable target retention (`85% / 90% / 95%`), fractional `elapsed_days`, pre-update `D` transitions, interval previews, and `>= 14`-day mastery |
 | **Japanese Text** | `src/japanese.rs` | NFC/NFD Vietnamese & macron diacritic stripping, Romaji normalization, Katakana→Hiragana folding, and okurigana/bracket-aware Furigana ruby segmentation |
-| **Data Models & Errors** | `src/models.rs`, `src/error.rs` | Streamlined UniFFI records/enums and Vietnamese user-friendly `KotoJpError` |
-| **UniFFI Exports** | `src/lib.rs`, `src/bin/uniffi_bindgen.rs` | Generates Kotlin bindings (`uniffi.kotojp_core`) for Android |
+| **Data Models & Errors** | `src/models.rs`, `src/error.rs` | Streamlined UniFFI records/enums (`KanaItem`, etc.) and Vietnamese user-friendly `KotoJpError` |
+| **UniFFI Exports** | `src/lib.rs`, `src/bin/uniffi_bindgen.rs` | Generates Kotlin bindings (`uniffi.kotojp_core`) for Android and Swift bindings (`Sources/KotoJPCoreGenerated/`) for iOS |
 
-### Single Source of Truth Datasets
-- `data/vocab_data.json` — **807 pure JLPT N3 vocabulary entries across 20 sequential lessons (`Bài 1 → Bài 20`)** with 100% Japanese/Romaji/Vietnamese examples and memory tips.
-- `data/dict_core.json.gz` (1.23 MB) — **23,000 high-frequency N5–N1 entries** (807 curated N3 + 22,193 EDRDG JMdict Common) with 17,182 Kanjium pitch accents and 577 Gairaigo loanword origins.
-- `data/kanji_joyo.json.gz` (91 KB) — **2,136 Jōyō Kanji** with Hán Việt, On/Kun readings, radicals, stroke counts, and JLPT tags (generated reproducibly via `scripts/build-dictionary-pack.py`).
-- Embedded at compile time on PC (`include_str!`/`include_bytes!`) and bundled directly into Android APK assets via Gradle `sourceSets.main.assets.srcDirs("../../data")`.
-- `VOCAB_DATASET_VERSION` and `DICT_PACK_VERSION` are exported once from `kotojp-core/src/lib.rs` (via UniFFI) so PC and Android stay in sync.
+### New v4.1.0 UniFFI APIs (100% backward-compatible)
+- Top-level function: `list_kana_chart(script: String) -> Vec<KanaItem>`
+- Methods on `KotoJpCore`: `get_due_cards_by_level`, `generate_quiz_by_level`, `quick_lookup_with_level`, `toggle_grammar_mastered`, `list_mastered_grammar_ids`, `generate_grammar_quiz`, `export_anki_tsv`
+
+### Single Source of Truth Datasets (v4.1.0)
+- `data/vocab_data.json.gz` (811.4 KB) — **7,115 JLPT N5–N1 entries across 237 contiguous thematic lessons (`1..237`)**:
+  - N5: 666 words, 27 lessons (`1..27`), `exampleRomaji`: `664/666 (99.7%)`
+  - N4: 601 words, 23 lessons (`28..50`), `exampleRomaji`: `598/601 (99.5%)`
+  - N3: 807 curated words, 20 lessons (`51..70`, exact IDs preserved, SHA-256 `f1b8d98fdfbe41e018099d4501537abe95b8482d30f92640948ffa08f68b965a`), `exampleRomaji`: `807/807 (100.0%)`
+  - N2: 1,737 words, 61 lessons (`71..131`), `exampleRomaji`: `1,709/1,737 (98.4%)`
+  - N1: 3,304 words, 106 lessons (`132..237`), `exampleRomaji`: `3,217/3,304 (97.4%)`
+- `data/dict_core.json.gz` (1,913.4 KB) — **23,000 entries**, `100.0%` Vietnamese meanings, **0** EN leaks, **8,788** JP+VI examples, **17,865** Kanjium pitch accents, **503** Gairaigo origins, **7,115/7,115** vocab IDs synced.
+- `data/kanji_joyo.json.gz` (927.7 KB) — **2,136 Jōyō Kanji**, `100.0%` Vietnamese meanings, `100.0%` normalized uppercase NFC Hán Việt, **2,136/2,136** KanjiVG stroke diagrams.
+- `data/grammar_n5_n1.json.gz` (22.0 KB) — **150 Vietnamese JLPT N5–N1 grammar patterns** (`N5: 40, N4: 35, N3: 30, N2: 25, N1: 20`).
+- Combined vocab + dict + kanji: **3.57 MB**. Audited for **0** NFD strings, **0** mojibake `?`, **0** pure Katakana noun POS bugs, and **0** robotic `"Từ vựng N*"` notes.
+- Exported version constants in `kotojp-core/src/lib.rs`:
+  - `VOCAB_DATASET_VERSION = "2026-12-27-v4.1.0-n5-n1-themed-gz"`
+  - `DICT_PACK_VERSION = "2026-12-27-jmdict-vi-23k-kvg-v41"`
+  - `GRAMMAR_PACK_VERSION = "2026-12-27-grammar-vi-150-v41"`
 
 ---
 
-## 2. Shared Rust UI & Desktop Client (`kotojp-ui/` + `apppc-rs/`)
+## 2. Shared Rust UI & Cross-Platform Desktop (`kotojp-ui/` + `apppc-rs/`)
 
-- **UI Framework:** Pure Rust **GPUI 0.3** (`gpui = "=0.3.0"`, `gpui_platform = "=0.3.0"`, `gpui-component = "1.0.0"`) rendered via Direct3D 11 and DirectWrite — zero WebView2 dependency.
-- **Fonts & Theme:** Embedded SIL OFL `Be Vietnam Pro` + `Noto Sans JP`, Zen-Clean high-contrast Light/Dark tokens (**WCAG 2.1 AA+/AAA**), `ScrollbarMode::Always`, responsive multi-viewport layouts, and headless `#[gpui::test]` E2E flows.
-- **Desktop Host (`apppc-rs/`):**
-  - Portable `KotoJP-windows-x64.zip` (`KotoJP/KotoJP.exe`, `HuongDanSuDung.txt`, `LICENSE.txt`, `THIRD_PARTY_NOTICES.txt`) storing data in `kotojp_data/kotojp.db` next to the executable (with legacy `nihongo_data/nihongo.db` + `-wal`/`-shm` migration).
-  - Clean `QuitMode::LastWindowClosed` lifecycle with zero tray or idle background polling; **Quick Dictionary 2.0** 2-pane modal (`Ctrl+K`) plus zero-polling Win32 global hotkey (`Ctrl+Shift+J`, reading short clipboard text); native `rfd` dialogs for `.kotojp` backup/restore; **QR Code LAN Sync Host** (`apppc-rs/src/lan_sync.rs`, ephemeral Tokio HTTP server, 3-min timeout, AES-256-GCM + gzip 2-way merge).
-  - Warm persistent Windows SAPI Japanese TTS worker passing base64 UTF-8 payloads over stdin (`<20ms` repeat latency, zero injection risk, friendly missing-voice notice when no `ja-*` voice is installed).
-  - Unified full-color brand icon (`shared-design/icons/app-icon.png` rendered natively in GPUI TitleBar, matching `icon.ico` and Android `ic_brand_badge.xml` at `1.35x` optical zoom), `SetCurrentProcessExplicitAppUserModelID("vn.kotojp.desktop")`, `EnumThreadWindows` + `WM_SETICON` (`SMALL`/`BIG`/`SMALL2`) + `SetClassLongPtrW` (`GCLP_HICON`/`GCLP_HICONSM`), and 32 unified UI SVG icons generated from `shared-design/generate_icons.py`.
-  - Native Win32 `MessageBoxW` error reporting on startup failures and `--self-test --self-test-out <path>` verification flag.
+- **UI Framework:** Pure Rust **GPUI 0.3** (`gpui = "=0.3.0"`, `gpui_platform = "=0.3.0"`, `gpui-component = "1.0.0"`) rendered via **Direct3D 11** on Windows and **Metal** on macOS.
+- **Platform Bridge (`kotojp-ui/src/platform.rs`):** Defaulted hooks for `open_tts_settings`, `set_online_tts_fallback`, `pick_auto_backup_dir`, `write_auto_backup`, `is_macos`, and `export_tsv_dialog`.
+- **Windows Host (`platform_win.rs`, `tts_win.rs`):**
+  - Portable `KotoJP-windows-x64.zip` (`kotojp_data/` beside exe), Inno Setup installer (`packaging/windows/KotoJP.iss`), and Winget manifests (`packaging/winget/`).
+  - Warm persistent SAPI Japanese TTS worker + 1-click `ms-settings:speech` shortcut + opt-in cached online fallback (`<data_dir>/tts_cache/`, OFF by default, 50 MB cap).
+- **macOS Host (`platform_macos.rs`, `tts_macos.rs`):**
+  - Packaged as `KotoJP.app` / `KotoJP-macos.dmg` via `scripts/package-macos-dmg.sh` (generates `AppIcon.icns`, writes `Info.plist` with `NSLocalNetworkUsageDescription`, optional `codesign` + `notarytool` + `stapler`).
+  - Native macOS `say` TTS worker (prefers `Kyoko`/`Otoya`/`Eddy`) and `~/Library/Application Support/KotoJP` data directory.
+- **Shared LAN Sync & Auto-Updater (`lan_sync.rs`, `updater/`):**
+  - Ephemeral Tokio **TLS** (`rcgen` + `tokio-rustls`, SHA-256 fingerprint pinned in QR, `OsRng` keys/PIN, 3-min timeout) + AES-256-GCM 2-way merge across all 4 OSes.
+  - Ed25519 manifest updater parsing `windows`, `android`, and optional `windows_installer` / `macos_dmg` / `ios_ipa` fields.
 
 ---
 
 ## 3. Android Client (`appandroid-kt/`)
 
-- **UI:** Kotlin 2.x + Jetpack Compose + Material 3 (`vn.kotojp.app`), synced 1:1 with `kotojp-ui` tokens and Zen-Clean 5-tab layout.
-- **State & Reliability:** Atomic `_ui.update {}` state management, debounced/cancellable search, `collectAsStateWithLifecycle()`, `rememberSaveable`, dynamic light/dark system bars, `singleTop` deep-linking from Widget & notifications, SAF `.kotojp` backup/restore, `CancellationException`-safe coroutines, and `.use {}` / `onCleared()` native handle cleanup.
-- **Native Bridge:** `libkotojp_core.so` (`arm64-v8a`, `x86_64`) via UniFFI Kotlin bindings and JNA.
-- **Platform Features:** Android `TextToSpeech` (`Locale.JAPANESE`), **`QuickLookupActivity`** (`ACTION_PROCESS_TEXT` "Tra KotoJP" & `ACTION_SEND`), offline **CameraX + ZXing QR Scanner** (`QrScannerSheet.kt` + `LanSyncClient.kt` with RFC1918 private-IP enforcement), full-color TopAppBar brand badge (`ic_brand_badge.xml`), Active Recall Typing Mode (`Gõ đáp án`), 14-day SRS forecast, Glance Home Widget (`KotoJpWidget.kt`), and opt-in WorkManager daily reminder (`SrsReminderWorker.kt`).
+- **UI:** Kotlin 2.x + Jetpack Compose + Material 3 (`vn.kotojp.app`), 1:1 Zen-Clean 5-tab layout + `Bảng chữ cái` starter tab + Grammar mastery/quiz.
+- **Data & Native Bridge:** Shared `KotoCoreInitializer`, `libkotojp_core.so` (`arm64-v8a`, `x86_64`) via UniFFI Kotlin bindings (`uniffi/kotojp_core/kotojp_core.kt`).
+- **Platform Features:** `QuickLookupActivity` (`ACTION_PROCESS_TEXT` **"Tra KotoJP"**), CameraX + ZXing QR scanner (`LanSyncClient.kt`), Glance Home Widget (`KotoJpWidget.kt`), custom-time daily `SrsReminderWorker` (`reminder_hour:reminder_minute`), SAF Cloud folder auto-backup (`OpenDocumentTree`), SAF Anki `.tsv` export (`CreateDocument`), passive 24h update check, and Play Store `fastlane/metadata/`.
 
 ---
 
-## 4. Signed Auto-Update Architecture (`release.config.json`)
+## 4. iOS Client (`appios-swift/`)
 
-Both PC (`apppc-rs/src/updater.rs`) and Android (`appandroid-kt/.../update/`) embed `github_repo` (`HoangPhuc-P/kotojp-releases`) and `update_public_key_ed25519` at compile time.
+- **Project & Core Bridge:** XcodeGen (`project.yml`) linking `KotoJPCore.xcframework` built by `scripts/build-xcframework.sh` (`aarch64-apple-ios`, `aarch64-apple-ios-sim`, `x86_64-apple-ios`) with UniFFI Swift bindings (`Sources/KotoJPCoreGenerated/`).
+- **UI & Extensions:** Native Swift 5.9+ / SwiftUI (`iOS 16+`, bundle ID `vn.kotojp.app`) with all 5 Zen-Clean tabs, `KotoJPWidget` (WidgetKit App Group snapshot), and `KotoJPTests` (XCTest).
+- **Platform Services:** `AVSpeechSynthesizer` (`ja-JP`), `URLSession` TLS-pinned QR LAN sync (`SecTrustCopyCertificateChain` + `CryptoKit.SHA256`), `AVCaptureSession` QR scanner, `UNCalendarNotificationTrigger` daily reminders, SwiftUI `FileDocument` for native **Files / iCloud Drive** `.kotojp` backup & Anki `.tsv` export, and App Store `fastlane/` setup + metadata.
 
-- **CI Signing:** `scripts/sign-release-manifest.py` creates and signs `manifest.json` + `SHA256SUMS.txt` using `UPDATE_SIGNING_PRIVATE_KEY`. CI publishes signed metadata both to the `updater-metadata` branch (`latest/`, `releases/<tag>/`) and as **4 GitHub Release assets** (`KotoJP-windows-x64.zip`, `KotoJP-android.apk`, `manifest.json`, `manifest.json.sig`) for backward compatibility.
-- **Verification & Apply:** Strict HTTPS GitHub allowlist (port 443, no userInfo/traversal, `/repos/<repo>/` check), Ed25519 signature check, anti-downgrade SemVer/`versionCode` check, exact byte-size + SHA-256 verification, disk-space checks, Windows `--self-test` + safe UAC elevation + `.bak` rollback (preserving `kotojp_data/`), and Android signing-certificate pinning.
+---
+
+## 5. Signed Auto-Update Architecture (`release.config.json`)
+
+- **Manifest Schema:** Backward-compatible `schema_version: 1` supporting required/existing `windows` and `android` entries plus optional `windows_installer`, `macos_dmg`, and `ios_ipa` entries generated by `scripts/sign-release-manifest.py`.
+- **Publishing:** `.github/workflows/release.yml` validates version sync (`scripts/bump-version.py --check`), builds all 4 OS targets in parallel, signs `manifest.json` + `SHA256SUMS.txt` with Ed25519, updates the `updater-metadata` branch, and publishes the GitHub Release (keeping `.aab` and unsigned `.ipa` as workflow artifacts).
