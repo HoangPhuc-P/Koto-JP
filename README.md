@@ -56,15 +56,15 @@ Every tagged release is built in GitHub Actions and publishes Ed25519-signed `ma
 
 **KotoJP** là ứng dụng học tiếng Nhật và tra từ điển offline, không quảng cáo, không theo dõi, dùng chung lõi Rust (`kotojp-core`). Các nâng cấp lớn trong chu kỳ **v4.2.0**:
 
-- **Mở rộng & làm sạch sâu dữ liệu offline (`4,07 MB` vocab + dict + kanji + `111,8 KB` grammar & reading):**
+- **Mở rộng & làm sạch sâu dữ liệu offline (`4,38 MB` vocab + dict + kanji + `111,8 KB` grammar & reading):**
   - `data/grammar_n5_n1.json.gz` (69.9 KB): **450 mẫu ngữ pháp N5–N1** (`N5: 80, N4: 85, N3: 105, N2: 100, N1: 80`, bảo toàn nguyên vẹn 150 ID cũ), **395/450 (87,8%)** có `blankPromptJp`, tích hợp **SRS FSRS v5** riêng.
   - `data/reading_n5_n1.json.gz` (41.9 KB): **50 bài Đọc hiểu Dokkai** (10 bài/cấp N5–N1) & **112 câu hỏi trắc nghiệm** có Furigana, bản dịch Việt và từ vựng trọng tâm.
-  - `data/vocab_data.json.gz` (812.1 KB): **7.115 từ vựng / 238 bài học** (giữ nguyên 807 ID N3, SHA-256 `f1b8d98fdfbe41e018099d4501537abe95b8482d30f92640948ffa08f68b965a`), **96,56%** câu `fill_blank`, đáp án nhiễu thông minh theo từ loại.
-  - `data/dict_core.json.gz` (2.428.2 KB): **23.000 mục từ**, `100%` nghĩa Việt, **0** trùng lặp hoa/thường (giảm từ 203), **17.698 (76,9%)** ví dụ JP+VI (tăng từ 38,2%), thêm cờ build `--strict-open-license`.
+  - `data/vocab_data.json.gz` (812.0 KB): **7.115 từ vựng / 238 bài học** (giữ nguyên 807 ID N3, SHA-256 `f1b8d98fdfbe41e018099d4501537abe95b8482d30f92640948ffa08f68b965a`), **100% Hán Việt từ nguồn mở MIT**, **96,56%** câu `fill_blank`, đáp án nhiễu thông minh theo từ loại.
+  - `data/dict_core.json.gz` (2.741.7 KB): **23.000 mục từ**, `100%` nghĩa Việt, **0** trùng lặp hoa/thường (giảm từ 203), **23.000/23.000 (100%)** ví dụ JP+VI thuần giấy phép mở mặc định (loại bỏ hoàn toàn nguồn giấy phép không rõ ràng; `cleanroom_vi_overrides.json.gz` chỉ dùng lúc build và được loại khỏi APK/AAB).
 - **Tính năng học tập toàn diện 1:1 trên 4 nền tảng:**
   - **Thi thử JLPT (4 phần)** (`Nhanh 20 câu` / `Đầy đủ 40 câu`, đếm ngược, `Choukai`, chấm điểm đạt & `+ Thêm câu sai vào SRS`) + **Placement Test 2 phút**.
   - **Tập viết KanjiVG chấm điểm trực tiếp** (phát hiện nét ngược, nhận xét tiếng Việt) + **Lộ trình 3 bước hôm nay** + **Streak Freeze** (tối đa 3 khiên).
-  - **Đồng bộ Cloud 2 chiều thực sự** (đọc → gộp LWW → ghi nguyên tử, hỗ trợ mã hóa mật khẩu `.kotojp.enc` AES-256-GCM) + **Giới thiệu, Giấy phép & Quyền riêng tư** ngay trong app.
+  - **Đồng bộ Cloud 2 chiều thực sự** (đọc → gộp LWW → ghi nguyên tử, hỗ trợ mã hóa mật khẩu `.kotojp.enc` **`KOTOENC2:`** PBKDF2-HMAC-SHA256 600k + AES-256-GCM, tương thích đọc `KOTOENC1:`) + **Giới thiệu, Giấy phép & Quyền riêng tư** ngay trong app.
 - **Nâng cấp kỹ thuật nền tảng:**
   - **Rust Core:** Tách kết nối SQLite **WAL R/W split** chống nghẽn khi tìm kiếm song song với ghi/đồng bộ & tăng tốc nạp pack bằng `BulkImportGuard`.
   - **Windows / macOS Desktop:** Phát âm nội tiến trình **`rodio`** (xóa bỏ PowerShell WPF), ưu tiên giọng **OneCore**, bộ đệm offline **100 MB**, macOS **`libc::statvfs`**, xuất log chẩn đoán cục bộ.
@@ -80,7 +80,7 @@ Every tagged release is built in GitHub Actions and publishes Ed25519-signed `ma
 | Tab | Focus |
 | :--- | :--- |
 | **1. Hôm nay** | Placement Test 2 phút, onboarding JLPT, 3-step Daily Checklist, Streak Freeze shields (max 3), KPI cards, Leech nudge & 3 suggested lessons |
-| **2. Tra cứu** | 23,000-word dict (76.9% examples, 0 dup-case) + 7,115 vocab + 2,136 Jōyō Kanji with interactive **KanjiVG stroke drawing grader**, JLPT filters, deinflection, Pitch Accent, 10-form Conjugation, `+ Thêm vào SRS` |
+| **2. Tra cứu** | 23,000-word dict (100% JP+VI examples, 0 dup-case, strict open-license default) + 7,115 vocab + 2,136 Jōyō Kanji with interactive **KanjiVG stroke drawing grader**, JLPT filters, deinflection, Pitch Accent, 10-form Conjugation, `+ Thêm vào SRS` |
 | **3. Luyện tập** | **Flashcard** (Hoàn tác, Shuffle, notes), **Quiz** (`0.75x/1.0x`, replay, hide-text, 96.56% `fill_blank`), **Typing** (live Romaji→Hiragana IME), & **Thi thử JLPT** (4 sections incl. `choukai`, quick/full, timer, `+ Thêm câu sai vào SRS`) |
 | **4. Khóa học** | **Từ vựng** (238 themed lessons + **Từ của tôi**), **Ngữ pháp** (450 patterns, **FSRS v5 SRS**, `fill_blank` quiz), **Đọc hiểu Dokkai** (50 passages / 112 MCQs, Furigana & translation toggles), & **Bảng chữ cái** (Hiragana/Katakana + mini-quiz) |
 | **5. Thống kê** | 30-day heatmap, 14-day Forecast, Maturity bar, Leech list, collapsible **Cài đặt SRS nâng cao**, `rodio` audio + 100 MB offline cache (Win), **2-Way Cloud Sync** (`.kotojp`/`.kotojp.enc`), **QR LAN Sync**, **Anki `.tsv`**, and in-app **Licenses & Privacy Policy** |
@@ -124,7 +124,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed module documentati
 
 | Path | Description |
 | :--- | :--- |
-| `data/*.json.gz` | Canonical offline packs: `vocab_data` (812.1 KB, 7,115 words / 238 lessons), `dict_core` (2,428.2 KB, 23,000 entries / 76.9% examples), `kanji_joyo` (927.7 KB, 2,136 kanji), `grammar_n5_n1` (69.9 KB, 450 patterns), `reading_n5_n1` (41.9 KB, 50 passages / 112 MCQs) |
+| `data/*.json.gz` | Canonical offline packs (with SHA-256 `*.provenance.json` sidecars): `vocab_data` (812.0 KB, 7,115 words / 238 lessons), `dict_core` (2,741.7 KB, 23,000 entries / 100% JP+VI examples), `kanji_joyo` (927.8 KB, 2,136 kanji), `grammar_n5_n1` (69.9 KB, 450 patterns), `reading_n5_n1` (41.9 KB, 50 passages / 112 MCQs); build-time MIT overlay `cleanroom_vi_overrides` (1,070.9 KB, 14,176 entries, excluded from APK/AAB) |
 | `kotojp-core/` | Shared Rust library (`db/`, `fsrs`, `kana`, `japanese`, `romaji`, `deinflect`, `conjugate`, `sync`, `models`, `error`, `uniffi-bindgen`) |
 | `kotojp-ui/` | Pure Rust **GPUI 0.3** (`gpui-component`) Zen-Clean desktop UI, 2-pane Quick Dictionary, Kana & Grammar tabs, QR renderer & headless `#[gpui::test]` E2E flows |
 | `apppc-rs/` | Native Windows & macOS Desktop host (`KotoJP.exe` / `KotoJP.app`, `rodio`/OneCore/say TTS, 100 MB offline cache, 2-way Cloud Sync, diagnostics, QR LAN sync host, signed `updater/`) |

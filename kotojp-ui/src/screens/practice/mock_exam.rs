@@ -172,6 +172,9 @@ pub(super) fn render_mock_exam(
                     theme,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
+                    if this.state.exam_mined_count > 0 {
+                        return;
+                    }
                     this.state.mine_wrong_exam_vocab();
                     cx.notify();
                 })),

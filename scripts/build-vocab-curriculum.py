@@ -24,9 +24,16 @@ import hashlib
 import io
 import json
 import re
+import sys
 import tarfile
 import unicodedata
 import urllib.request
+import zipfile
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -41,7 +48,9 @@ NEKO_URLS = {
     "N1": "https://raw.githubusercontent.com/meiiie/hoc-tieng-nhat/main/data/n1.json",
 }
 NEKO_KANJI_URL = "https://raw.githubusercontent.com/meiiie/hoc-tieng-nhat/main/data/kanji.json"
-HANVIET_URL = "https://raw.githubusercontent.com/vanvuvuong/japanese_anki_generator/master/data/hanviet.json"
+KANJIDIC_VN_URL = "https://github.com/trungnt2910/KanjiDictVN/releases/download/trungnt2910.hannom.20251225-154650.kanjidic2.2025-345/KANJIDIC_vietnamese.zip"
+MAX_FETCH_BYTES = 64 * 1024 * 1024
+MAX_TAR_EXTRACT_BYTES = 128 * 1024 * 1024
 
 # Exact SHA-256 of sorted 807 curated N3 IDs to guarantee zero drift.
 EXPECTED_N3_IDS_SHA256 = "f1b8d98fdfbe41e018099d4501537abe95b8482d30f92640948ffa08f68b965a"
@@ -50,7 +59,7 @@ KATA_ONLY_RE = re.compile(r"^[\u30A0-\u30FFー・]+$")
 JP_CHAR_RE = re.compile(r"[\u3040-\u30FF\u4E00-\u9FFF]")
 
 # Curated Hán Việt overrides (identical across build-vocab-curriculum.py and build-dictionary-pack.py).
-# Fixes rare accounting/wrong-first readings in kanjidic_vn/neko_kanji AND corrupted/missing entries in hanviet.json.
+# Fixes rare accounting/wrong-first/missing readings in open-license sources (kanjidic_vn / neko_kanji).
 HANVIET_OVERRIDES: dict[str, str] = {
     # Core multi-reading Joyo kanji (most standard Vietnamese Sino-Vietnamese reading)
     "会": "HỘI", "行": "HÀNH", "重": "TRỌNG", "楽": "LẠC", "長": "TRƯỞNG",
@@ -60,7 +69,7 @@ HANVIET_OVERRIDES: dict[str, str] = {
     "解": "GIẢI", "切": "THIẾT", "間": "GIAN", "空": "KHÔNG", "下": "HẠ",
     "上": "THƯỢNG", "合": "HỢP", "見": "KIẾN", "向": "HƯỚNG", "風": "PHONG",
     "請": "THỈNH", "社": "XÃ", "議": "NGHỊ", "室": "THẤT",
-    # Corrupted entries in vanvuvuong hanviet.json
+    # Frequently misread/missing common Joyo kanji in open-license sources
     "万": "VẠN", "財": "TÀI", "負": "PHỤ", "疲": "BÌ", "寄": "KÝ",
     "実": "THỰC", "例": "LỆ", "予": "DỰ", "隅": "NGUNG", "踊": "DŨNG",
     "賞": "THƯỞNG", "蔵": "TÀNG", "芸": "NGHỆ", "版": "BẢN", "泥": "NÊ",
@@ -577,15 +586,27 @@ def count_nfd_strings(obj) -> tuple[int, list[str]]:
     return count, samples
 
 
-def fetch_bytes(url: str, cache_name: str) -> bytes:
+def fetch_bytes(url: str, cache_name: str, max_bytes: int = MAX_FETCH_BYTES) -> bytes:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     p = CACHE_DIR / cache_name
     if p.exists():
+        if p.stat().st_size > max_bytes:
+            raise ValueError(f"Cached file {p} exceeds {max_bytes} bytes")
         return p.read_bytes()
     print(f"Downloading {url} ...")
     req = urllib.request.Request(url, headers={"User-Agent": "KotoJP-VocabBuilder/5.0"})
+    chunks: list[bytes] = []
+    total = 0
     with urllib.request.urlopen(req, timeout=60) as resp:
-        data = resp.read()
+        while True:
+            chunk = resp.read(65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValueError(f"Download from {url} exceeded {max_bytes} bytes")
+            chunks.append(chunk)
+    data = b"".join(chunks)
     p.write_bytes(data)
     return data
 
@@ -606,9 +627,14 @@ def load_jmdict_index() -> tuple[dict[str, str], dict[str, set[str]]]:
         raise FileNotFoundError(f"Missing cached JMdict: {tgz_path}")
     with tarfile.open(tgz_path, "r:gz") as tf:
         m = next(x for x in tf.getmembers() if x.name.endswith(".json"))
+        if m.size > MAX_TAR_EXTRACT_BYTES:
+            raise ValueError(f"JMdict member {m.name} too large: {m.size} bytes")
         f = tf.extractfile(m)
         assert f is not None
-        jmdict = json.load(f)
+        raw = f.read(MAX_TAR_EXTRACT_BYTES + 1)
+        if len(raw) > MAX_TAR_EXTRACT_BYTES:
+            raise ValueError(f"JMdict member {m.name} exceeded {MAX_TAR_EXTRACT_BYTES} bytes")
+        jmdict = json.loads(raw.decode("utf-8"))
 
     read_map: dict[str, str] = {}
     pos_map: dict[str, set[str]] = {}
@@ -1007,16 +1033,18 @@ def clean_hv_token(val: str) -> str:
     return parts[0] if parts else ""
 
 
-def build_hanviet_map(existing_n3: list[dict]) -> dict[str, str]:
+def build_hanviet_map(
+    existing_n3: list[dict],
+    sources_out: dict[str, str] | None = None,
+) -> dict[str, str]:
     hv: dict[str, str] = {}
-    # 1. vanvuvuong hanviet.json (cleaned & NFC-normalized)
-    raw_hv = json.loads(fetch_bytes(HANVIET_URL, "hanviet.json").decode("utf-8"))
-    for ch, val in raw_hv.items():
-        if len(ch) == 1:
-            tok = clean_hv_token(val)
-            if tok:
-                hv[ch] = tok
-    # 2. neko_kanji.json fallback
+
+    def _set(ch: str, tok: str, src: str) -> None:
+        hv[ch] = tok
+        if sources_out is not None:
+            sources_out[ch] = src
+
+    # 1. neko_kanji.json (meiiie/hoc-tieng-nhat, MIT)
     raw_nk = json.loads(fetch_bytes(NEKO_KANJI_URL, "neko_kanji.json").decode("utf-8"))
     for ch, meta in raw_nk.items():
         if len(ch) == 1 and ch not in hv:
@@ -1024,16 +1052,30 @@ def build_hanviet_map(existing_n3: list[dict]) -> dict[str, str]:
             if hlist:
                 tok = clean_hv_token(hlist[0])
                 if tok:
-                    hv[ch] = tok
-    # 3. Curated N3 fallback
+                    _set(ch, tok, "neko_kanji")
+    # 2. KanjiDictVN (trungnt2910/KanjiDictVN, MIT)
+    kvn_bytes = fetch_bytes(KANJIDIC_VN_URL, "kanjidic_vn.zip")
+    with zipfile.ZipFile(io.BytesIO(kvn_bytes)) as zf:
+        for name in sorted(zf.namelist()):
+            if not name.startswith("kanji_bank_"):
+                continue
+            rows = json.loads(zf.read(name).decode("utf-8"))
+            for row in rows:
+                ch = row[0]
+                if len(ch) == 1 and ch not in hv:
+                    hv_raw = nfc(row[1] or "").strip()
+                    tok = clean_hv_token(hv_raw.split()[0]) if hv_raw else ""
+                    if tok:
+                        _set(ch, tok, "kanjidic_vn")
+    # 3. Curated N3 fallback (KotoJP original, MIT)
     for it in existing_n3:
         k = nfc((it.get("kanji") or "").strip())
         h = clean_hv_token(it.get("hanviet") or "")
         if len(k) == 1 and is_kanji(k) and h and k not in hv:
-            hv[k] = h
-    # 4. Curated overrides ALWAYS win!
+            _set(k, h, "curated_n3")
+    # 4. Curated overrides ALWAYS win! (KotoJP original, MIT)
     for ch, tok in HANVIET_OVERRIDES.items():
-        hv[ch] = nfc(tok).upper()
+        _set(ch, nfc(tok).upper(), "hanviet_overrides")
     return hv
 
 
@@ -1369,7 +1411,8 @@ def main() -> int:
 
     jm_read, jm_pos_map = load_jmdict_index()
     reading_map = build_reading_map(jm_read)
-    hv_map = build_hanviet_map(curated_n3)
+    hv_sources: dict[str, str] = {}
+    hv_map = build_hanviet_map(curated_n3, sources_out=hv_sources)
     seen_kanji = {nfc(x["kanji"].strip()) for x in curated_n3}
     seen_ids = {nfc(x["id"].strip()) for x in curated_n3}
 
@@ -1405,8 +1448,29 @@ def main() -> int:
     raw_bytes = json.dumps(combined, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     compressed = gzip.compress(raw_bytes, compresslevel=9, mtime=0)
     vocab_gz_path.write_bytes(compressed)
+    pack_sha = hashlib.sha256(compressed).hexdigest()
+
+    entry_src_counts: dict[str, int] = {"curated_n3": len(n3_entries), "meiiie/Tatoeba": len(combined) - len(n3_entries)}
+    hv_used_counts: Counter[str] = Counter()
+    for x in combined:
+        k = str(x.get("kanji") or "")
+        for c in k:
+            if is_kanji(c) and c in hv_sources:
+                hv_used_counts[hv_sources[c]] += 1
+    hv_map_counts: Counter[str] = Counter(hv_sources.values())
+    prov_meta = {
+        "strictOpenLicense": True,
+        "packSha256": pack_sha,
+        "entryCount": len(combined),
+        "entries": entry_src_counts,
+        "hanvietMap": dict(sorted(hv_map_counts.items())),
+        "hanvietCharRefs": dict(sorted(hv_used_counts.items())),
+    }
+    prov_path = Path(f"{vocab_gz_path}.provenance.json")
+    prov_path.write_text(json.dumps(prov_meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     print(f"Wrote {vocab_gz_path} ({len(compressed) / 1024:.1f} KB gz, {len(raw_bytes) / 1024:.1f} KB raw, {offset} lessons)")
+    print(f"Wrote {prov_path} (sha256={pack_sha[:12]}...)")
     return verify_vocab_pack(vocab_gz_path)
 
 

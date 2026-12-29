@@ -1,5 +1,47 @@
 use super::{KotoUiState, UpdatePhase};
 use crate::platform::{PlatformBridge, PlatformEvent};
+use std::io::Read as _;
+use std::path::Path;
+
+const MAGIC_PREFIX_READ_BYTES: usize = 16;
+
+const BACKUP_SECTION_KEYS: &[&str] = &[
+    "format_version",
+    "cards",
+    "custom_vocab",
+    "review_logs",
+    "grammar_cards",
+    "grammar_review_logs",
+    "reading_progress",
+    "settings",
+    "user_notes",
+];
+
+/// Read ONLY the first 16 bytes of a file to check for `KOTOENC1:` or `KOTOENC2:` magic prefixes.
+pub fn has_encrypted_backup_prefix(path: &Path) -> bool {
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut head = [0u8; MAGIC_PREFIX_READ_BYTES];
+    let Ok(n) = file.read(&mut head) else {
+        return false;
+    };
+    let trimmed = head[..n].trim_ascii_start();
+    trimmed.starts_with(b"KOTOENC1:") || trimmed.starts_with(b"KOTOENC2:")
+}
+
+/// Inspect JSON structure instead of substring heuristics to recognize full `.kotojp` backups.
+pub fn is_backup_json_payload(txt: &str) -> bool {
+    let trimmed = txt.trim_start();
+    if trimmed.starts_with("KOTOENC1:") || trimmed.starts_with("KOTOENC2:") {
+        return true;
+    }
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(trimmed)
+    else {
+        return false;
+    };
+    BACKUP_SECTION_KEYS.iter().any(|k| map.contains_key(*k))
+}
 
 impl KotoUiState {
     pub fn export_backup_via(&mut self, platform: &dyn PlatformBridge) {
@@ -74,7 +116,17 @@ impl KotoUiState {
     }
 
     pub fn run_auto_backup_quietly(&mut self, platform: &dyn PlatformBridge) {
-        if self.auto_backup_dir.trim().is_empty() {
+        let dir = self.auto_backup_dir.trim();
+        if dir.is_empty() {
+            return;
+        }
+        // Never leak plaintext kotojp-auto-backup.kotojp when encryption is enabled or an .enc file exists.
+        let dir_path = Path::new(dir);
+        let plain_is_enc = has_encrypted_backup_prefix(&dir_path.join("kotojp-auto-backup.kotojp"));
+        if self.cloud_sync_encrypt
+            || dir_path.join("kotojp-auto-backup.kotojp.enc").is_file()
+            || plain_is_enc
+        {
             return;
         }
         if let Ok(json) = self.core.export_backup_json()
@@ -91,7 +143,13 @@ impl KotoUiState {
             self.backup_status = "Vui lòng chọn thư mục đồng bộ trước.".into();
             return;
         }
-        let pass = if self.cloud_sync_encrypt && !self.cloud_sync_passphrase.trim().is_empty() {
+        if self.cloud_sync_encrypt && self.cloud_sync_passphrase.trim().is_empty() {
+            self.backup_is_error = true;
+            self.backup_status =
+                "Vui lòng nhập mật khẩu mã hóa (hoặc tắt chế độ mã hóa .kotojp.enc).".into();
+            return;
+        }
+        let pass = if self.cloud_sync_encrypt {
             Some(self.cloud_sync_passphrase.trim())
         } else {
             None
@@ -229,7 +287,7 @@ impl KotoUiState {
         match platform.import_backup_dialog() {
             Ok(Some((name, txt))) => {
                 let res = if name.to_ascii_lowercase().ends_with(".kotojp")
-                    || txt.contains("\"cards\"")
+                    || is_backup_json_payload(&txt)
                 {
                     self.core.import_backup_json(txt).map(|r| {
                         format!(
@@ -288,7 +346,11 @@ impl KotoUiState {
             }
             PlatformEvent::LanSyncError(err) => {
                 self.lan_sync_is_error = true;
-                self.lan_sync_status = err;
+                self.lan_sync_status = if self.lan_sync_session.is_some() {
+                    format!("{err} (Mã QR vẫn đang mở, vui lòng thử lại.)")
+                } else {
+                    err
+                };
             }
             PlatformEvent::LanSyncStopped => {
                 self.lan_sync_session = None;
@@ -372,5 +434,35 @@ impl KotoUiState {
                 self.update.message = err;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_kotoenc_magic_detection_and_backup_json_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let p1 = dir.path().join("a.kotojp");
+        std::fs::write(&p1, b"KOTOENC1:abc").unwrap();
+        assert!(has_encrypted_backup_prefix(&p1));
+
+        let p2 = dir.path().join("b.kotojp");
+        std::fs::write(&p2, b" KOTOENC2:xyz").unwrap();
+        assert!(has_encrypted_backup_prefix(&p2));
+
+        let p3 = dir.path().join("c.kotojp");
+        let mut padded = vec![b' '; 20];
+        padded.extend_from_slice(b"KOTOENC2:xyz");
+        std::fs::write(&p3, padded).unwrap();
+        assert!(!has_encrypted_backup_prefix(&p3));
+
+        assert!(is_backup_json_payload(r#"{"cards":[]}"#));
+        assert!(is_backup_json_payload(r#"{"format_version":2}"#));
+        assert!(is_backup_json_payload("KOTOENC2:abc"));
+        assert!(!is_backup_json_payload(r#"{"note":"has word \"cards\" inside string"}"#));
+        assert!(!is_backup_json_payload(r#"[{"id":"vocab_1"}]"#));
+        assert!(!is_backup_json_payload("{}"));
     }
 }

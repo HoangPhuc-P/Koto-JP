@@ -63,6 +63,7 @@ pub(super) fn render_quiz(
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.state
                     .start_quiz_session(mode_str, Some(this.platform.as_ref()));
+                this.sync_quiz_audio_loop(cx);
                 cx.notify();
             })),
         );
@@ -168,6 +169,7 @@ pub(super) fn render_quiz(
                                     this.platform
                                         .speak_japanese(&cur_q.prompt, this.state.quiz_audio_rate);
                                 }
+                                this.sync_quiz_audio_loop(cx);
                                 cx.notify();
                             })),
                         )
@@ -269,7 +271,8 @@ pub(super) fn render_quiz(
                         .hover(|s| s.border_color(theme.primary))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.state.answer_quiz(idx);
-                            this.state.run_auto_backup_quietly(this.platform.as_ref());
+                            this.sync_quiz_audio_loop(cx);
+                            this.schedule_auto_backup(cx);
                             cx.notify();
                         }))
                         .child(
@@ -365,6 +368,7 @@ pub(super) fn render_quiz(
                         })
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.state.next_quiz_question(Some(this.platform.as_ref()));
+                            this.sync_quiz_audio_loop(cx);
                             cx.notify();
                         })),
                     ),
@@ -415,6 +419,7 @@ pub(super) fn render_quiz(
                     let m = this.state.quiz_mode.clone();
                     this.state
                         .start_quiz_session(&m, Some(this.platform.as_ref()));
+                    this.sync_quiz_audio_loop(cx);
                     cx.notify();
                 })),
             )
@@ -436,11 +441,12 @@ pub(super) fn render_quiz(
             app,
             theme,
             cx,
-            |this, lid| {
+            |this, lid, _, cx| {
                 this.state.quiz_lesson_filter = lid;
                 let m = this.state.quiz_mode.clone();
                 this.state
                     .start_quiz_session(&m, Some(this.platform.as_ref()));
+                this.sync_quiz_audio_loop(cx);
             },
         ));
     }

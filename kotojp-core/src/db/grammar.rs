@@ -284,18 +284,16 @@ impl Database {
                      LIMIT ?2"
                 )
             };
-            if let Ok(mut stmt) = self.conn.prepare(&sql) {
-                if has_lvl {
-                    if let Ok(rows) = stmt.query_map(params![fts_q, lvl, max_rows], map_grammar_row)
-                    {
-                        for r in rows.flatten() {
-                            out.push(r);
-                        }
+            let mut stmt = self.conn.prepare(&sql)?;
+            if has_lvl {
+                if let Ok(rows) = stmt.query_map(params![fts_q, lvl, max_rows], map_grammar_row) {
+                    for r in rows {
+                        out.push(r?);
                     }
-                } else if let Ok(rows) = stmt.query_map(params![fts_q, max_rows], map_grammar_row) {
-                    for r in rows.flatten() {
-                        out.push(r);
-                    }
+                }
+            } else if let Ok(rows) = stmt.query_map(params![fts_q, max_rows], map_grammar_row) {
+                for r in rows {
+                    out.push(r?);
                 }
             }
         }
@@ -641,6 +639,15 @@ impl Database {
                  VALUES (?1, 1, ?2)
                  ON CONFLICT(grammar_id) DO UPDATE SET
                    is_mastered = 1,
+                   updated_at = excluded.updated_at",
+                params![gid, now_m],
+            )?;
+        } else if rating == ReviewRating::Again && cur.state == CardState::Review as i32 {
+            tx.execute(
+                "INSERT INTO grammar_progress (grammar_id, is_mastered, updated_at)
+                 VALUES (?1, 0, ?2)
+                 ON CONFLICT(grammar_id) DO UPDATE SET
+                   is_mastered = 0,
                    updated_at = excluded.updated_at",
                 params![gid, now_m],
             )?;

@@ -97,22 +97,74 @@ pub fn parse_furigana(surface: &str, reading: &str) -> Vec<RubySegment> {
 
     // Take primary reading when alternatives are listed with `/`.
     let primary_reading = r.split('/').next().unwrap_or(r).trim();
+    if primary_reading.is_empty() {
+        return vec![RubySegment {
+            base: s.to_string(),
+            ruby: None,
+        }];
+    }
 
     // If surface has bracketed notes/separators like `法律〔法〕を守る` or `運転する（機械を）`,
-    // keep the surface clean and attach the reading only to the main expression (before brackets)
-    // or fall back to a single clean segment without mangling characters.
+    // keep the surface clean and attach readings only when alignment is unambiguous.
     if s.chars().any(is_annotation_delim) {
         let split_pos = s.find(['〔', '（', '(']);
         if let Some(pos) = split_pos {
             let head = s[..pos].trim();
             let tail = &s[pos..];
-            if !head.is_empty() && head.chars().any(is_kanji_char) {
-                let mut segs = parse_furigana(head, primary_reading);
-                segs.push(RubySegment {
-                    base: tail.to_string(),
-                    ruby: None,
-                });
-                return segs;
+            let close_ch = match tail.chars().next() {
+                Some('〔') => '〕',
+                Some('（') => '）',
+                Some('(') => ')',
+                _ => '\0',
+            };
+            let close_end = tail.find(close_ch).map(|i| i + close_ch.len_utf8());
+            if let Some(end_idx) = close_end {
+                let bracket_part = &tail[..end_idx];
+                let after = &tail[end_idx..];
+                if after.trim().is_empty() {
+                    // Trailing annotation like `法律（を）` or `運転する（機械を）`
+                    if !head.is_empty() && head.chars().any(is_kanji_char) {
+                        let mut segs = parse_furigana(head, primary_reading);
+                        segs.push(RubySegment {
+                            base: tail.to_string(),
+                            ruby: None,
+                        });
+                        return segs;
+                    }
+                } else if !head.is_empty() && head.chars().any(is_kanji_char) {
+                    // Mid-phrase annotation like `法律〔法〕を守る` — split reading on the first
+                    // kana anchor after the bracket so the whole-phrase reading is never placed on `head`.
+                    let after_first = after.chars().next();
+                    if let Some(anchor_ch) = after_first.filter(|c| is_kana_char(*c)) {
+                        let anchor_hira = katakana_to_hiragana(&anchor_ch.to_string())
+                            .chars()
+                            .next()
+                            .unwrap_or(anchor_ch);
+                        let r_chars: Vec<char> = primary_reading.chars().collect();
+                        let r_hira: Vec<char> = r_chars
+                            .iter()
+                            .map(|&c| {
+                                let u = c as u32;
+                                if (0x30A1..=0x30F6).contains(&u) {
+                                    char::from_u32(u - 0x60).unwrap_or(c)
+                                } else {
+                                    c
+                                }
+                            })
+                            .collect();
+                        if let Some(r_idx) = (1..r_hira.len()).find(|&i| r_hira[i] == anchor_hira) {
+                            let head_reading: String = r_chars[..r_idx].iter().collect();
+                            let after_reading: String = r_chars[r_idx..].iter().collect();
+                            let mut segs = parse_furigana(head, &head_reading);
+                            segs.push(RubySegment {
+                                base: bracket_part.to_string(),
+                                ruby: None,
+                            });
+                            segs.extend(parse_furigana(after, &after_reading));
+                            return segs;
+                        }
+                    }
+                }
             }
         }
         let clean_r: String = primary_reading
@@ -216,9 +268,11 @@ pub fn parse_furigana(surface: &str, reading: &str) -> Vec<RubySegment> {
                 } else {
                     None
                 }
-            } else {
-                (search_start..=r_hira.len().saturating_sub(anchor_hira.len()))
+            } else if r_hira.len() >= search_start + anchor_hira.len() {
+                (search_start..=r_hira.len() - anchor_hira.len())
                     .find(|&pos| r_hira[pos..pos + anchor_hira.len()] == anchor_hira[..])
+            } else {
+                None
             };
 
             if let Some(pos) = found {

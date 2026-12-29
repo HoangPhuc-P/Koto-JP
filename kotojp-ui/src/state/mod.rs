@@ -1,6 +1,7 @@
 mod dictionary;
 mod practice;
 mod sync_backup;
+pub use sync_backup::{has_encrypted_backup_prefix, is_backup_json_payload};
 
 use crate::platform::{LanSyncSessionInfo, PlatformBridge};
 use crate::theme::ThemeMode;
@@ -52,6 +53,8 @@ pub enum CoursesSubTab {
     Reading,
     Kana,
 }
+
+pub const GRAMMAR_LIST_LIMIT: i32 = 500;
 
 pub const TARGET_JLPT_OPTIONS: [(&str, &str); 7] = [
     ("BEGINNER", "Chưa biết chữ"),
@@ -381,7 +384,7 @@ impl KotoUiState {
             .get_setting("audio_online_fallback".into())
             .ok()
             .flatten()
-            .map(|v| v == "true")
+            .map(|v| matches!(v.as_str(), "true" | "1"))
             .unwrap_or(false);
 
         let auto_backup_dir = core
@@ -389,6 +392,13 @@ impl KotoUiState {
             .ok()
             .flatten()
             .unwrap_or_default();
+
+        let cloud_sync_encrypt = core
+            .get_setting("cloud_sync_encrypted".into())
+            .ok()
+            .flatten()
+            .map(|v| matches!(v.as_str(), "true" | "1"))
+            .unwrap_or(false);
 
         let global_hotkey_enabled = core
             .get_setting("global_hotkey_enabled".into())
@@ -401,7 +411,7 @@ impl KotoUiState {
             .get_setting("advanced_srs_expanded".into())
             .ok()
             .flatten()
-            .map(|v| v == "true")
+            .map(|v| matches!(v.as_str(), "true" | "1"))
             .unwrap_or(false);
 
         let stats = core.get_dashboard_stats().unwrap_or(DashboardStats {
@@ -431,7 +441,7 @@ impl KotoUiState {
 
         let lessons = core.get_lesson_summaries().unwrap_or_default();
         let grammar_entries = core
-            .search_grammar(String::new(), String::new(), 200)
+            .search_grammar(String::new(), String::new(), GRAMMAR_LIST_LIMIT)
             .unwrap_or_default();
         let grammar_due_count = core.grammar_due_count(String::new()).unwrap_or(0);
         let reading_summaries = core
@@ -611,7 +621,7 @@ impl KotoUiState {
             tts_notice: None,
             backup_status: String::new(),
             backup_is_error: false,
-            cloud_sync_encrypt: false,
+            cloud_sync_encrypt,
             cloud_sync_passphrase: String::new(),
             cloud_sync_summary: String::new(),
             audio_prefetch_active: false,
@@ -693,7 +703,7 @@ impl KotoUiState {
         self.audio_online_fallback = enabled;
         let _ = self.core.set_setting(
             "audio_online_fallback".into(),
-            if enabled { "true" } else { "false" }.into(),
+            if enabled { "1" } else { "0" }.into(),
         );
         platform.set_online_tts_fallback(enabled);
     }
@@ -916,9 +926,9 @@ impl KotoUiState {
         let _ = self.core.set_setting(
             "advanced_srs_expanded".into(),
             if self.advanced_srs_expanded {
-                "true"
+                "1"
             } else {
-                "false"
+                "0"
             }
             .into(),
         );
@@ -1021,14 +1031,21 @@ impl KotoUiState {
             .get_setting("audio_online_fallback".into())
             .ok()
             .flatten()
-            .map(|v| v == "true")
+            .map(|v| matches!(v.as_str(), "true" | "1"))
+            .unwrap_or(false);
+        self.cloud_sync_encrypt = self
+            .core
+            .get_setting("cloud_sync_encrypted".into())
+            .ok()
+            .flatten()
+            .map(|v| matches!(v.as_str(), "true" | "1"))
             .unwrap_or(false);
         self.advanced_srs_expanded = self
             .core
             .get_setting("advanced_srs_expanded".into())
             .ok()
             .flatten()
-            .map(|v| v == "true")
+            .map(|v| matches!(v.as_str(), "true" | "1"))
             .unwrap_or(false);
         self.reload_mastered_grammar();
         self.refresh_daily_plan();

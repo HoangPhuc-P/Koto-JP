@@ -5,6 +5,8 @@ import uniffi.kotojp_core.DailyStat
 import uniffi.kotojp_core.DashboardStats
 import uniffi.kotojp_core.DeinflectionMatch
 import uniffi.kotojp_core.DictEntry
+import uniffi.kotojp_core.ExamResult
+import uniffi.kotojp_core.ExamSession
 import uniffi.kotojp_core.GrammarEntry
 import uniffi.kotojp_core.KanaItem
 import uniffi.kotojp_core.LessonSummary
@@ -21,6 +23,20 @@ data class FlashcardSessionState(
     val sessionCorrect: Int = 0,
     val ratingHistory: List<Boolean> = emptyList(),
     val cardShownAtMs: Long = 0L
+)
+
+data class MockExamUiState(
+    val selectedLevel: String = "",
+    val selectedPreset: String = "quick",
+    val loading: Boolean = false,
+    val session: ExamSession? = null,
+    val answers: List<Int> = emptyList(),
+    val currentIdx: Int = 0,
+    val endAtElapsedMs: Long = 0L,
+    val remainingSecs: Int = 0,
+    val result: ExamResult? = null,
+    val submitting: Boolean = false,
+    val addedWrongToSrs: Boolean = false
 )
 
 data class UiState(
@@ -73,6 +89,7 @@ data class UiState(
     val backupIsError: Boolean = false,
     val lanSyncRunning: Boolean = false,
     val snackbarMessage: String? = null,
+    val mockExam: MockExamUiState = MockExamUiState(),
     val selfUpdaterEnabled: Boolean = BuildConfig.ENABLE_SELF_UPDATER,
     val updateState: UpdateUiState = UpdateUiState.Idle
 )

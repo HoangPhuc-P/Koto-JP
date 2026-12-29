@@ -27,6 +27,16 @@ final class KotoJPTests: XCTestCase {
         XCTAssertFalse(LanSyncClient.isPrivateIPv4(""))
     }
 
+    func testPrivateIPv4RejectsLeadingZeros() {
+        XCTAssertFalse(LanSyncClient.isPrivateIPv4("010.0.0.1"))
+        XCTAssertFalse(LanSyncClient.isPrivateIPv4("10.00.0.1"))
+        XCTAssertFalse(LanSyncClient.isPrivateIPv4("172.016.0.1"))
+        XCTAssertFalse(LanSyncClient.isPrivateIPv4("192.168.01.1"))
+        XCTAssertFalse(LanSyncClient.isPrivateIPv4("192.168.1.001"))
+        XCTAssertTrue(LanSyncClient.isPrivateIPv4("10.0.0.1"))
+        XCTAssertTrue(LanSyncClient.isPrivateIPv4("192.168.0.1"))
+    }
+
     // MARK: - LanSyncClient: PIN, Sync Key, Cert Fingerprint
 
     func testPinValidation() {
@@ -212,5 +222,46 @@ final class KotoJPTests: XCTestCase {
         XCTAssertFalse(settings.advancedSrsExpanded)
         XCTAssertEqual(settings.dailyGoal, 20)
         XCTAssertEqual(settings.fsrsRetention, 0.90, accuracy: 0.001)
+    }
+
+    func testCloudSyncDetectsEncryptedMagicPrefixes() {
+        XCTAssertTrue(CloudFolderSyncManager.isEncryptedBackupPayload("KOTOENC1:abcdef"))
+        XCTAssertTrue(CloudFolderSyncManager.isEncryptedBackupPayload("KOTOENC2:abcdef"))
+        XCTAssertTrue(CloudFolderSyncManager.isEncryptedBackupPayload("  KOTOENC2:abcdef\n"))
+        XCTAssertFalse(CloudFolderSyncManager.isEncryptedBackupPayload("{\"version\":2}"))
+        XCTAssertFalse(CloudFolderSyncManager.isEncryptedBackupPayload(""))
+    }
+
+    @MainActor
+    func testDeepLinkSetsPendingConfirmationWithoutAutoSync() {
+        let keyUrl = Data(repeating: 0xAA, count: 32).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        let fpUrl = Data(repeating: 0xBB, count: 32).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+
+        let uri = "kotojp://sync?v=2&ips=192.168.1.42&port=48123&key=\(keyUrl)&pin=654321&fp=\(fpUrl)&host=MY-PC"
+        let vm = KotoViewModel()
+        vm.handleLanSyncDeepLink(uri)
+
+        XCTAssertEqual(vm.selectedTab, .stats)
+        XCTAssertTrue(vm.showLanSyncSheet)
+        XCTAssertFalse(vm.isSyncingLan)
+        XCTAssertEqual(vm.pendingLanSyncParams?.ips, ["192.168.1.42"])
+        XCTAssertEqual(vm.pendingLanSyncParams?.port, 48123)
+        XCTAssertEqual(vm.pendingLanSyncParams?.host, "MY-PC")
+        XCTAssertNil(vm.lanSyncStatus)
+
+        vm.cancelPendingLanSync()
+        XCTAssertNil(vm.pendingLanSyncParams)
+        XCTAssertFalse(vm.isSyncingLan)
+
+        vm.handleLanSyncDeepLink("kotojp://sync?v=2&ips=8.8.8.8&port=8080")
+        XCTAssertNil(vm.pendingLanSyncParams)
+        XCTAssertNotNil(vm.lanSyncStatus)
+        XCTAssertFalse(vm.isSyncingLan)
     }
 }

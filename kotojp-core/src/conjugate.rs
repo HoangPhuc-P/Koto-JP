@@ -18,7 +18,7 @@ pub fn conjugate_word(surface: &str, reading: &str, pos_tags: &str) -> Vec<Conju
         .map(|t| t.trim())
         .filter(|t| !t.is_empty())
         .collect();
-    let has = |prefix: &str| tags.iter().any(|t| *t == prefix || t.starts_with(prefix));
+    let has = |tag: &str| tags.contains(&tag);
 
     // Special する verbs (vs-s, e.g. 愛する, 達する) — do NOT emit ungrammatical 〜できる
     if has("vs-s") && s.ends_with("する") && r.ends_with("する") {
@@ -54,7 +54,11 @@ pub fn conjugate_word(surface: &str, reading: &str, pos_tags: &str) -> Vec<Conju
                 format!("{stem_s}させる"),
                 format!("{stem_r}させる"),
             ),
-            row("Ý chí", format!("{stem_s}そう"), format!("{stem_r}そう")),
+            row(
+                "Ý chí",
+                format!("{stem_s}しよう"),
+                format!("{stem_r}しよう"),
+            ),
         ];
     }
 
@@ -111,54 +115,55 @@ pub fn conjugate_word(surface: &str, reading: &str, pos_tags: &str) -> Vec<Conju
 
     // Irregular 来る / くる
     if has("vk") || s == "来る" || r == "くる" {
-        let prefix = if s.ends_with("来る") {
+        let uses_kanji = s.ends_with("来る");
+        let prefix = if uses_kanji {
             s.strip_suffix("来る").unwrap_or("")
         } else {
-            ""
+            s.strip_suffix("くる").unwrap_or("")
         };
         let r_pre = r.strip_suffix("くる").unwrap_or("");
-        let ku = if prefix.is_empty() && s == "来る" {
-            "来"
+        let (ku, ki, ko) = if uses_kanji {
+            ("来", "来", "来")
         } else {
-            "く"
+            ("く", "き", "こ")
         };
         return vec![
             row("Từ điển", format!("{prefix}{ku}る"), format!("{r_pre}くる")),
             row(
                 "Lịch sự",
-                format!("{prefix}{ku}ます"),
+                format!("{prefix}{ki}ます"),
                 format!("{r_pre}きます"),
             ),
             row(
                 "Phủ định",
-                format!("{prefix}{ku}ない"),
+                format!("{prefix}{ko}ない"),
                 format!("{r_pre}こない"),
             ),
-            row("Quá khứ", format!("{prefix}{ku}た"), format!("{r_pre}きた")),
+            row("Quá khứ", format!("{prefix}{ki}た"), format!("{r_pre}きた")),
             row(
                 "Quá khứ PĐ",
-                format!("{prefix}{ku}なかった"),
+                format!("{prefix}{ko}なかった"),
                 format!("{r_pre}こなかった"),
             ),
-            row("Thể て", format!("{prefix}{ku}て"), format!("{r_pre}きて")),
+            row("Thể て", format!("{prefix}{ki}て"), format!("{r_pre}きて")),
             row(
                 "Khả năng",
-                format!("{prefix}{ku}られる"),
+                format!("{prefix}{ko}られる"),
                 format!("{r_pre}こられる"),
             ),
             row(
                 "Bị động",
-                format!("{prefix}{ku}られる"),
+                format!("{prefix}{ko}られる"),
                 format!("{r_pre}こられる"),
             ),
             row(
                 "Sai khiến",
-                format!("{prefix}{ku}させる"),
+                format!("{prefix}{ko}させる"),
                 format!("{r_pre}こさせる"),
             ),
             row(
                 "Ý chí",
-                format!("{prefix}{ku}よう"),
+                format!("{prefix}{ko}よう"),
                 format!("{r_pre}こよう"),
             ),
         ];
@@ -198,6 +203,48 @@ pub fn conjugate_word(surface: &str, reading: &str, pos_tags: &str) -> Vec<Conju
         ];
     }
 
+    // Irregular honorific る verbs (v5aru: いらっしゃる, おっしゃる, くださる, なさる, ござる)
+    if has("v5aru") && s.ends_with('る') && r.ends_with('る') {
+        let stem_s = s.strip_suffix('る').unwrap_or(s);
+        let stem_r = r.strip_suffix('る').unwrap_or(r);
+        return vec![
+            row("Từ điển", format!("{stem_s}る"), format!("{stem_r}る")),
+            row(
+                "Lịch sự",
+                format!("{stem_s}います"),
+                format!("{stem_r}います"),
+            ),
+            row(
+                "Phủ định",
+                format!("{stem_s}らない"),
+                format!("{stem_r}らない"),
+            ),
+            row("Quá khứ", format!("{stem_s}った"), format!("{stem_r}った")),
+            row(
+                "Quá khứ PĐ",
+                format!("{stem_s}らなかった"),
+                format!("{stem_r}らなかった"),
+            ),
+            row("Thể て", format!("{stem_s}って"), format!("{stem_r}って")),
+            row(
+                "Khả năng",
+                format!("{stem_s}れる"),
+                format!("{stem_r}れる"),
+            ),
+            row(
+                "Bị động",
+                format!("{stem_s}られる"),
+                format!("{stem_r}られる"),
+            ),
+            row(
+                "Sai khiến",
+                format!("{stem_s}らせる"),
+                format!("{stem_r}らせる"),
+            ),
+            row("Ý chí", format!("{stem_s}ろう"), format!("{stem_r}ろう")),
+        ];
+    }
+
     // Irregular ある / 有る / 在る (v5r-i)
     if has("v5r-i") && s.ends_with('る') && r.ends_with('る') {
         let stem_s = s.strip_suffix('る').unwrap_or(s);
@@ -217,6 +264,11 @@ pub fn conjugate_word(surface: &str, reading: &str, pos_tags: &str) -> Vec<Conju
                 "Khả năng",
                 format!("{stem_s}り得る"),
                 format!("{stem_r}りえる"),
+            ),
+            row(
+                "Bị động",
+                format!("{stem_s}られる"),
+                format!("{stem_r}られる"),
             ),
             row(
                 "Sai khiến",
@@ -343,7 +395,7 @@ pub fn conjugate_word(surface: &str, reading: &str, pos_tags: &str) -> Vec<Conju
 }
 
 fn godan_table(s: &str, r: &str, tags: &[&str]) -> Option<Vec<ConjugationRow>> {
-    let has = |p: &str| tags.iter().any(|t| *t == p || t.starts_with(p));
+    let has = |p: &str| tags.contains(&p);
     let (ending, a, i, e, o, te, ta) = if has("v5u-s") {
         ('う', "わ", "い", "え", "お", "うて", "うた")
     } else if has("v5u") {

@@ -70,15 +70,15 @@ pub fn now_unix_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// RAII guard for fast bulk imports: switches SQLite to `temp_store = MEMORY` and
-/// `synchronous = OFF` outside the transaction, always restoring `synchronous = NORMAL` on drop.
+/// RAII guard for fast bulk imports: switches SQLite to `temp_store = MEMORY` while
+/// keeping `synchronous = NORMAL` (safe with WAL), always restoring on drop.
 pub(crate) struct BulkImportGuard<'a> {
     conn: &'a Connection,
 }
 
 impl<'a> BulkImportGuard<'a> {
     pub(crate) fn new(conn: &'a Connection) -> Self {
-        let _ = conn.execute_batch("PRAGMA temp_store = MEMORY; PRAGMA synchronous = OFF;");
+        let _ = conn.execute_batch("PRAGMA temp_store = MEMORY; PRAGMA synchronous = NORMAL;");
         Self { conn }
     }
 }
@@ -194,7 +194,8 @@ impl Database {
                 is_favorite INTEGER NOT NULL DEFAULT 0,
                 is_mastered INTEGER NOT NULL DEFAULT 0,
                 updated_at INTEGER NOT NULL DEFAULT 0,
-                favorite_updated_at INTEGER NOT NULL DEFAULT 0
+                favorite_updated_at INTEGER NOT NULL DEFAULT 0,
+                mastered_updated_at INTEGER NOT NULL DEFAULT 0
             );
 
             CREATE INDEX IF NOT EXISTS idx_srs_due ON srs_cards(due_at, state);
@@ -509,19 +510,27 @@ impl Database {
 
     fn ensure_srs_columns(&self) -> Result<(), KotoJpError> {
         let mut has_fav_ts = false;
+        let mut has_mastered_ts = false;
         {
             let mut stmt = self.conn.prepare("PRAGMA table_info(srs_cards)")?;
             let rows = stmt.query_map([], |r| r.get::<_, String>(1))?;
             for r in rows {
-                if r? == "favorite_updated_at" {
-                    has_fav_ts = true;
-                    break;
+                match r?.as_str() {
+                    "favorite_updated_at" => has_fav_ts = true,
+                    "mastered_updated_at" => has_mastered_ts = true,
+                    _ => {}
                 }
             }
         }
         if !has_fav_ts {
             self.conn.execute(
                 "ALTER TABLE srs_cards ADD COLUMN favorite_updated_at INTEGER NOT NULL DEFAULT 0",
+                [],
+            )?;
+        }
+        if !has_mastered_ts {
+            self.conn.execute(
+                "ALTER TABLE srs_cards ADD COLUMN mastered_updated_at INTEGER NOT NULL DEFAULT 0",
                 [],
             )?;
         }

@@ -6,6 +6,9 @@ import UIKit
 struct LanSyncSheet: View {
     let isSyncing: Bool
     let statusMessage: String?
+    var pendingConfirmation: SyncQrParams? = nil
+    var onConfirmPending: (() -> Void)? = nil
+    var onCancelPending: (() -> Void)? = nil
     let onScannedUri: (String) -> Void
     let onDismiss: () -> Void
 
@@ -18,17 +21,21 @@ struct LanSyncSheet: View {
         let palette = KotoPalette.forScheme(colorScheme)
         NavigationStack {
             VStack(spacing: 16) {
-                Picker("Chế độ ghép nối", selection: $selectedTab) {
-                    Text("Quét mã QR").tag(0)
-                    Text("Dán mã ghép nối").tag(1)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-
-                if selectedTab == 0 {
-                    cameraTabView(palette: palette)
+                if let pending = pendingConfirmation {
+                    pendingConfirmationView(params: pending, palette: palette)
                 } else {
-                    manualTabView(palette: palette)
+                    Picker("Chế độ ghép nối", selection: $selectedTab) {
+                        Text("Quét mã QR").tag(0)
+                        Text("Dán mã ghép nối").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 16)
+
+                    if selectedTab == 0 {
+                        cameraTabView(palette: palette)
+                    } else {
+                        manualTabView(palette: palette)
+                    }
                 }
 
                 if let status = statusMessage, !status.isEmpty {
@@ -62,9 +69,69 @@ struct LanSyncSheet: View {
     }
 
     @ViewBuilder
+    private func pendingConfirmationView(params: SyncQrParams, palette: KotoPalette) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: "shield.checkered")
+                    .font(.title2)
+                    .foregroundStyle(palette.primary)
+                Text("Xác nhận đồng bộ với máy tính")
+                    .font(.headline)
+                    .foregroundStyle(palette.textPrimary)
+            }
+
+            Text("Ứng dụng được mở từ liên kết kotojp://sync. Kiểm tra thông tin thiết bị bên dưới trước khi gửi và gộp bản sao lưu tiến độ học:")
+                .font(.footnote)
+                .foregroundStyle(palette.textSecondary)
+
+            VStack(alignment: .leading, spacing: 6) {
+                if !params.host.isEmpty {
+                    Text("Tên máy: \(params.host)")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(palette.textPrimary)
+                }
+                Text("Địa chỉ IP: \(params.ips.joined(separator: ", "))")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(palette.textPrimary)
+                Text("Cổng: \(params.port)")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(palette.textPrimary)
+                Text("Mã PIN: \(params.pin)")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(palette.textSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(palette.background, in: RoundedRectangle(cornerRadius: 12))
+
+            HStack(spacing: 10) {
+                Button("Hủy") {
+                    onCancelPending?()
+                }
+                .buttonStyle(.bordered)
+                .frame(maxWidth: .infinity)
+
+                Button("Xác nhận đồng bộ") {
+                    onConfirmPending?()
+                }
+                .buttonStyle(.borderedProminent)
+                .frame(maxWidth: .infinity)
+                .disabled(isSyncing)
+            }
+        }
+        .padding(16)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(palette.primary.opacity(0.4), lineWidth: 1.5)
+        )
+        .padding(.horizontal, 16)
+    }
+
+    @ViewBuilder
     private func cameraTabView(palette: KotoPalette) -> some View {
         VStack(spacing: 12) {
-            QrScannerRepresentable(isActive: !isSyncing && selectedTab == 0) { code in
+            QrScannerRepresentable(isActive: !isSyncing && selectedTab == 0 && pendingConfirmation == nil) { code in
                 if LanSyncClient.parseQrUri(code) != nil {
                     validationHint = nil
                     onScannedUri(code)
@@ -190,9 +257,50 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
 
     private let sessionQueue = DispatchQueue(label: "vn.kotojp.qr.session")
     private let captureSession = AVCaptureSession()
+    private let stateLock = NSLock()
     private var previewLayer: AVCaptureVideoPreviewLayer?
-    private var isConfigured = false
-    private var isScanningActive = true
+    private var _isConfigured = false
+    private var _isScanningActive = true
+    private var _isTornDown = false
+
+    private var isConfigured: Bool {
+        get {
+            stateLock.lock()
+            defer { stateLock.unlock() }
+            return _isConfigured
+        }
+        set {
+            stateLock.lock()
+            _isConfigured = newValue
+            stateLock.unlock()
+        }
+    }
+
+    private var isScanningActive: Bool {
+        get {
+            stateLock.lock()
+            defer { stateLock.unlock() }
+            return _isScanningActive
+        }
+        set {
+            stateLock.lock()
+            _isScanningActive = newValue
+            stateLock.unlock()
+        }
+    }
+
+    private var isTornDown: Bool {
+        get {
+            stateLock.lock()
+            defer { stateLock.unlock() }
+            return _isTornDown
+        }
+        set {
+            stateLock.lock()
+            _isTornDown = newValue
+            stateLock.unlock()
+        }
+    }
     private var lastEmittedCode: String?
     private var lastEmitTime: Date = .distantPast
 
@@ -225,6 +333,7 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        guard !isTornDown else { return }
         setScanningActive(isScanningActive)
     }
 
@@ -234,6 +343,7 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
     }
 
     func setScanningActive(_ active: Bool) {
+        guard !isTornDown else { return }
         isScanningActive = active
         if active {
             startRunningIfReady()
@@ -243,13 +353,26 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
     }
 
     func teardownSession() {
+        isTornDown = true
+        isScanningActive = false
+        onDetect = nil
+        let removePreview = { [weak self] in
+            self?.previewLayer?.removeFromSuperlayer()
+            self?.previewLayer = nil
+        }
+        if Thread.isMainThread {
+            removePreview()
+        } else {
+            DispatchQueue.main.async(execute: removePreview)
+        }
         let session = captureSession
-        sessionQueue.async {
+        sessionQueue.async { [weak self] in
             if session.isRunning {
                 session.stopRunning()
             }
             session.inputs.forEach { session.removeInput($0) }
             session.outputs.forEach { session.removeOutput($0) }
+            self?.isConfigured = false
         }
     }
 
@@ -261,10 +384,11 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
             statusLabel.text = "Đang xin quyền máy ảnh..."
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 DispatchQueue.main.async {
+                    guard let self = self, !self.isTornDown else { return }
                     if granted {
-                        self?.configureSession()
+                        self.configureSession()
                     } else {
-                        self?.statusLabel.text = "Chưa có quyền máy ảnh.\nHãy bật quyền Máy ảnh trong Cài đặt hoặc dùng mục \"Dán mã ghép nối\"."
+                        self.statusLabel.text = "Chưa có quyền máy ảnh.\nHãy bật quyền Máy ảnh trong Cài đặt hoặc dùng mục \"Dán mã ghép nối\"."
                     }
                 }
             }
@@ -277,11 +401,12 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
 
     private func configureSession() {
         sessionQueue.async { [weak self] in
-            guard let self = self, !self.isConfigured else { return }
+            guard let self = self, !self.isConfigured, !self.isTornDown else { return }
             guard let videoDevice = AVCaptureDevice.default(for: .video),
                   let videoInput = try? AVCaptureDeviceInput(device: videoDevice),
                   self.captureSession.canAddInput(videoInput) else {
-                DispatchQueue.main.async {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self = self, !self.isTornDown else { return }
                     self.statusLabel.text = "Thiết bị không có máy ảnh khả dụng.\nBạn có thể chuyển sang mục \"Dán mã ghép nối\"."
                 }
                 return
@@ -301,7 +426,8 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
             self.captureSession.commitConfiguration()
             self.isConfigured = true
 
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, !self.isTornDown else { return }
                 let preview = AVCaptureVideoPreviewLayer(session: self.captureSession)
                 preview.videoGravity = .resizeAspectFill
                 preview.frame = self.view.bounds
@@ -314,9 +440,12 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
     }
 
     private func startRunningIfReady() {
-        let shouldRun = isScanningActive
         sessionQueue.async { [weak self] in
-            guard let self = self, self.isConfigured, shouldRun, !self.captureSession.isRunning else { return }
+            guard let self = self,
+                  self.isConfigured,
+                  !self.isTornDown,
+                  self.isScanningActive,
+                  !self.captureSession.isRunning else { return }
             self.captureSession.startRunning()
         }
     }
@@ -333,7 +462,8 @@ final class QrScannerViewController: UIViewController, AVCaptureMetadataOutputOb
         didOutput metadataObjects: [AVMetadataObject],
         from connection: AVCaptureConnection
     ) {
-        guard isScanningActive,
+        guard !isTornDown,
+              isScanningActive,
               let readable = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
               readable.type == .qr,
               let value = readable.stringValue,

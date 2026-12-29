@@ -22,8 +22,10 @@ object AutoBackupManager {
     fun isEncryptedBackupName(fileName: String): Boolean =
         fileName.endsWith(".enc", ignoreCase = true)
 
-    fun isEncryptedContent(content: String): Boolean =
-        content.trimStart().startsWith("KOTOENC1:")
+    fun isEncryptedContent(content: String): Boolean {
+        val trimmed = content.trimStart()
+        return trimmed.startsWith("KOTOENC1:") || trimmed.startsWith("KOTOENC2:")
+    }
 
     fun friendlyFolderName(treeUriStr: String): String {
         if (treeUriStr.isBlank()) return ""
@@ -162,6 +164,15 @@ object AutoBackupManager {
             },
             writeMerged = { targetName, content ->
                 writeBackupToTree(context, treeUriStr, content, targetName).getOrThrow()
+                if (targetName == AUTO_BACKUP_ENC_FILENAME) {
+                    runCatching {
+                        val treeUri = Uri.parse(treeUriStr)
+                        val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                        findChildDocumentUri(context, treeUri, treeDocId, AUTO_BACKUP_FILENAME)?.let { staleUri ->
+                            DocumentsContract.deleteDocument(context.contentResolver, staleUri)
+                        }
+                    }
+                }
             },
             passphrase = passphrase
         )

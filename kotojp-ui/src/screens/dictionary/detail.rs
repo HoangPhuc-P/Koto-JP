@@ -645,12 +645,11 @@ pub(super) fn render_vocab_detail_pane(
                                 if this.state.kanji_draw_stroke_idx >= total_strokes {
                                     return;
                                 }
-                                let pt = map_pixel_to_kanjivg(
-                                    ev.position,
-                                    bounds_down.get(),
-                                    8.0,
-                                    canvas_size,
-                                );
+                                let b = bounds_down.get();
+                                if b.size.width <= px(0.0) || b.size.height <= px(0.0) {
+                                    return;
+                                }
+                                let pt = map_pixel_to_kanjivg(ev.position, b, 8.0, canvas_size);
                                 this.state.kanji_draw_active = true;
                                 this.state.kanji_draw_current_points.clear();
                                 this.state.kanji_draw_current_points.push(pt);
@@ -661,16 +660,25 @@ pub(super) fn render_vocab_detail_pane(
                             if !this.state.kanji_draw_active {
                                 return;
                             }
-                            let pt = map_pixel_to_kanjivg(
-                                ev.position,
-                                bounds_move.get(),
-                                8.0,
-                                canvas_size,
-                            );
+                            let b = bounds_move.get();
+                            if b.size.width <= px(0.0) || b.size.height <= px(0.0) {
+                                return;
+                            }
+                            let pt = map_pixel_to_kanjivg(ev.position, b, 8.0, canvas_size);
                             this.state.kanji_draw_current_points.push(pt);
                             cx.notify();
                         }))
                         .on_mouse_up(
+                            MouseButton::Left,
+                            cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                                if !this.state.kanji_draw_active {
+                                    return;
+                                }
+                                this.state.finish_kanji_stroke();
+                                cx.notify();
+                            }),
+                        )
+                        .on_mouse_up_out(
                             MouseButton::Left,
                             cx.listener(|this, _: &MouseUpEvent, _, cx| {
                                 if !this.state.kanji_draw_active {

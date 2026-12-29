@@ -61,9 +61,7 @@ pub(super) fn render_typing(
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.state
                                 .start_flashcard_session(this.state.fc_lesson_filter);
-                            this.typing_answer_input.update(cx, |inp, cx| {
-                                inp.set_value(String::new(), window, cx);
-                            });
+                            this.clear_typing_input(window, cx);
                             cx.notify();
                         })),
                     ),
@@ -226,8 +224,8 @@ pub(super) fn render_typing(
                 .w_full()
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.state.next_typing_card();
+                    this.clear_typing_input(window, cx);
                     this.typing_answer_input.update(cx, |inp, cx| {
-                        inp.set_value(String::new(), window, cx);
                         inp.focus(window, cx);
                     });
                     cx.notify();
@@ -246,7 +244,7 @@ pub(super) fn render_typing(
             .w_full()
             .on_click(cx.listener(|this, _, _, cx| {
                 this.state.submit_typing_answer(this.platform.as_ref());
-                this.state.run_auto_backup_quietly(this.platform.as_ref());
+                this.schedule_auto_backup(cx);
                 cx.notify();
             })),
         );

@@ -233,7 +233,7 @@ internal fun TypingSubScreen(
                                 total += 1
                                 if (ok) correct += 1
                                 val elapsed = (SystemClock.elapsedRealtime() - shownAt).coerceIn(0L, 120_000L)
-                                vm.submitReview(card.id, if (ok) ReviewRating.GOOD else ReviewRating.AGAIN, elapsed)
+                                vm.submitQuizAnswer(card.id, ok, elapsed)
                                 vm.speak(card.hiragana.ifBlank { card.kanji })
                             }
                         },

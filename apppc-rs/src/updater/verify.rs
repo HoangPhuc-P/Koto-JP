@@ -1,8 +1,10 @@
 use super::{
-    CURRENT_VERSION, GithubReleasePayload, MAX_MANIFEST_BYTES, MAX_SIG_BYTES, ReleaseManifest,
+    CURRENT_VERSION, GithubReleasePayload, MAX_API_RESPONSE_BYTES, MAX_MANIFEST_BYTES,
+    MAX_SIG_BYTES, ReleaseManifest,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use ed25519_dalek::{Signature, VerifyingKey};
+use futures_util::StreamExt;
 use reqwest::redirect::Policy;
 #[cfg(test)]
 use sha2::{Digest, Sha256};
@@ -11,6 +13,8 @@ use std::io::{Read, Seek, SeekFrom};
 #[cfg(any(not(target_os = "macos"), test))]
 use std::path::Path;
 use std::time::Duration;
+#[cfg(windows)]
+use std::time::Instant;
 
 pub fn validate_https_github_url(url_str: &str, repo: &str) -> Result<reqwest::Url, String> {
     let parsed = reqwest::Url::parse(url_str.trim())
@@ -101,13 +105,111 @@ pub fn verify_ed25519_signature(
         .map_err(|_| "Bản cập nhật không an toàn hoặc đã bị thay đổi. Đã hủy cài đặt.".to_string())
 }
 
+pub(crate) fn hex_encode(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+pub(crate) fn verify_filename(name: &str) -> Result<(), String> {
+    let err = || "Tệp cập nhật không hợp lệ. Vui lòng thử lại sau.".to_string();
+    if name.is_empty() || name.len() > 128 {
+        return Err(err());
+    }
+    if name.starts_with('.') || name.ends_with('.') || name.ends_with(' ') || name.contains("..") {
+        return Err(err());
+    }
+    if !name
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    {
+        return Err(err());
+    }
+    let stem = name.split('.').next().unwrap_or(name).to_ascii_uppercase();
+    let is_reserved = matches!(
+        stem.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    );
+    if is_reserved {
+        return Err(err());
+    }
+    Ok(())
+}
+
+pub(super) async fn read_response_bounded(
+    resp: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    if let Some(len) = resp.content_length()
+        && len > max_bytes as u64
+    {
+        return Err("Thông tin bản cập nhật vượt quá giới hạn kích thước.".into());
+    }
+    let mut out = Vec::new();
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk_res) = stream.next().await {
+        let chunk = chunk_res
+            .map_err(|_| "Không thể đọc thông tin bản cập nhật. Vui lòng thử lại.".to_string())?;
+        if out.len().saturating_add(chunk.len()) > max_bytes {
+            return Err("Thông tin bản cập nhật vượt quá giới hạn kích thước.".into());
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
+pub(super) async fn read_api_text_bounded(resp: reqwest::Response) -> Result<String, String> {
+    let bytes = read_response_bounded(resp, MAX_API_RESPONSE_BYTES).await?;
+    String::from_utf8(bytes)
+        .map_err(|_| "Thông tin bản cập nhật không hợp lệ.".to_string())
+}
+
+fn parse_semver_triple(raw: &str) -> Option<[u64; 3]> {
+    let clean = raw.trim();
+    let clean = clean.strip_prefix('v').unwrap_or(clean);
+    let clean = clean.strip_prefix('V').unwrap_or(clean);
+    let mut it = clean.split('.');
+    let mut nums = [0u64; 3];
+    for slot in &mut nums {
+        let part = it.next()?;
+        if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        *slot = part.parse::<u64>().ok()?;
+    }
+    it.next().is_none().then_some(nums)
+}
+
 pub fn is_newer_version(remote: &str, current: &str) -> Result<bool, String> {
-    let remote_clean = remote.trim().trim_start_matches(['v', 'V']);
-    let current_clean = current.trim().trim_start_matches(['v', 'V']);
-    let r = semver::Version::parse(remote_clean)
-        .map_err(|_| format!("Phiên bản từ xa không hợp lệ: {}", remote))?;
-    let c = semver::Version::parse(current_clean)
-        .map_err(|_| format!("Phiên bản hiện tại không hợp lệ: {}", current))?;
+    let r = parse_semver_triple(remote)
+        .ok_or_else(|| format!("Phiên bản từ xa không hợp lệ: {}", remote))?;
+    let c = parse_semver_triple(current)
+        .ok_or_else(|| format!("Phiên bản hiện tại không hợp lệ: {}", current))?;
     Ok(r > c)
 }
 
@@ -128,7 +230,7 @@ pub fn sha256_file_hex(path: &Path) -> Result<(u64, String), String> {
         hasher.update(&buf[..n]);
         total += n as u64;
     }
-    Ok((total, hex::encode(hasher.finalize())))
+    Ok((total, hex_encode(&hasher.finalize())))
 }
 
 #[cfg(any(not(target_os = "macos"), test))]
@@ -191,20 +293,7 @@ pub(super) async fn download_small_asset(
         return Err("Không thể tải thông tin bản cập nhật lúc này. Vui lòng thử lại sau.".into());
     }
 
-    if let Some(len) = resp.content_length()
-        && len > max_bytes as u64
-    {
-        return Err("Thông tin bản cập nhật không hợp lệ.".into());
-    }
-
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|_| "Không thể đọc thông tin bản cập nhật. Vui lòng thử lại.".to_string())?;
-    if bytes.len() > max_bytes {
-        return Err("Thông tin bản cập nhật không hợp lệ.".into());
-    }
-    Ok(bytes.to_vec())
+    read_response_bounded(resp, max_bytes).await
 }
 
 pub(super) async fn fetch_signed_manifest_and_sig(
@@ -267,41 +356,88 @@ pub(super) async fn fetch_signed_manifest_and_sig(
 }
 
 #[cfg(windows)]
-fn get_authenticode_status(path: &Path) -> Option<String> {
-    use std::os::windows::process::CommandExt;
+const AUTHENTICODE_TIMEOUT: Duration = Duration::from_secs(15);
 
-    let ps = "(Get-AuthenticodeSignature -LiteralPath $env:KOTOJP_CHECK_EXE).Status.ToString()";
-    let mut cmd = std::process::Command::new("powershell.exe");
-    cmd.args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", ps])
+#[cfg(windows)]
+fn get_authenticode_info(path: &Path) -> Option<(String, String)> {
+    use std::io::Read as _;
+    use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+
+    let ps = "$sig = Get-AuthenticodeSignature -LiteralPath $env:KOTOJP_CHECK_EXE; \
+$tp = if ($sig.SignerCertificate) { $sig.SignerCertificate.Thumbprint } else { '' }; \
+Write-Output \"$($sig.Status)|$tp\"";
+    let mut child = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", ps])
         .env("KOTOJP_CHECK_EXE", path)
-        .creation_flags(0x08000000);
-    let out = cmd.output().ok()?;
-    if !out.status.success() {
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .creation_flags(0x08000000)
+        .spawn()
+        .ok()?;
+
+    let deadline = Instant::now() + AUTHENTICODE_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    if !status.success() {
         return None;
     }
-    Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    let mut buf = Vec::new();
+    if let Some(mut stdout) = child.stdout.take() {
+        let _ = stdout.by_ref().take(4096).read_to_end(&mut buf);
+    }
+    let raw = String::from_utf8_lossy(&buf).trim().to_string();
+    let (st, tp) = raw.split_once('|')?;
+    Some((st.trim().to_string(), tp.trim().to_ascii_uppercase()))
 }
 
 #[cfg(windows)]
 pub(super) fn verify_authenticode_if_current_signed(
     current_exe: &Path,
     new_exe: &Path,
-) -> Result<(), String> {
-    if get_authenticode_status(current_exe).as_deref() == Some("Valid") {
-        let new_status = get_authenticode_status(new_exe).unwrap_or_default();
-        if new_status != "Valid" {
-            return Err("Chữ ký của bản cập nhật không hợp lệ. Đã hủy cài đặt.".into());
+) -> Result<Option<String>, String> {
+    if let Some((cur_status, cur_thumbprint)) = get_authenticode_info(current_exe)
+        && cur_status == "Valid"
+    {
+        if cur_thumbprint.is_empty() {
+            return Err("Không đọc được chứng chỉ ký của bản hiện tại. Đã hủy cài đặt.".into());
         }
+        let Some((new_status, new_thumbprint)) = get_authenticode_info(new_exe) else {
+            return Err("Không xác minh được chữ ký của bản cập nhật. Đã hủy cài đặt.".into());
+        };
+        if new_status != "Valid" || !new_thumbprint.eq_ignore_ascii_case(&cur_thumbprint) {
+            return Err(
+                "Chữ ký hoặc nhà phát hành của bản cập nhật không khớp. Đã hủy cài đặt.".into(),
+            );
+        }
+        return Ok(Some(cur_thumbprint));
     }
-    Ok(())
+    Ok(None)
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
 pub(super) fn verify_authenticode_if_current_signed(
     _current_exe: &Path,
     _new_exe: &Path,
-) -> Result<(), String> {
-    Ok(())
+) -> Result<Option<String>, String> {
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -494,6 +630,80 @@ mod tests {
         );
         assert_eq!(v5.macos_dmg.unwrap().filename, "KotoJP-macos-x64.dmg");
         assert_eq!(v5.macos_arm64.unwrap().filename, "KotoJP-macos-arm64.dmg");
+    }
+
+    #[test]
+    fn test_verify_filename_allowlist() {
+        assert!(verify_filename("KotoJP-windows-x64.zip").is_ok());
+        assert!(verify_filename("KotoJP_Setup_5.0.0.exe").is_ok());
+        assert!(verify_filename("KotoJP-macos-arm64.dmg").is_ok());
+
+        for bad in [
+            "",
+            ".hidden",
+            "trailing.",
+            "trailing ",
+            "../evil.exe",
+            "dir/evil.exe",
+            "dir\\evil.exe",
+            "foo.exe:stream",
+            "bad name.exe",
+            "bad\0.exe",
+            "CON.exe",
+            "nul",
+            "COM1.zip",
+            "a..b.exe",
+        ] {
+            assert!(verify_filename(bad).is_err(), "expected rejection for {bad:?}");
+        }
+    }
+
+    #[test]
+    fn test_select_platform_asset_macos_exact_arch() {
+        let make_asset = |filename: &str| AssetManifest {
+            filename: filename.into(),
+            size: 100,
+            sha256: "0".repeat(64),
+            download_url: "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v5/a".into(),
+        };
+        let arm_only = ReleaseManifest {
+            schema_version: 1,
+            app: "KotoJP".into(),
+            repo: "HoangPhuc-P/Koto-JP".into(),
+            version: "5.0.0".into(),
+            tag: "v5.0.0".into(),
+            release_notes: String::new(),
+            windows: None,
+            windows_installer: None,
+            macos_dmg: None,
+            macos_arm64: Some(make_asset("KotoJP-macos-arm64.dmg")),
+        };
+        assert_eq!(
+            select_platform_asset_for(&arm_only, "macos", "aarch64")
+                .unwrap()
+                .filename,
+            "KotoJP-macos-arm64.dmg"
+        );
+        assert!(
+            select_platform_asset_for(&arm_only, "macos", "x86_64").is_err(),
+            "x86_64 macOS must not silently fall back to arm64 asset"
+        );
+
+        let x64_only = ReleaseManifest {
+            macos_dmg: Some(make_asset("KotoJP-macos-x64.dmg")),
+            macos_arm64: None,
+            ..arm_only
+        };
+        assert_eq!(
+            select_platform_asset_for(&x64_only, "macos", "x86_64")
+                .unwrap()
+                .filename,
+            "KotoJP-macos-x64.dmg"
+        );
+        assert!(
+            select_platform_asset_for(&x64_only, "macos", "aarch64").is_err(),
+            "aarch64 macOS must not silently fall back to x64 asset"
+        );
     }
 
     #[test]

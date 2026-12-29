@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 
 const MAX_ONLINE_TTS_CHARS: usize = 120;
+const MAX_TTS_CHUNKS: usize = 8;
 const MAX_TTS_CACHE_BYTES: u64 = 100 * 1024 * 1024;
 const MAX_TTS_CLIP_BYTES: usize = 2 * 1024 * 1024;
 const ONLINE_TTS_TIMEOUT_SECS: u64 = 5;
@@ -25,6 +26,7 @@ pub struct TtsRequest {
 #[derive(Clone, Default)]
 pub struct NativeTtsHandle {
     tx: Arc<Mutex<Option<mpsc::Sender<TtsRequest>>>>,
+    worker: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
     shutting_down: Arc<AtomicBool>,
     online_fallback: Arc<AtomicBool>,
     data_dir: Arc<Mutex<Option<PathBuf>>>,
@@ -36,6 +38,7 @@ impl NativeTtsHandle {
     pub fn with_data_dir(data_dir: PathBuf) -> Self {
         Self {
             tx: Arc::new(Mutex::new(None)),
+            worker: Arc::new(Mutex::new(None)),
             shutting_down: Arc::new(AtomicBool::new(false)),
             online_fallback: Arc::new(AtomicBool::new(false)),
             data_dir: Arc::new(Mutex::new(Some(data_dir))),
@@ -91,7 +94,7 @@ impl NativeTtsHandle {
                 let active_sink = Arc::clone(&self.active_sink);
                 let ev_tx_c = ev_tx.clone();
                 let sig_tx_c = sig_tx.clone();
-                if std::thread::Builder::new()
+                match std::thread::Builder::new()
                     .name("kotojp-sapi-tts".into())
                     .spawn(move || {
                         tts_worker_loop(
@@ -103,14 +106,19 @@ impl NativeTtsHandle {
                             ev_tx_c,
                             sig_tx_c,
                         )
-                    })
-                    .is_err()
-                {
-                    let _ = ev_tx.send(PlatformEvent::TtsNotice(
-                        "Không thể khởi tạo luồng phát âm thanh.".into(),
-                    ));
-                    let _ = sig_tx.try_send(());
-                    return;
+                    }) {
+                    Ok(handle) => {
+                        if let Ok(mut wg) = self.worker.lock() {
+                            *wg = Some(handle);
+                        }
+                    }
+                    Err(_) => {
+                        let _ = ev_tx.send(PlatformEvent::TtsNotice(
+                            "Không thể khởi tạo luồng phát âm thanh.".into(),
+                        ));
+                        let _ = sig_tx.try_send(());
+                        return;
+                    }
                 }
                 *guard = Some(tx.clone());
                 tx
@@ -138,13 +146,11 @@ impl NativeTtsHandle {
         let mut seen = HashSet::new();
         let mut unique: Vec<(String, PathBuf)> = Vec::new();
         for raw in texts {
-            let trimmed = truncate_tts_text(&raw);
-            if trimmed.is_empty() {
-                continue;
-            }
-            let digest = hex::encode(Sha256::digest(trimmed.as_bytes()));
-            if seen.insert(digest.clone()) {
-                unique.push((trimmed, cache_dir.join(format!("{digest}.mp3"))));
+            for chunk in chunk_tts_text(&raw) {
+                let digest = crate::updater::verify::hex_encode(&Sha256::digest(chunk.as_bytes()));
+                if seen.insert(digest.clone()) {
+                    unique.push((chunk, cache_dir.join(format!("{digest}.mp3"))));
+                }
             }
         }
 
@@ -177,12 +183,27 @@ impl NativeTtsHandle {
                     return;
                 };
 
+                let Ok(client) = build_online_tts_client() else {
+                    let _ = ev_tx_c.send(PlatformEvent::AudioPrefetchProgress {
+                        done: 0,
+                        total,
+                        finished: true,
+                        message: "Không thể khởi tạo HTTP client cho tải âm thanh.".into(),
+                    });
+                    let _ = sig_tx_c.try_send(());
+                    return;
+                };
+
                 let mut done = 0usize;
                 let mut failed = 0usize;
+                let mut wrote_any = false;
                 for (text, cache_path) in unique {
                     if shutting_down.load(Ordering::Acquire)
                         || prefetch_gen.load(Ordering::Acquire) != generation
                     {
+                        if wrote_any {
+                            enforce_cache_cap(&cache_dir, MAX_TTS_CACHE_BYTES);
+                        }
                         let _ = ev_tx_c.send(PlatformEvent::AudioPrefetchProgress {
                             done,
                             total,
@@ -192,10 +213,17 @@ impl NativeTtsHandle {
                         let _ = sig_tx_c.try_send(());
                         return;
                     }
-                    if !cache_path.is_file()
-                        && fetch_online_tts_mp3(&rt, &text, &cache_path).is_err()
-                    {
-                        failed += 1;
+                    if !cache_path.is_file() {
+                        match fetch_online_tts_mp3_with_client(
+                            &rt,
+                            &client,
+                            &text,
+                            &cache_path,
+                            false,
+                        ) {
+                            Ok(()) => wrote_any = true,
+                            Err(_) => failed += 1,
+                        }
                     }
                     done += 1;
                     if done == total || done.is_multiple_of(5) {
@@ -216,6 +244,9 @@ impl NativeTtsHandle {
                         });
                         let _ = sig_tx_c.try_send(());
                     }
+                }
+                if wrote_any {
+                    enforce_cache_cap(&cache_dir, MAX_TTS_CACHE_BYTES);
                 }
                 diagnostics::log_event(
                     "tts",
@@ -249,14 +280,25 @@ impl NativeTtsHandle {
             guard.take();
         }
         stop_active_sink(&self.active_sink);
+        if let Ok(mut wg) = self.worker.lock()
+            && let Some(handle) = wg.take()
+        {
+            let deadline = Instant::now() + Duration::from_millis(500);
+            while !handle.is_finished() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if handle.is_finished() {
+                let _ = handle.join();
+            }
+        }
     }
 }
 
-/// Open Windows Speech settings (`ms-settings:speech`) without flashing a console window.
+/// Open Windows Speech settings (`ms-settings:speech`) directly without invoking cmd.exe.
 pub fn open_windows_speech_settings() {
     use std::os::windows::process::CommandExt;
-    let _ = Command::new("cmd")
-        .args(["/C", "start", "", "ms-settings:speech"])
+    let _ = Command::new("explorer.exe")
+        .arg("ms-settings:speech")
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -272,11 +314,51 @@ fn stop_active_sink(slot: &Arc<Mutex<Option<Sink>>>) {
     }
 }
 
-fn truncate_tts_text(text: &str) -> String {
-    text.trim()
-        .chars()
-        .take(MAX_ONLINE_TTS_CHARS)
-        .collect::<String>()
+/// Split long Japanese/mixed text into safe chunks (<= `MAX_ONLINE_TTS_CHARS` chars each)
+/// preferring sentence/clause boundaries so nothing is silently truncated.
+fn chunk_tts_text(text: &str) -> Vec<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let chars: Vec<char> = trimmed.chars().collect();
+    if chars.len() <= MAX_ONLINE_TTS_CHARS {
+        return vec![trimmed.to_string()];
+    }
+
+    let mut chunks = Vec::new();
+    let mut start = 0usize;
+    while start < chars.len() && chunks.len() < MAX_TTS_CHUNKS {
+        let remaining = chars.len() - start;
+        if remaining <= MAX_ONLINE_TTS_CHARS {
+            let s: String = chars[start..].iter().collect();
+            let s = s.trim();
+            if !s.is_empty() {
+                chunks.push(s.to_string());
+            }
+            break;
+        }
+        let hard_end = start + MAX_ONLINE_TTS_CHARS;
+        let min_break = start + MAX_ONLINE_TTS_CHARS / 2;
+        let mut split_at = None;
+        for i in (min_break..hard_end).rev() {
+            if matches!(
+                chars[i],
+                '。' | '！' | '？' | '、' | '!' | '?' | '.' | ',' | ';' | '；' | ' ' | '\n'
+            ) {
+                split_at = Some(i + 1);
+                break;
+            }
+        }
+        let end = split_at.unwrap_or(hard_end);
+        let s: String = chars[start..end].iter().collect();
+        let s = s.trim();
+        if !s.is_empty() {
+            chunks.push(s.to_string());
+        }
+        start = end;
+    }
+    chunks
 }
 
 fn percent_encode_utf8(input: &str) -> String {
@@ -306,7 +388,7 @@ fn percent_encode_utf8(input: &str) -> String {
 }
 
 fn tts_cache_path(cache_dir: &Path, text: &str) -> PathBuf {
-    let digest = hex::encode(Sha256::digest(text.as_bytes()));
+    let digest = crate::updater::verify::hex_encode(&Sha256::digest(text.as_bytes()));
     cache_dir.join(format!("{digest}.mp3"))
 }
 
@@ -390,10 +472,23 @@ fn enforce_cache_cap(cache_dir: &Path, max_bytes: u64) {
     }
 }
 
-fn fetch_online_tts_mp3(
+fn build_online_tts_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .use_rustls_tls()
+        .https_only(true)
+        .connect_timeout(Duration::from_secs(ONLINE_TTS_TIMEOUT_SECS))
+        .timeout(Duration::from_secs(ONLINE_TTS_TIMEOUT_SECS))
+        .user_agent("Mozilla/5.0")
+        .build()
+        .map_err(|e| format!("Không khởi tạo được HTTP client cho TTS: {e}"))
+}
+
+fn fetch_online_tts_mp3_with_client(
     rt: &tokio::runtime::Runtime,
+    client: &reqwest::Client,
     text: &str,
     cache_path: &Path,
+    enforce_cap: bool,
 ) -> Result<(), String> {
     if cache_path.is_file() {
         return Ok(());
@@ -410,15 +505,6 @@ fn fetch_online_tts_mp3(
     );
 
     let bytes = rt.block_on(async {
-        let client = reqwest::Client::builder()
-            .use_rustls_tls()
-            .https_only(true)
-            .connect_timeout(Duration::from_secs(ONLINE_TTS_TIMEOUT_SECS))
-            .timeout(Duration::from_secs(ONLINE_TTS_TIMEOUT_SECS))
-            .user_agent("Mozilla/5.0")
-            .build()
-            .map_err(|e| format!("Không khởi tạo được HTTP client cho TTS: {e}"))?;
-
         let resp = client
             .get(url)
             .send()
@@ -442,22 +528,29 @@ fn fetch_online_tts_mp3(
         Ok::<Vec<u8>, String>(body.to_vec())
     })?;
 
-    let tmp_path = cache_path.with_extension(format!("mp3.tmp.{}", std::process::id()));
+    static TTS_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = TTS_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = cache_path.with_extension(format!("mp3.tmp.{}.{seq}", std::process::id()));
     std::fs::write(&tmp_path, &bytes).map_err(|e| format!("Không ghi được cache TTS: {e}"))?;
     if std::fs::rename(&tmp_path, cache_path).is_err() {
         let _ = std::fs::remove_file(&tmp_path);
         return Err("Không lưu được tệp âm thanh vào bộ nhớ đệm.".into());
     }
-    enforce_cache_cap(cache_dir, MAX_TTS_CACHE_BYTES);
+    if enforce_cap {
+        enforce_cache_cap(cache_dir, MAX_TTS_CACHE_BYTES);
+    }
     Ok(())
 }
 
-fn play_mp3_in_process(
+fn play_mp3s_in_process(
     stream_slot: &mut Option<(OutputStream, OutputStreamHandle)>,
-    mp3_path: &Path,
+    mp3_paths: &[PathBuf],
     rate: f32,
     active_sink: &Arc<Mutex<Option<Sink>>>,
 ) -> Result<(), String> {
+    if mp3_paths.is_empty() {
+        return Ok(());
+    }
     stop_active_sink(active_sink);
 
     if stream_slot.is_none() {
@@ -474,14 +567,16 @@ fn play_mp3_in_process(
         return Err("Thiết bị phát âm thanh chưa sẵn sàng.".into());
     };
 
-    let bytes = std::fs::read(mp3_path)
-        .map_err(|e| format!("Không thể đọc tệp âm thanh trong bộ nhớ đệm: {e}"))?;
-    let source = Decoder::new_mp3(Cursor::new(bytes))
-        .map_err(|e| format!("Không thể giải mã âm thanh MP3: {e}"))?;
     let sink = Sink::try_new(handle)
         .map_err(|e| format!("Không thể tạo luồng phát âm thanh rodio: {e}"))?;
     sink.set_speed(rate.clamp(0.65, 1.25));
-    sink.append(source);
+    for mp3_path in mp3_paths {
+        let bytes = std::fs::read(mp3_path)
+            .map_err(|e| format!("Không thể đọc tệp âm thanh trong bộ nhớ đệm: {e}"))?;
+        let source = Decoder::new_mp3(Cursor::new(bytes))
+            .map_err(|e| format!("Không thể giải mã âm thanh MP3: {e}"))?;
+        sink.append(source);
+    }
     sink.play();
 
     if let Ok(mut guard) = active_sink.lock() {
@@ -502,7 +597,7 @@ impl Drop for ComGuard {
     }
 }
 
-fn find_japanese_voice_token() -> Option<windows::Win32::Media::Speech::ISpObjectToken> {
+fn find_japanese_voice_tokens() -> Vec<windows::Win32::Media::Speech::ISpObjectToken> {
     use windows::Win32::Media::Speech::{
         IEnumSpObjectTokens, ISpObjectTokenCategory, SPCAT_VOICES, SpObjectTokenCategory,
     };
@@ -515,6 +610,7 @@ fn find_japanese_voice_token() -> Option<windows::Win32::Media::Speech::ISpObjec
         SPCAT_VOICES,
     ];
 
+    let mut out = Vec::new();
     for cat_id in categories {
         unsafe {
             let Ok(cat) = CoCreateInstance::<_, ISpObjectTokenCategory>(
@@ -533,15 +629,16 @@ fn find_japanese_voice_token() -> Option<windows::Win32::Media::Speech::ISpObjec
                 continue;
             };
             let mut count: u32 = 0;
-            if tokens.GetCount(&mut count).is_ok()
-                && count > 0
-                && let Ok(tok) = tokens.Item(0)
-            {
-                return Some(tok);
+            if tokens.GetCount(&mut count).is_ok() {
+                for idx in 0..count {
+                    if let Ok(tok) = tokens.Item(idx) {
+                        out.push(tok);
+                    }
+                }
             }
         }
     }
-    None
+    out
 }
 
 fn tts_worker_loop(
@@ -573,6 +670,7 @@ fn tts_worker_loop(
     let mut no_ja_until: Option<Instant> = None;
     let mut online_err_until: Option<Instant> = None;
     let mut online_rt: Option<tokio::runtime::Runtime> = None;
+    let mut online_client: Option<reqwest::Client> = None;
     let mut audio_stream: Option<(OutputStream, OutputStreamHandle)> = None;
 
     while let Ok(mut req) = rx.recv() {
@@ -583,19 +681,20 @@ fn tts_worker_loop(
             break;
         }
 
-        if !voice_ready
-            && let Some(ref v) = voice
-            && let Some(tok) = find_japanese_voice_token()
-            && unsafe { v.SetVoice(&tok) }.is_ok()
-        {
-            voice_ready = true;
-            no_ja_until = None;
+        if !voice_ready && let Some(ref v) = voice {
+            for tok in find_japanese_voice_tokens() {
+                if unsafe { v.SetVoice(&tok) }.is_ok() {
+                    voice_ready = true;
+                    no_ja_until = None;
+                    break;
+                }
+            }
         }
 
         if !voice_ready {
             if online_fallback.load(Ordering::Acquire) {
-                let text = truncate_tts_text(&req.text);
-                if text.is_empty() {
+                let chunks = chunk_tts_text(&req.text);
+                if chunks.is_empty() {
                     continue;
                 }
                 let base_dir = data_dir
@@ -603,32 +702,54 @@ fn tts_worker_loop(
                     .ok()
                     .and_then(|g| g.clone())
                     .unwrap_or_else(|| std::env::temp_dir().join("KotoJP_Data"));
-                let cache_path = tts_cache_path(&base_dir.join("tts_cache"), &text);
+                let cache_dir = base_dir.join("tts_cache");
 
-                if !cache_path.is_file() {
-                    if online_rt.is_none() {
-                        online_rt = tokio::runtime::Builder::new_current_thread()
-                            .enable_all()
-                            .build()
-                            .ok();
-                    }
-                    let Some(ref rt) = online_rt else {
-                        continue;
-                    };
-                    if let Err(err) = fetch_online_tts_mp3(rt, &text, &cache_path) {
-                        let should_notify = online_err_until.is_none_or(|t| Instant::now() >= t);
-                        if should_notify {
-                            online_err_until = Some(Instant::now() + Duration::from_secs(60));
-                            let _ = ev_tx.send(PlatformEvent::TtsNotice(err));
-                            let _ = sig_tx.try_send(());
+                let mut cache_paths = Vec::with_capacity(chunks.len());
+                let mut fetch_err: Option<String> = None;
+                let mut wrote_any = false;
+                for chunk in &chunks {
+                    let cache_path = tts_cache_path(&cache_dir, chunk);
+                    if !cache_path.is_file() {
+                        if online_rt.is_none() {
+                            online_rt = tokio::runtime::Builder::new_current_thread()
+                                .enable_all()
+                                .build()
+                                .ok();
                         }
-                        continue;
+                        if online_client.is_none() {
+                            online_client = build_online_tts_client().ok();
+                        }
+                        let (Some(rt), Some(client)) = (online_rt.as_ref(), online_client.as_ref())
+                        else {
+                            fetch_err = Some("Không khởi tạo được kết nối phát âm dự phòng.".into());
+                            break;
+                        };
+                        if let Err(err) =
+                            fetch_online_tts_mp3_with_client(rt, client, chunk, &cache_path, false)
+                        {
+                            fetch_err = Some(err);
+                            break;
+                        }
+                        wrote_any = true;
                     }
-                    online_err_until = None;
+                    cache_paths.push(cache_path);
                 }
+                if wrote_any {
+                    enforce_cache_cap(&cache_dir, MAX_TTS_CACHE_BYTES);
+                }
+                if let Some(err) = fetch_err {
+                    let should_notify = online_err_until.is_none_or(|t| Instant::now() >= t);
+                    if should_notify {
+                        online_err_until = Some(Instant::now() + Duration::from_secs(60));
+                        let _ = ev_tx.send(PlatformEvent::TtsNotice(err));
+                        let _ = sig_tx.try_send(());
+                    }
+                    continue;
+                }
+                online_err_until = None;
 
                 if let Err(err) =
-                    play_mp3_in_process(&mut audio_stream, &cache_path, req.rate, &active_sink)
+                    play_mp3s_in_process(&mut audio_stream, &cache_paths, req.rate, &active_sink)
                 {
                     let should_notify = online_err_until.is_none_or(|t| Instant::now() >= t);
                     if should_notify {
@@ -681,10 +802,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_truncate_and_percent_encode() {
+    fn test_chunk_and_percent_encode() {
         let long: String = "あ".repeat(150);
-        let tr = truncate_tts_text(&long);
-        assert_eq!(tr.chars().count(), MAX_ONLINE_TTS_CHARS);
+        let chunks = chunk_tts_text(&long);
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[0].chars().count(), MAX_ONLINE_TTS_CHARS);
+        assert_eq!(chunks[1].chars().count(), 30);
+        assert_eq!(chunks.concat(), long);
+
+        let sentence_long = format!("{}。{}", "漢".repeat(80), "語".repeat(60));
+        let s_chunks = chunk_tts_text(&sentence_long);
+        assert_eq!(s_chunks.len(), 2);
+        assert!(s_chunks[0].ends_with('。'));
+        assert_eq!(s_chunks.concat(), sentence_long);
+
         assert_eq!(percent_encode_utf8("食べる"), "%E9%A3%9F%E3%81%B9%E3%82%8B");
         assert_eq!(percent_encode_utf8("a-b_c.d~1"), "a-b_c.d~1");
     }

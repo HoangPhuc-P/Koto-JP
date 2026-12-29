@@ -1,3 +1,4 @@
+# Pin GitHub Actions to full commit SHAs via Dependabot before production signing.
 name: CI
 
 on:
@@ -51,7 +52,7 @@ jobs:
         run: python -m pip install --no-cache-dir -r scripts/requirements-dev.txt
       - name: Syntax-check Python & shell scripts
         run: |
-          python -m py_compile shared-design/generate_icons.py scripts/build-vocab-curriculum.py scripts/build-dictionary-pack.py scripts/build-grammar-pack.py scripts/build-reading-pack.py scripts/generate-update-keypair.py scripts/sign-release-manifest.py scripts/package-windows-zip.py scripts/bump-version.py
+          python -m py_compile shared-design/generate_icons.py scripts/build-vocab-curriculum.py scripts/build-dictionary-pack.py scripts/build-grammar-pack.py scripts/build-reading-pack.py scripts/export-cleanroom-gaps.py scripts/generate-update-keypair.py scripts/sign-release-manifest.py scripts/package-windows-zip.py scripts/bump-version.py
           bash -n scripts/package-macos-dmg.sh
           if [ -f appios-swift/scripts/build-xcframework.sh ]; then
             bash -n appios-swift/scripts/build-xcframework.sh
@@ -148,7 +149,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Install cargo-ndk & build libkotojp_core.so
         run: |
-          cargo install cargo-ndk --locked
+          cargo install cargo-ndk --version 4.1.2 --locked
           cargo ndk -t arm64-v8a -t x86_64 -o appandroid-kt/app/src/main/jniLibs build -p kotojp-core --release
       - name: Make gradlew executable
         working-directory: appandroid-kt
@@ -177,6 +178,35 @@ jobs:
             exit 1
           fi
           echo "[OK] playDebug excludes REQUEST_INSTALL_PACKAGES; sideloadDebug includes it."
+      - name: Verify raw gzip data packs are preserved inside APKs
+        run: |
+          python3 - << 'EOF'
+          import zipfile, pathlib, sys
+          expected = {
+              "assets/vocab_data.json.gzbin",
+              "assets/dict_core.json.gzbin",
+              "assets/kanji_joyo.json.gzbin",
+              "assets/grammar_n5_n1.json.gzbin",
+              "assets/reading_n5_n1.json.gzbin",
+          }
+          for apk in [
+              pathlib.Path("appandroid-kt/app/build/outputs/apk/play/debug/app-play-debug.apk"),
+              pathlib.Path("appandroid-kt/app/build/outputs/apk/sideload/debug/app-sideload-debug.apk"),
+          ]:
+              with zipfile.ZipFile(apk) as zf:
+                  names = set(zf.namelist())
+                  missing = expected - names
+                  stripped = {n for n in names if n.startswith("assets/") and n.endswith(".json")}
+                  if missing or stripped:
+                      print(f"ERROR in {apk}: missing={sorted(missing)}, stripped={sorted(stripped)}")
+                      sys.exit(1)
+                  for name in sorted(expected):
+                      data = zf.read(name)
+                      if data[:2] != b"\x1f\x8b":
+                          print(f"ERROR in {apk}: {name} is not valid gzip")
+                          sys.exit(1)
+                  print(f"[OK] {apk.name}: all 5 raw .json.gzbin packs verified")
+          EOF
 
   ios-swift:
     name: iOS App (XCFramework, XcodeGen & Simulator Tests)
@@ -189,11 +219,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install XcodeGen
         run: brew install xcodegen
-      - name: Build KotoJPCore.xcframework
+      - name: Build KotoJPCore.xcframework & verify Swift bindings are current
         working-directory: appios-swift
         run: |
           chmod +x scripts/build-xcframework.sh
-          ./scripts/build-xcframework.sh
+          ./scripts/build-xcframework.sh --regen-bindings
+          if [ -n "$(git status --porcelain -- Sources/KotoJPCoreGenerated)" ]; then
+            echo "ERROR: appios-swift/Sources/KotoJPCoreGenerated is stale! Run ./appios-swift/scripts/build-xcframework.sh --regen-bindings and commit the updated bindings."
+            git diff -- Sources/KotoJPCoreGenerated
+            exit 1
+          fi
+          echo "[OK] Swift UniFFI bindings match kotojp-core."
       - name: Generate Xcode project
         working-directory: appios-swift
         run: xcodegen generate

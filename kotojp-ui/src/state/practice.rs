@@ -430,6 +430,9 @@ impl KotoUiState {
     }
 
     pub fn mine_wrong_exam_vocab(&mut self) -> usize {
+        if self.exam_mined_count > 0 {
+            return 0;
+        }
         let Some(res) = self.exam_result.as_ref() else {
             return 0;
         };
@@ -437,7 +440,7 @@ impl KotoUiState {
         for vid in &res.wrong_vocab_ids {
             if self
                 .core
-                .submit_review(vid.clone(), ReviewRating::Again, 0)
+                .submit_quiz_answer(vid.clone(), false, 0)
                 .is_ok()
             {
                 added += 1;

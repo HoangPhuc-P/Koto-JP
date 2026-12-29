@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct KotoJPApp: App {
     @StateObject private var viewModel = KotoViewModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -12,13 +13,16 @@ struct KotoJPApp: App {
                 .task {
                     await viewModel.bootstrap()
                 }
+                .onChange(of: scenePhase) { newPhase in
+                    if newPhase == .active {
+                        Task {
+                            await viewModel.refreshOnForeground()
+                        }
+                    }
+                }
                 .onOpenURL { url in
                     if url.scheme?.lowercased() == "kotojp", url.host?.lowercased() == "sync" {
-                        viewModel.selectedTab = .stats
-                        viewModel.showLanSyncSheet = true
-                        Task {
-                            await viewModel.syncWithLanQrUri(url.absoluteString)
-                        }
+                        viewModel.handleLanSyncDeepLink(url.absoluteString)
                     }
                 }
         }

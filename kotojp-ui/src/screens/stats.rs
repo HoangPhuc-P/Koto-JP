@@ -675,7 +675,12 @@ pub fn render_stats(
                                 theme,
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.state.cloud_sync_encrypt = !this.state.cloud_sync_encrypt;
+                                let next = !this.state.cloud_sync_encrypt;
+                                this.state.cloud_sync_encrypt = next;
+                                let _ = this.state.core.set_setting(
+                                    "cloud_sync_encrypted".into(),
+                                    if next { "1" } else { "0" }.into(),
+                                );
                                 cx.notify();
                             })),
                         ),
@@ -1069,7 +1074,8 @@ pub fn render_stats(
             ),
     };
 
-    let (cache_bytes, cache_files) = app.platform.tts_cache_stats();
+    let cache_bytes = app.state.audio_cache_bytes;
+    let cache_files = app.state.audio_cache_files;
     let cache_mb = cache_bytes as f64 / (1024.0 * 1024.0);
     let mut audio_pack_card = koto_card(theme)
         .flex()
@@ -1222,17 +1228,18 @@ pub fn render_stats(
             })),
         );
 
-    let right_col = div()
+    let mut right_col = div()
         .min_w(px(0.0))
         .w_full()
         .flex()
         .flex_col()
         .gap(px(14.0))
         .child(settings_card)
-        .child(backup_card)
-        .child(audio_pack_card)
-        .child(update_card)
-        .child(about_card);
+        .child(backup_card);
+    if !app.platform.is_macos() {
+        right_col = right_col.child(audio_pack_card);
+    }
+    let right_col = right_col.child(update_card).child(about_card);
 
     if content_w >= 840.0 {
         div()

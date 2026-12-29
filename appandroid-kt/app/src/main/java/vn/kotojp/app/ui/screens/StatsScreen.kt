@@ -560,6 +560,21 @@ fun StatsScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (state.cloudSyncEncrypted || passphraseDraft.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = {
+                                passphraseDraft = ""
+                                vm.setCloudSyncPassphrase("")
+                            }
+                        ) {
+                            Text("Xóa / Tắt mã hóa", fontSize = 12.sp)
+                        }
+                    }
+                }
                 if (state.autoBackupTreeUri.isBlank()) {
                     OutlinedButton(
                         onClick = { autoBackupFolderLauncher.launch(null) },
@@ -583,7 +598,7 @@ fun StatsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Button(
-                        onClick = { vm.syncCloudBackupNow(passphraseDraft) },
+                        onClick = { vm.syncCloudBackupNow(passphraseDraft.takeIf { it.isNotBlank() }) },
                         enabled = !state.cloudSyncRunning,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
                         shape = RoundedCornerShape(12.dp)

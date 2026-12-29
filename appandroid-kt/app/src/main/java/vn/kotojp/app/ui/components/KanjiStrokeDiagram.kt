@@ -28,8 +28,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,7 +98,7 @@ fun KanjiStrokeDiagram(
 
     // Interactive practice state
     var practiceIndex by remember(strokePaths) { mutableIntStateOf(0) }
-    var activePoints by remember(strokePaths) { mutableStateOf<List<StrokePoint>>(emptyList()) }
+    val activePoints = remember(strokePaths) { mutableStateListOf<StrokePoint>() }
     var acceptedCount by remember(strokePaths) { mutableIntStateOf(0) }
     var lastEval by remember(strokePaths) { mutableStateOf<StrokeEvaluation?>(null) }
 
@@ -165,6 +167,12 @@ fun KanjiStrokeDiagram(
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     val guideVisibleCount = if (practiceMode) acceptedCount else visibleCount
+                    val latestGuideVisibleCount by rememberUpdatedState(guideVisibleCount)
+                    val latestPracticeMode by rememberUpdatedState(practiceMode)
+                    val latestPracticeIndex by rememberUpdatedState(practiceIndex)
+                    val latestAcceptedCount by rememberUpdatedState(acceptedCount)
+                    val latestIsStepping by rememberUpdatedState(isStepping)
+                    val latestVisibleCount by rememberUpdatedState(visibleCount)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -189,6 +197,13 @@ fun KanjiStrokeDiagram(
                                 val activeStroke = Stroke(width = 6.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
                                 onDrawBehind {
+                                    val gVisible = latestGuideVisibleCount
+                                    val pMode = latestPracticeMode
+                                    val pIdx = latestPracticeIndex
+                                    val aCount = latestAcceptedCount
+                                    val stepping = latestIsStepping
+                                    val vCount = latestVisibleCount
+
                                     drawLine(
                                         color = guideColor,
                                         start = Offset(w / 2f, 6f),
@@ -204,16 +219,16 @@ fun KanjiStrokeDiagram(
                                         pathEffect = dash
                                     )
 
-                                    for (i in guideVisibleCount until cachedPaths.size) {
-                                        val isTarget = practiceMode && i == practiceIndex && acceptedCount < total
+                                    for (i in gVisible until cachedPaths.size) {
+                                        val isTarget = pMode && i == pIdx && aCount < total
                                         drawPath(
                                             path = cachedPaths[i],
                                             color = if (isTarget) activeColor.copy(alpha = 0.45f) else guideColor,
                                             style = if (isTarget) activeStroke else guideStroke
                                         )
                                     }
-                                    for (i in 0 until guideVisibleCount.coerceAtMost(cachedPaths.size)) {
-                                        val isActive = !practiceMode && isStepping && i == visibleCount - 1
+                                    for (i in 0 until gVisible.coerceAtMost(cachedPaths.size)) {
+                                        val isActive = !pMode && stepping && i == vCount - 1
                                         drawPath(
                                             path = cachedPaths[i],
                                             color = if (isActive) activeColor else doneColor,
@@ -266,30 +281,31 @@ fun KanjiStrokeDiagram(
                                     detectDragGestures(
                                         onDragStart = { start ->
                                             val pt = toGridPoint(start, size.width.toFloat(), size.height.toFloat())
-                                            activePoints = listOf(pt)
+                                            activePoints.clear()
+                                            activePoints.add(pt)
                                             lastEval = null
                                         },
                                         onDrag = { change, _ ->
                                             change.consume()
                                             val pt = toGridPoint(change.position, size.width.toFloat(), size.height.toFloat())
-                                            activePoints = activePoints + pt
+                                            activePoints.add(pt)
                                         },
                                         onDragEnd = {
                                             val targetStroke = parsed.getOrNull(practiceIndex)
                                             if (targetStroke != null && activePoints.isNotEmpty()) {
                                                 val eval = runCatching {
-                                                    evaluateKanjiStroke(targetStroke.raw, activePoints)
+                                                    evaluateKanjiStroke(targetStroke.raw, activePoints.toList())
                                                 }.getOrNull()
                                                 lastEval = eval
                                                 if (eval?.accepted == true) {
                                                     acceptedCount = (acceptedCount + 1).coerceAtMost(total)
                                                     practiceIndex = (practiceIndex + 1).coerceAtMost(total)
-                                                    activePoints = emptyList()
+                                                    activePoints.clear()
                                                 }
                                             }
                                         },
                                         onDragCancel = {
-                                            activePoints = emptyList()
+                                            activePoints.clear()
                                         }
                                     )
                                 }
@@ -397,7 +413,7 @@ fun KanjiStrokeDiagram(
                     ) {
                         OutlinedButton(
                             onClick = {
-                                activePoints = emptyList()
+                                activePoints.clear()
                                 lastEval = null
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -409,7 +425,7 @@ fun KanjiStrokeDiagram(
                             onClick = {
                                 practiceIndex = 0
                                 acceptedCount = 0
-                                activePoints = emptyList()
+                                activePoints.clear()
                                 lastEval = null
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),

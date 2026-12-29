@@ -128,11 +128,13 @@ object GithubAppUpdater {
         var manifestUrl = ""
         var sigUrl = ""
         val assetSizes = mutableMapOf<String, Long>()
+        val assetUrls = mutableMapOf<String, String>()
         for (i in 0 until assets.length()) {
             val obj = assets.optJSONObject(i) ?: continue
             val name = obj.optString("name", "")
-            val dl = obj.optString("browser_download_url", "")
+            val dl = obj.optString("browser_download_url", "").trim()
             assetSizes[name] = obj.optLong("size", 0L)
+            if (dl.isNotBlank()) assetUrls[name] = dl
             if (name == "manifest.json") manifestUrl = dl
             if (name == "manifest.json.sig") sigUrl = dl
         }
@@ -182,6 +184,7 @@ object GithubAppUpdater {
             expectedRepo = repo,
             expectedTag = tagName,
             assetSizes = assetSizes,
+            assetUrls = assetUrls,
             releaseNotesFallback = releaseNotesFallback,
             currentVersionName = currentVersionName,
             currentVersionCode = currentVersionCode
@@ -195,7 +198,8 @@ object GithubAppUpdater {
         assetSizes: Map<String, Long>,
         releaseNotesFallback: String,
         currentVersionName: String,
-        currentVersionCode: Int
+        currentVersionCode: Int,
+        assetUrls: Map<String, String> = emptyMap()
     ): UpdateCheckResult {
         val m = JSONObject(manifestJson)
         if (m.optInt("schema_version", 0) != 1) {
@@ -233,6 +237,10 @@ object GithubAppUpdater {
             ?: throw IOException("Chưa tìm thấy tệp cập nhật cho điện thoại.")
         if (actualAssetSize != sizeBytes) {
             throw IOException("Thông tin tệp cập nhật không đồng nhất. Vui lòng thử lại sau.")
+        }
+        val actualAssetUrl = assetUrls[filename]
+        if (actualAssetUrl != null && actualAssetUrl != dlUrl) {
+            throw IOException("Liên kết tệp cập nhật không khớp với bản phát hành.")
         }
 
         if (!UpdateVerifier.isValidUpgrade(manifestVersion, versionCode, currentVersionName, currentVersionCode)) {
@@ -275,7 +283,12 @@ object GithubAppUpdater {
                 readTimeout = readTimeoutMs
                 setRequestProperty("User-Agent", userAgent)
             }
-            val code = conn.responseCode
+            val code = try {
+                conn.responseCode
+            } catch (e: IOException) {
+                conn.disconnect()
+                throw e
+            }
             if (code in listOf(301, 302, 303, 307, 308)) {
                 val loc = conn.getHeaderField("Location")
                 conn.disconnect()
@@ -340,7 +353,10 @@ object GithubAppUpdater {
         isCancelled: () -> Boolean = { false }
     ): File {
         val updateDir = File(context.cacheDir, "updates").apply { mkdirs() }
-        updateDir.listFiles()?.forEach { it.delete() }
+        val safeTag = update.tagName.replace(Regex("""[^A-Za-z0-9._-]"""), "_")
+        val finalName = "KotoJP-update-${safeTag}-${update.versionCode}.apk"
+        val partFile = File(updateDir, "$finalName.part")
+        val finalFile = File(updateDir, finalName)
 
         val requiredBytes = (update.sizeBytes * 2.5).toLong().coerceAtLeast(MIN_FREE_BYTES)
         val freeBytes = StatFs(updateDir.path).availableBytes
@@ -349,9 +365,6 @@ object GithubAppUpdater {
             val availMb = freeBytes / (1024 * 1024)
             throw IOException("Bộ nhớ trống không đủ (cần $needMb MB, còn $availMb MB).")
         }
-
-        val partFile = File(updateDir, "KotoJP-update.apk.part")
-        val finalFile = File(updateDir, "KotoJP-update.apk")
 
         val conn = openAllowlistedHttpsGet(
             startUrl = update.downloadUrl,

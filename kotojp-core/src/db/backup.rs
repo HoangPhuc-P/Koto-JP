@@ -1,15 +1,27 @@
 use super::{
-    is_syncable_setting, map_srs_card_row, now_unix_ms, now_unix_sec, Database, SYNCABLE_SETTINGS,
+    is_syncable_setting, now_unix_ms, now_unix_sec, reading::better_reading_score, Database,
+    SYNCABLE_SETTINGS,
 };
 use crate::error::KotoJpError;
-use crate::models::{
-    BackupImportResult, CloudSyncOutcome, CustomVocabRecord, SrsCardRecord, UserNoteRecord,
-};
+use crate::models::{BackupImportResult, CloudSyncOutcome, CustomVocabRecord, UserNoteRecord};
 use crate::sync;
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
 
 const MAX_BACKUP_JSON_BYTES: usize = 32 * 1024 * 1024;
+const BACKUP_FORMAT_VERSION: i32 = 2;
+const KNOWN_BACKUP_KEYS: &[&str] = &[
+    "cards",
+    "custom_vocab",
+    "review_logs",
+    "grammar_cards",
+    "grammar_progress",
+    "grammar_srs",
+    "grammar_review_logs",
+    "reading_progress",
+    "settings",
+    "user_notes",
+];
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -89,14 +101,41 @@ type V42BackupItems = (
     Vec<BackupReadingProgress>,
 );
 
+type LocalCardMeta = (i64, i32, i32, i32, i64, i64, i64, f64);
+
+/// Internal backup card schema mirroring `SrsCardRecord` plus `mastered_updated_at`
+/// so the UniFFI `SrsCardRecord` ABI remains 100% frozen while supporting LWW un-master sync.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct BackupCard {
+    vocab_id: String,
+    state: i32,
+    stability: f64,
+    difficulty: f64,
+    elapsed_days: i32,
+    scheduled_days: i32,
+    reps: i32,
+    lapses: i32,
+    due_at: i64,
+    last_review: i64,
+    is_favorite: bool,
+    is_mastered: bool,
+    updated_at: i64,
+    #[serde(default)]
+    favorite_updated_at: i64,
+    #[serde(default)]
+    mastered_updated_at: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct BackupPayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    format_version: Option<i32>,
     #[serde(default)]
     device_id: String,
     #[serde(default)]
     exported_at: i64,
     #[serde(default)]
-    cards: Vec<SrsCardRecord>,
+    cards: Vec<BackupCard>,
     #[serde(default)]
     review_logs: Vec<BackupReviewLog>,
     #[serde(default)]
@@ -115,7 +154,7 @@ struct BackupPayload {
     reading_progress: Vec<BackupReadingProgress>,
 }
 
-fn sanitize_card(c: &SrsCardRecord) -> SrsCardRecord {
+fn sanitize_card(c: &BackupCard) -> BackupCard {
     let stability = if c.stability.is_finite() {
         c.stability.clamp(0.0, 36_500.0)
     } else {
@@ -126,7 +165,7 @@ fn sanitize_card(c: &SrsCardRecord) -> SrsCardRecord {
     } else {
         0.0
     };
-    SrsCardRecord {
+    BackupCard {
         vocab_id: c.vocab_id.clone(),
         state: c.state.clamp(0, 3),
         stability,
@@ -141,6 +180,7 @@ fn sanitize_card(c: &SrsCardRecord) -> SrsCardRecord {
         is_mastered: c.is_mastered,
         updated_at: c.updated_at.max(0),
         favorite_updated_at: c.favorite_updated_at.max(0),
+        mastered_updated_at: c.mastered_updated_at.max(0),
     }
 }
 
@@ -219,8 +259,8 @@ impl Database {
         }
         for vid in &prog.mastered {
             let n = tx.execute(
-                "INSERT INTO srs_cards (vocab_id, state, stability, difficulty, scheduled_days, reps, due_at, last_review, is_mastered, updated_at)
-                 VALUES (?1, 2, 21.0, 5.0, 21, 1, ?2, ?3, 1, ?4)
+                "INSERT INTO srs_cards (vocab_id, state, stability, difficulty, scheduled_days, reps, due_at, last_review, is_mastered, updated_at, mastered_updated_at)
+                 VALUES (?1, 2, 21.0, 5.0, 21, 1, ?2, ?3, 1, ?4, ?4)
                  ON CONFLICT(vocab_id) DO UPDATE SET
                     is_mastered = 1,
                     state = CASE WHEN srs_cards.state = 0 THEN 2 ELSE srs_cards.state END,
@@ -230,7 +270,8 @@ impl Database {
                     reps = CASE WHEN srs_cards.reps = 0 THEN 1 ELSE srs_cards.reps END,
                     last_review = CASE WHEN srs_cards.last_review = 0 THEN excluded.last_review ELSE srs_cards.last_review END,
                     due_at = CASE WHEN srs_cards.due_at = 0 THEN excluded.due_at ELSE srs_cards.due_at END,
-                    updated_at = MAX(srs_cards.updated_at, excluded.updated_at)",
+                    updated_at = MAX(srs_cards.updated_at, excluded.updated_at),
+                    mastered_updated_at = MAX(srs_cards.mastered_updated_at, excluded.mastered_updated_at)",
                 params![vid, now_s + 21 * 86_400, now_s, now_m],
             )?;
             updated += n as i32;
@@ -248,10 +289,28 @@ impl Database {
             let mut stmt = self.conn.prepare(
                 "SELECT vocab_id, state, stability, difficulty, elapsed_days, scheduled_days,
                         reps, lapses, due_at, last_review, is_favorite, is_mastered, updated_at,
-                        favorite_updated_at
+                        COALESCE(favorite_updated_at, 0), COALESCE(mastered_updated_at, 0)
                  FROM srs_cards",
             )?;
-            let rows = stmt.query_map([], map_srs_card_row)?;
+            let rows = stmt.query_map([], |r| {
+                Ok(BackupCard {
+                    vocab_id: r.get(0)?,
+                    state: r.get(1)?,
+                    stability: r.get(2)?,
+                    difficulty: r.get(3)?,
+                    elapsed_days: r.get(4)?,
+                    scheduled_days: r.get(5)?,
+                    reps: r.get(6)?,
+                    lapses: r.get(7)?,
+                    due_at: r.get(8)?,
+                    last_review: r.get(9)?,
+                    is_favorite: r.get::<_, i32>(10)? != 0,
+                    is_mastered: r.get::<_, i32>(11)? != 0,
+                    updated_at: r.get(12)?,
+                    favorite_updated_at: r.get(13)?,
+                    mastered_updated_at: r.get(14)?,
+                })
+            })?;
             for r in rows {
                 cards.push(r?);
             }
@@ -309,6 +368,7 @@ impl Database {
         let (grammar_srs, grammar_review_logs, reading_progress) =
             self.export_v42_backup_items()?;
         let payload = BackupPayload {
+            format_version: Some(BACKUP_FORMAT_VERSION),
             device_id,
             exported_at,
             cards,
@@ -395,9 +455,26 @@ impl Database {
             });
         }
         let clean = json_str.trim_start_matches('\u{FEFF}');
-        let payload: BackupPayload = serde_json::from_str(clean)?;
+        let raw_val: serde_json::Value = serde_json::from_str(clean)?;
+        let Some(obj) = raw_val.as_object() else {
+            return Err(KotoJpError::InvalidInput {
+                msg: "Tệp không phải bản sao lưu KotoJP hợp lệ.".into(),
+            });
+        };
+        let has_format_version = obj
+            .get("format_version")
+            .and_then(|v| v.as_i64())
+            .is_some_and(|n| n >= 1);
+        let has_known_section = KNOWN_BACKUP_KEYS.iter().any(|k| obj.contains_key(*k));
+        if !has_format_version && !has_known_section {
+            return Err(KotoJpError::InvalidInput {
+                msg: "Tệp không chứa dữ liệu sao lưu KotoJP hợp lệ.".into(),
+            });
+        }
+        let payload: BackupPayload = serde_json::from_value(raw_val)?;
 
         let tx = self.conn.unchecked_transaction()?;
+        let mut cards_merged = 0i32;
         let mut cards_updated = 0i32;
         let mut logs_added = 0i32;
         let mut settings_updated = 0i32;
@@ -406,10 +483,12 @@ impl Database {
             if raw_card.vocab_id.trim().is_empty() {
                 continue;
             }
+            cards_merged += 1;
             let c = sanitize_card(raw_card);
-            let local: Option<(i64, i32, i32, i64, i64, f64)> = tx
+            let local: Option<LocalCardMeta> = tx
                 .query_row(
-                    "SELECT updated_at, reps, is_favorite, last_review, COALESCE(favorite_updated_at, 0), stability
+                    "SELECT updated_at, reps, is_favorite, is_mastered, last_review,
+                            COALESCE(favorite_updated_at, 0), COALESCE(mastered_updated_at, 0), stability
                      FROM srs_cards WHERE vocab_id = ?1",
                     params![c.vocab_id],
                     |r| {
@@ -420,6 +499,8 @@ impl Database {
                             r.get(3)?,
                             r.get(4)?,
                             r.get(5)?,
+                            r.get(6)?,
+                            r.get(7)?,
                         ))
                     },
                 )
@@ -429,8 +510,8 @@ impl Database {
                 None => {
                     tx.execute(
                         "INSERT INTO srs_cards
-                         (vocab_id, state, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, due_at, last_review, is_favorite, is_mastered, updated_at, favorite_updated_at)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                         (vocab_id, state, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, due_at, last_review, is_favorite, is_mastered, updated_at, favorite_updated_at, mastered_updated_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
                         params![
                             c.vocab_id,
                             c.state,
@@ -446,6 +527,7 @@ impl Database {
                             if c.is_mastered { 1 } else { 0 },
                             c.updated_at,
                             c.favorite_updated_at,
+                            c.mastered_updated_at,
                         ],
                     )?;
                     cards_updated += 1;
@@ -454,11 +536,14 @@ impl Database {
                     local_ts,
                     local_reps,
                     local_fav_int,
+                    local_mastered_int,
                     local_last_review,
                     local_fav_ts,
+                    local_mastered_ts,
                     local_stability,
                 )) => {
                     let local_fav = local_fav_int != 0;
+                    let local_mastered = local_mastered_int != 0;
                     let (merged_fav, merged_fav_ts) =
                         if c.favorite_updated_at > 0 || local_fav_ts > 0 {
                             if c.favorite_updated_at > local_fav_ts {
@@ -478,6 +563,21 @@ impl Database {
                         srs_progress_key(local_reps, local_last_review, local_ts, local_stability);
                     let take_incoming_srs = incoming_key > local_key;
 
+                    let (merged_mastered, merged_mastered_ts) =
+                        if c.mastered_updated_at > 0 || local_mastered_ts > 0 {
+                            if c.mastered_updated_at > local_mastered_ts {
+                                (c.is_mastered, c.mastered_updated_at)
+                            } else if local_mastered_ts > c.mastered_updated_at {
+                                (local_mastered, local_mastered_ts)
+                            } else {
+                                (local_mastered || c.is_mastered, local_mastered_ts)
+                            }
+                        } else if take_incoming_srs {
+                            (c.is_mastered, 0)
+                        } else {
+                            (local_mastered, 0)
+                        };
+
                     if take_incoming_srs {
                         tx.execute(
                             "UPDATE srs_cards SET
@@ -493,7 +593,8 @@ impl Database {
                                is_favorite = ?11,
                                is_mastered = ?12,
                                updated_at = MAX(updated_at, ?13),
-                               favorite_updated_at = ?14
+                               favorite_updated_at = ?14,
+                               mastered_updated_at = ?15
                              WHERE vocab_id = ?1",
                             params![
                                 c.vocab_id,
@@ -507,16 +608,32 @@ impl Database {
                                 c.due_at,
                                 c.last_review,
                                 if merged_fav { 1 } else { 0 },
-                                if c.is_mastered { 1 } else { 0 },
+                                if merged_mastered { 1 } else { 0 },
                                 c.updated_at,
                                 merged_fav_ts,
+                                merged_mastered_ts,
                             ],
                         )?;
                         cards_updated += 1;
-                    } else if merged_fav != local_fav || merged_fav_ts != local_fav_ts {
+                    } else if merged_fav != local_fav
+                        || merged_fav_ts != local_fav_ts
+                        || merged_mastered != local_mastered
+                        || merged_mastered_ts != local_mastered_ts
+                    {
                         tx.execute(
-                            "UPDATE srs_cards SET is_favorite = ?2, favorite_updated_at = ?3 WHERE vocab_id = ?1",
-                            params![c.vocab_id, if merged_fav { 1 } else { 0 }, merged_fav_ts],
+                            "UPDATE srs_cards SET
+                               is_favorite = ?2,
+                               favorite_updated_at = ?3,
+                               is_mastered = ?4,
+                               mastered_updated_at = ?5
+                             WHERE vocab_id = ?1",
+                            params![
+                                c.vocab_id,
+                                if merged_fav { 1 } else { 0 },
+                                merged_fav_ts,
+                                if merged_mastered { 1 } else { 0 },
+                                merged_mastered_ts,
+                            ],
                         )?;
                         cards_updated += 1;
                     }
@@ -552,14 +669,20 @@ impl Database {
                 continue;
             }
             let incoming_ts = s.updated_at.max(0);
-            let local_ts: Option<i64> = tx
+            let local: Option<(String, i64)> = tx
                 .query_row(
-                    "SELECT updated_at FROM app_settings WHERE key = ?1",
+                    "SELECT value, updated_at FROM app_settings WHERE key = ?1",
                     params![s.key],
-                    |r| r.get(0),
+                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?;
-            if local_ts.map(|t| incoming_ts > t).unwrap_or(true) {
+            let should_write = match local {
+                None => true,
+                Some((local_val, local_ts)) => {
+                    incoming_ts > local_ts || (incoming_ts == local_ts && s.value > local_val)
+                }
+            };
+            if should_write {
                 tx.execute(
                     "INSERT INTO app_settings (key, value, updated_at) VALUES (?1, ?2, ?3)
                      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
@@ -586,7 +709,7 @@ impl Database {
         tx.commit()?;
         self.undo_stack.clear();
         let res = BackupImportResult {
-            cards_merged: payload.cards.len() as i32,
+            cards_merged,
             cards_updated: cards_updated + ext_updated,
             logs_added: logs_added + grammar_logs_added,
             settings_updated,
@@ -999,8 +1122,8 @@ impl Database {
             if rid.is_empty() {
                 continue;
             }
-            let best_score = rp.best_score.max(0);
             let total_questions = rp.total_questions.max(0);
+            let best_score = rp.best_score.clamp(0, total_questions);
             let attempts = rp.attempts.max(0);
             let completed_at = rp.completed_at.max(0);
             let updated_at = rp.updated_at.max(0);
@@ -1032,8 +1155,8 @@ impl Database {
                     reading_merged += 1;
                 }
                 Some((l_best, l_tot, l_att, l_comp, l_ts)) => {
-                    let m_best = l_best.max(best_score);
-                    let m_tot = l_tot.max(total_questions);
+                    let (m_best, m_tot) =
+                        better_reading_score(l_best, l_tot, best_score, total_questions);
                     let m_att = l_att.max(attempts);
                     let m_comp = l_comp.max(completed_at);
                     let m_ts = l_ts.max(updated_at);

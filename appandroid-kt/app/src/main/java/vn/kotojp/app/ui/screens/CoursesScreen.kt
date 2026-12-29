@@ -1,5 +1,6 @@
 package vn.kotojp.app.ui.screens
 
+import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -48,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import uniffi.kotojp_core.GrammarCardEntry
 import uniffi.kotojp_core.KanaItem
 import uniffi.kotojp_core.QuizQuestion
@@ -117,12 +120,14 @@ fun CoursesScreen(
     var subTab by rememberSaveable { mutableIntStateOf(initialSubTab.coerceIn(0, 3)) }
     var levelFilter by rememberSaveable { mutableStateOf("") }
     var grammarQuery by rememberSaveable { mutableStateOf("") }
-    var showGrammarQuiz by remember { mutableStateOf(false) }
-    var showGrammarSrs by remember { mutableStateOf(false) }
-    var selectedReadingId by remember { mutableStateOf<String?>(null) }
+    var showGrammarQuiz by rememberSaveable { mutableStateOf(false) }
+    var showGrammarSrs by rememberSaveable { mutableStateOf(false) }
+    var selectedReadingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var lastHandledNavNonce by rememberSaveable { mutableIntStateOf(0) }
 
     LaunchedEffect(navNonce) {
-        if (navNonce > 0) {
+        if (navNonce > lastHandledNavNonce) {
+            lastHandledNavNonce = navNonce
             subTab = initialSubTab.coerceIn(0, 3)
             if (subTab == 1) onSearchGrammar(grammarQuery, levelFilter)
             if (subTab == 2) onLoadReadingPassages(levelFilter)
@@ -966,15 +971,22 @@ private fun GrammarQuizSheet(
     var quizMode by remember { mutableStateOf("meaning") }
     var loading by remember { mutableStateOf(true) }
     var questions by remember { mutableStateOf<List<QuizQuestion>>(emptyList()) }
-    var idx by remember(nonce, quizMode) { mutableIntStateOf(0) }
-    var score by remember(nonce, quizMode) { mutableIntStateOf(0) }
-    var selectedIdx by remember(nonce, quizMode) { mutableIntStateOf(-1) }
+    var idx by remember(levelFilter, nonce, quizMode) { mutableIntStateOf(0) }
+    var score by remember(levelFilter, nonce, quizMode) { mutableIntStateOf(0) }
+    var selectedIdx by remember(levelFilter, nonce, quizMode) { mutableIntStateOf(-1) }
     val kotoColors = LocalKotoColors.current
 
     LaunchedEffect(levelFilter, nonce, quizMode) {
         loading = true
-        questions = onGenerate(levelFilter, 10, quizMode)
-        loading = false
+        try {
+            questions = onGenerate(levelFilter, 10, quizMode)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            questions = emptyList()
+        } finally {
+            loading = false
+        }
     }
 
     ModalBottomSheet(
@@ -1135,20 +1147,33 @@ private fun GrammarSrsReviewSheet(
     var cards by remember { mutableStateOf<List<GrammarCardEntry>>(emptyList()) }
     var idx by remember { mutableIntStateOf(0) }
     var flipped by remember { mutableStateOf(false) }
+    var submittingForIdx by remember { mutableIntStateOf(-1) }
+    var cardShownAtMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var preview by remember { mutableStateOf<SchedulePreview?>(null) }
     val kotoColors = LocalKotoColors.current
 
     LaunchedEffect(levelFilter) {
         loading = true
-        cards = onLoadDue(levelFilter)
-        idx = 0
-        flipped = false
-        loading = false
+        try {
+            cards = onLoadDue(levelFilter)
+            idx = 0
+            flipped = false
+            submittingForIdx = -1
+            cardShownAtMs = SystemClock.elapsedRealtime()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            cards = emptyList()
+        } finally {
+            loading = false
+        }
     }
 
     val current = cards.getOrNull(idx)
     LaunchedEffect(current?.entry?.id) {
         val gid = current?.entry?.id
+        submittingForIdx = -1
+        cardShownAtMs = SystemClock.elapsedRealtime()
         preview = if (gid != null) onPreview(gid) else null
     }
 
@@ -1234,7 +1259,10 @@ private fun GrammarSrsReviewSheet(
                             ratings.forEach { (rating, label, sub) ->
                                 OutlinedButton(
                                     onClick = {
-                                        onSubmitReview(g.id, rating, 3_000L)
+                                        if (!flipped || submittingForIdx == idx) return@OutlinedButton
+                                        submittingForIdx = idx
+                                        val elapsed = (SystemClock.elapsedRealtime() - cardShownAtMs).coerceIn(200L, 120_000L)
+                                        onSubmitReview(g.id, rating, elapsed)
                                         idx += 1
                                         flipped = false
                                     },
@@ -1277,10 +1305,17 @@ private fun ReadingDetailSheet(
 
     LaunchedEffect(readingId) {
         loading = true
-        detail = onLoad(readingId)
-        answers = emptyMap()
-        submitted = false
-        loading = false
+        try {
+            detail = onLoad(readingId)
+            answers = emptyMap()
+            submitted = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            detail = null
+        } finally {
+            loading = false
+        }
     }
 
     ModalBottomSheet(
@@ -1430,6 +1465,7 @@ private fun ReadingDetailSheet(
                                 submitted = true
                                 onSubmit(d.id, score, d.questions.size)
                             },
+                            enabled = answers.size >= d.questions.size,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         ) {
                             Text("Chấm điểm bài đọc")

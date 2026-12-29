@@ -1,8 +1,8 @@
 use crate::app::KotoAppView;
 use crate::assets::{FONT_JP_FAMILY, FONT_UI_FAMILY, icons};
 use crate::components::{
-    ButtonVariant, koto_badge, koto_button, koto_card, koto_chip, koto_progress_bar,
-    koto_soft_card, svg_icon,
+    ButtonVariant, koto_badge, koto_button, koto_card, koto_chip, koto_furigana,
+    koto_progress_bar, koto_soft_card, svg_icon,
 };
 use crate::state::CoursesSubTab;
 use crate::theme::KotoTheme;
@@ -1035,6 +1035,50 @@ fn render_grammar_srs_panel(
         .into_any_element()
 }
 
+fn parse_bracket_furigana(text: &str) -> Vec<kotojp_core::models::RubySegment> {
+    let mut segs = Vec::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    let mut plain = String::new();
+    let is_kanji = |c: char| ('\u{4E00}'..='\u{9FFF}').contains(&c) || c == '々';
+    while i < chars.len() {
+        if chars[i] == '['
+            && let Some(close) = chars[i + 1..].iter().position(|&c| c == ']')
+        {
+            let ruby: String = chars[i + 1..i + 1 + close].iter().collect();
+            let plain_chars: Vec<char> = plain.chars().collect();
+            let mut k_start = plain_chars.len();
+            while k_start > 0 && is_kanji(plain_chars[k_start - 1]) {
+                k_start -= 1;
+            }
+            if k_start < plain_chars.len() && !ruby.is_empty() {
+                if k_start > 0 {
+                    segs.push(kotojp_core::models::RubySegment {
+                        base: plain_chars[..k_start].iter().collect(),
+                        ruby: None,
+                    });
+                }
+                segs.push(kotojp_core::models::RubySegment {
+                    base: plain_chars[k_start..].iter().collect(),
+                    ruby: Some(ruby),
+                });
+                plain.clear();
+                i = i + 1 + close + 1;
+                continue;
+            }
+        }
+        plain.push(chars[i]);
+        i += 1;
+    }
+    if !plain.is_empty() {
+        segs.push(kotojp_core::models::RubySegment {
+            base: plain,
+            ruby: None,
+        });
+    }
+    segs
+}
+
 fn render_reading_tab(
     app: &KotoAppView,
     root: gpui::Div,
@@ -1168,12 +1212,22 @@ fn render_reading_tab(
             )
             .child(
                 koto_soft_card(theme.surface_var, theme.border).child(
-                    div()
-                        .font_family(FONT_JP_FAMILY)
-                        .text_size(px(16.0))
-                        .line_height(px(27.0))
-                        .text_color(theme.text_primary)
-                        .child(passage_text),
+                    if show_furi && detail.passage_furigana.contains('[') {
+                        let mut lines = div().flex().flex_col().gap(px(8.0));
+                        for line in passage_text.split('\n') {
+                            let segs = parse_bracket_furigana(line);
+                            lines = lines.child(koto_furigana(&segs, 16.0, 10.5, theme));
+                        }
+                        lines.into_any_element()
+                    } else {
+                        div()
+                            .font_family(FONT_JP_FAMILY)
+                            .text_size(px(16.0))
+                            .line_height(px(27.0))
+                            .text_color(theme.text_primary)
+                            .child(passage_text)
+                            .into_any_element()
+                    },
                 ),
             );
 
@@ -1202,8 +1256,8 @@ fn render_reading_tab(
                         false,
                         theme,
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.state.open_quick_lookup(Some(w.clone()));
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_spotlight_ui(Some(w.clone()), window, cx);
                         cx.notify();
                     })),
                 );

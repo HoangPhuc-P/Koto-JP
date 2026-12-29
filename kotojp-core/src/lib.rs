@@ -24,9 +24,9 @@ use std::sync::{Arc, Mutex};
 uniffi::setup_scaffolding!();
 
 /// Single canonical dataset version shared by Windows, macOS, Android, and iOS.
-pub const VOCAB_DATASET_VERSION: &str = "2026-12-27-v4.2.0-n5-n1-clean-gz";
+pub const VOCAB_DATASET_VERSION: &str = "2026-12-29-v4.3.0-n5-n1-clean-gz";
 /// Offline extended Vietnamese dictionary + Jōyō KanjiVG pack version.
-pub const DICT_PACK_VERSION: &str = "2026-12-27-jmdict-vi-23k-kvg-v42";
+pub const DICT_PACK_VERSION: &str = "2026-12-29-cleanroom-vi-23k-kvg-v43";
 /// Offline Vietnamese JLPT N5–N1 grammar pack version.
 pub const GRAMMAR_PACK_VERSION: &str = "2026-12-27-grammar-vi-450-v42";
 /// Offline Vietnamese JLPT N5–N1 reading comprehension (Dokkai) pack version.
@@ -54,26 +54,33 @@ pub fn reading_pack_version() -> String {
 
 #[uniffi::export]
 pub fn third_party_licenses_text() -> String {
-    r#"KotoJP v4.2.0 — Ghi nhận bản quyền & Giấy phép nguồn mở (Third-Party Licenses)
+    format!(
+        r#"KotoJP v{version} — Ghi nhận bản quyền & Giấy phép nguồn mở (Third-Party Licenses)
 
-1. Thuật toán & Giao diện
+1. Thuật toán, Giao diện & Thư viện nền tảng
 - FSRS v5 (Free Spaced Repetition Scheduler) — Giấy phép MIT.
 - Be Vietnam Pro & Noto Sans JP — Giấy phép SIL Open Font License 1.1 (OFL-1.1).
 - Lucide Icons — Giấy phép ISC.
+- uniffi — Giấy phép MPL-2.0.
+- gpui — Giấy phép Apache-2.0.
+- rodio / symphonia / dwrote — Giấy phép MPL-2.0.
+- jna — Giấy phép LGPL-2.1 OR Apache-2.0.
 
 2. Dữ liệu tiếng Nhật & Từ điển nguồn mở
-- JMdict & KANJIDIC2 (EDRDG — Electronic Dictionary Research and Development Group) — Giấy phép CC-BY-SA 4.0.
-- KanjiVG (Ulrich Apel — Dữ liệu nét vẽ SVG chuẩn 109×109) — Giấy phép CC-BY-SA 3.0.
-- Kanjium (Dữ liệu trọng âm Pitch Accent) — Giấy phép CC-BY-SA 4.0.
-- Tatoeba (Kho câu ví dụ song ngữ) — Giấy phép CC BY 2.0 FR.
-- elzup / meiiie / KanjiDictVN — Giấy phép MIT.
-- orme-jp — Giấy phép CC-BY-SA 4.0.
+- JMdict & KANJIDIC2 (EDRDG — Electronic Dictionary Research and Development Group) — Giấy phép CC-BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+- KanjiVG (Ulrich Apel — Dữ liệu nét vẽ SVG chuẩn 109×109) — Giấy phép CC-BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/).
+- Kanjium (Dữ liệu trọng âm Pitch Accent) — Giấy phép CC-BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+- orme-jp — Giấy phép CC-BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+- Tatoeba (Kho câu ví dụ song ngữ) — Giấy phép CC BY 2.0 FR (https://creativecommons.org/licenses/by/2.0/fr/).
+- elzup — Giấy phép MIT.
+- meiiie/hoc-tieng-nhat (`neko_kanji`) — Giấy phép MIT.
+- trungnt2910/KanjiDictVN (`kanjidic_vn`) — Giấy phép MIT.
 
-3. Ghi chú nguồn nghĩa tiếng Việt & Chế độ thuần nguồn mở
-- Gói từ điển mở rộng mặc định (23.000 mục từ) có kết hợp bổ sung nghĩa tiếng Việt từ cộng đồng JDict và JaViDic để nâng cao độ phủ tra cứu ngoại tuyến cho người Việt.
-- Nhà phát triển hoặc tổ chức muốn tạo bản dựng chỉ sử dụng các nguồn có giấy phép mở chuẩn (MIT / CC-BY-SA / CC-BY) có thể chạy script đóng gói với cờ `--strict-open-license` (loại bỏ hoàn toàn JDict/JaViDic).
-- Bộ bài đọc hiểu Dokkai (50 bài N5–N1) và 450 mẫu ngữ pháp tiếng Việt được biên soạn gốc cho KotoJP."#
-        .to_string()
+3. Nội dung biên soạn gốc bởi KotoJP & Chế độ thuần nguồn mở (MIT)
+- Gói nghĩa & câu ví dụ tiếng Việt `kotojp-cleanroom` (`data/cleanroom_vi_overrides.json.gz`, 14.176 mục từ), 450 mẫu ngữ pháp và 50 bài đọc hiểu Dokkai (N5–N1) là nội dung do KotoJP biên soạn gốc theo giấy phép MIT.
+- Gói từ điển mặc định (23.000 mục từ) đạt độ phủ 100% nghĩa tiếng Việt và 100% câu ví dụ JP–VI hoàn toàn từ các nguồn giấy phép rõ ràng (chế độ `--strict-open-license` hiện là mặc định; không còn nguồn có điều khoản không rõ ràng)."#,
+        version = env!("CARGO_PKG_VERSION")
+    )
 }
 
 #[uniffi::export]

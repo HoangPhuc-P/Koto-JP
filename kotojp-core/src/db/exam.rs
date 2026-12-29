@@ -311,7 +311,7 @@ impl Database {
                 pool.iter().filter(|v| v.id != target.id).collect();
             distractors.shuffle(rng);
 
-            let (audio_text, prompt, correct_str, opts_opt, explanation_vi) = if use_sentence {
+            let (audio_text, prompt, opts_opt, explanation_vi) = if use_sentence {
                 let opts = build_unique_options(
                     &target.example_vi,
                     distractors.iter().map(|d| d.example_vi.as_str()),
@@ -320,7 +320,6 @@ impl Database {
                 (
                     target.example_jp.clone(),
                     "Nghe câu tiếng Nhật và chọn nghĩa tiếng Việt đúng:".to_string(),
-                    target.example_vi.clone(),
                     opts,
                     format!(
                         "{} ({}) — {}",
@@ -341,7 +340,6 @@ impl Database {
                 (
                     audio,
                     "Nghe phát âm và chọn nghĩa đúng:".to_string(),
-                    target.meaning.clone(),
                     opts,
                     format!(
                         "{} ({}) — {}",
@@ -353,7 +351,6 @@ impl Database {
             let Some((options, correct_index)) = opts_opt else {
                 continue;
             };
-            let _ = correct_str;
             let idx = out.len() + 1;
             out.push(ExamQuestion {
                 id: format!("choukai_{idx}"),

@@ -54,8 +54,9 @@ pub fn render_practice(
                     && this.state.quiz_mode == "listening"
                     && let Some(q) = this.state.quiz_questions.get(this.state.quiz_index)
                 {
-                    this.platform.speak_japanese(&q.prompt, 1.0);
+                    this.platform.speak_japanese(&q.prompt, this.state.quiz_audio_rate);
                 }
+                this.sync_quiz_audio_loop(cx);
                 cx.notify();
             })),
         );
@@ -75,9 +76,11 @@ pub fn render_practice(
                     app.state.practice_level_filter == code_str,
                     theme,
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
                     this.state
                         .set_practice_level_filter(code_str, Some(this.platform.as_ref()));
+                    this.clear_typing_input(window, cx);
+                    this.sync_quiz_audio_loop(cx);
                     cx.notify();
                 })),
             );
@@ -101,7 +104,7 @@ pub(super) fn render_lesson_dropdown(
     app: &KotoAppView,
     theme: &KotoTheme,
     cx: &mut Context<KotoAppView>,
-    on_select: impl Fn(&mut KotoAppView, i32) + 'static + Copy,
+    on_select: impl Fn(&mut KotoAppView, i32, &mut Window, &mut Context<KotoAppView>) + 'static + Copy,
 ) -> AnyElement {
     let mut list = div()
         .w_full()
@@ -126,8 +129,8 @@ pub(super) fn render_lesson_dropdown(
             selected_lesson == -1,
             theme,
         )
-        .on_click(cx.listener(move |this, _, _, cx| {
-            on_select(this, -1);
+        .on_click(cx.listener(move |this, _, window, cx| {
+            on_select(this, -1, window, cx);
             cx.notify();
         })),
     );
@@ -159,8 +162,8 @@ pub(super) fn render_lesson_dropdown(
                     selected_lesson == lid,
                     theme,
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    on_select(this, lid);
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    on_select(this, lid, window, cx);
                     cx.notify();
                 })),
             );
@@ -205,8 +208,8 @@ pub(super) fn render_lesson_dropdown(
                             selected_lesson == 0,
                             theme,
                         )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            on_select(this, 0);
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            on_select(this, 0, window, cx);
                             cx.notify();
                         })),
                     ),

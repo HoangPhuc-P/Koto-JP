@@ -1,0 +1,19 @@
+{
+  "strictOpenLicense": true,
+  "packSha256": "9e50c0da2893acad1e6cdc36962a8519a81e577cc1e4d866f6bc62c7f59fa4c0",
+  "entryCount": 7115,
+  "entries": {
+    "curated_n3": 807,
+    "meiiie/Tatoeba": 6308
+  },
+  "hanvietMap": {
+    "hanviet_overrides": 164,
+    "kanjidic_vn": 7471,
+    "neko_kanji": 2373
+  },
+  "hanvietCharRefs": {
+    "hanviet_overrides": 1684,
+    "kanjidic_vn": 1,
+    "neko_kanji": 8959
+  }
+}

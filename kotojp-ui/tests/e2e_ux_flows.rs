@@ -713,7 +713,7 @@ fn flow_15_v5_audio_fallback_autobackup_anki_tsv_and_daily_update(cx: &mut TestA
                 .get_setting("audio_online_fallback".into())
                 .unwrap()
                 .as_deref(),
-            Some("true")
+            Some("1")
         );
         assert!(
             mock.online_tts_fallback_calls
@@ -960,7 +960,7 @@ fn flow_two_way_cloud_sync_audio_pack_and_advanced_srs(cx: &mut TestAppContext) 
                 .get_setting("advanced_srs_expanded".into())
                 .unwrap()
                 .as_deref(),
-            Some("true")
+            Some("1")
         );
 
         // 2-way Cloud Sync with passphrase (.kotojp.enc)

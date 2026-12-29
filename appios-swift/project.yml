@@ -10,8 +10,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "4.2.0"
-    CURRENT_PROJECT_VERSION: "15"
+    MARKETING_VERSION: "4.3.0"
+    CURRENT_PROJECT_VERSION: "16"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1,2"
@@ -33,6 +33,8 @@ targets:
       - path: Sources/Views
       - path: Sources/KotoJPCoreGenerated/kotojp_core.swift
       - path: Resources/Assets.xcassets
+      - path: Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: ../data/vocab_data.json.gz
         buildPhase: resources
       - path: ../data/dict_core.json.gz
@@ -79,6 +81,10 @@ targets:
     deploymentTarget: "16.0"
     sources:
       - path: Widget
+        excludes:
+          - PrivacyInfo.xcprivacy
+      - path: Widget/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: Resources/Assets.xcassets
     info:
       path: Resources/KotoJPWidgetInfo.plist

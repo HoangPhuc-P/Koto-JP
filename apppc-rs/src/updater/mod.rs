@@ -1,17 +1,17 @@
 mod apply;
-mod verify;
+pub(crate) mod verify;
 
 #[cfg(target_os = "macos")]
-use apply::check_disk_space;
+use apply::{check_disk_space, create_staging_dir};
 pub use apply::cleanup_old_update_artifacts;
 #[cfg(not(target_os = "macos"))]
 use apply::{
-    check_disk_space, extract_windows_zip_safe, is_parent_writable, run_preflight_self_test,
-    spawn_atomic_swap_helper,
+    check_disk_space, create_staging_dir, extract_windows_zip_safe, is_parent_writable,
+    run_preflight_self_test, spawn_atomic_swap_helper,
 };
 use verify::{
-    build_http_client, fetch_signed_manifest_and_sig, is_newer_version, validate_https_github_url,
-    verify_ed25519_signature,
+    build_http_client, fetch_signed_manifest_and_sig, is_newer_version, read_api_text_bounded,
+    validate_https_github_url, verify_ed25519_signature, verify_filename,
 };
 #[cfg(not(target_os = "macos"))]
 use verify::{verify_authenticode_if_current_signed, verify_pe_header};
@@ -37,6 +37,7 @@ pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const GITHUB_REPO: &str = env!("KOTOJP_GITHUB_REPO");
 pub const UPDATE_PUBLIC_KEY_B64: &str = env!("KOTOJP_UPDATE_PUBKEY");
 
+pub(super) const MAX_API_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 pub(super) const MAX_MANIFEST_BYTES: usize = 512 * 1024;
 pub(super) const MAX_SIG_BYTES: usize = 4 * 1024;
 pub(super) const MIN_FREE_SPACE_BYTES: u64 = 50 * 1024 * 1024;
@@ -102,28 +103,31 @@ pub struct VerifiedUpdate {
     pub download_url: String,
 }
 
-fn select_platform_asset(manifest: &ReleaseManifest) -> Result<&AssetManifest, String> {
-    #[cfg(target_os = "macos")]
-    {
-        #[cfg(target_arch = "aarch64")]
-        let chosen = manifest
+pub(super) fn select_platform_asset_for<'a>(
+    manifest: &'a ReleaseManifest,
+    os: &str,
+    arch: &str,
+) -> Result<&'a AssetManifest, String> {
+    match (os, arch) {
+        ("macos", "aarch64") => manifest
             .macos_arm64
             .as_ref()
-            .or(manifest.macos_dmg.as_ref());
-        #[cfg(not(target_arch = "aarch64"))]
-        let chosen = manifest
+            .ok_or_else(|| "Bản phát hành này chưa có gói cập nhật macOS Apple Silicon (arm64).".to_string()),
+        ("macos", "x86_64") => manifest
             .macos_dmg
             .as_ref()
-            .or(manifest.macos_arm64.as_ref());
-        chosen.ok_or_else(|| "Bản phát hành này chưa có gói cập nhật cho macOS.".to_string())
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        manifest
+            .ok_or_else(|| "Bản phát hành này chưa có gói cập nhật macOS Intel (x64).".to_string()),
+        ("macos", _) => Err("Kiến trúc macOS không được hỗ trợ.".to_string()),
+        ("windows", _) => manifest
             .windows
             .as_ref()
-            .ok_or_else(|| "Bản phát hành này chưa có gói cập nhật cho Windows.".to_string())
+            .ok_or_else(|| "Bản phát hành này chưa có gói cập nhật cho Windows.".to_string()),
+        _ => Err("Nền tảng này chưa hỗ trợ tự động cập nhật.".to_string()),
     }
+}
+
+fn select_platform_asset(manifest: &ReleaseManifest) -> Result<&AssetManifest, String> {
+    select_platform_asset_for(manifest, std::env::consts::OS, std::env::consts::ARCH)
 }
 
 #[derive(Debug, Deserialize)]
@@ -203,20 +207,11 @@ pub async fn check_for_update(state: &UpdaterState) -> Result<UpdateCheckResult,
     } else if !(200..300).contains(&status) {
         return Err("Không thể kiểm tra cập nhật lúc này. Vui lòng thử lại sau.".into());
     } else {
-        resp.text()
-            .await
-            .map_err(|_| "Không thể đọc thông tin cập nhật. Vui lòng thử lại.".to_string())?
+        read_api_text_bounded(resp).await?
     };
 
     let release: GithubReleasePayload = serde_json::from_str(&release_json_str)
         .map_err(|_| "Thông tin bản cập nhật không hợp lệ.".to_string())?;
-
-    if let Ok(mut guard) = state.inner.lock() {
-        if let Some(et) = new_etag {
-            guard.etag = Some(et);
-        }
-        guard.cached_release_json = Some(release_json_str);
-    }
 
     let (manifest_bytes, sig_bytes) =
         fetch_signed_manifest_and_sig(&client, &release, GITHUB_REPO).await?;
@@ -234,6 +229,7 @@ pub async fn check_for_update(state: &UpdaterState) -> Result<UpdateCheckResult,
     if !manifest.app.eq_ignore_ascii_case("KotoJP") {
         return Err("Bản cập nhật không thuộc ứng dụng KotoJP.".into());
     }
+
     if !manifest.repo.eq_ignore_ascii_case(GITHUB_REPO) {
         return Err("Nguồn bản cập nhật không hợp lệ.".into());
     }
@@ -255,6 +251,13 @@ pub async fn check_for_update(state: &UpdaterState) -> Result<UpdateCheckResult,
         .ok_or_else(|| "Chưa tìm thấy tệp cập nhật cho nền tảng này.".to_string())?;
     if release_asset.size != asset.size {
         return Err("Thông tin tệp cập nhật không đồng nhất. Vui lòng thử lại sau.".into());
+    }
+
+    if let Ok(mut guard) = state.inner.lock() {
+        if let Some(et) = new_etag {
+            guard.etag = Some(et);
+        }
+        guard.cached_release_json = Some(release_json_str);
     }
 
     let newer = is_newer_version(&manifest.version, CURRENT_VERSION)?;
@@ -356,21 +359,10 @@ pub async fn download_and_apply_update(
         return Err("Bạn đang sử dụng phiên bản mới nhất rồi.".into());
     }
 
-    // Reject any path separators or traversal segments in manifest filename (defense in depth).
-    if update.filename.is_empty()
-        || update.filename.contains('/')
-        || update.filename.contains('\\')
-        || update.filename.contains("..")
-    {
-        return Err("Tệp cập nhật không hợp lệ. Vui lòng thử lại sau.".into());
-    }
+    // Strict allowlist validation on manifest filename (defense in depth).
+    verify_filename(&update.filename)?;
 
-    let update_dir = std::env::temp_dir().join("kotojp-update");
-    if update_dir.exists() {
-        let _ = std::fs::remove_dir_all(&update_dir);
-    }
-    std::fs::create_dir_all(&update_dir)
-        .map_err(|e| format!("Không tạo được thư mục tạm cập nhật: {}", e))?;
+    let update_dir = create_staging_dir()?;
 
     check_disk_space(&update_dir, update.size)?;
     if let Ok(exe) = std::env::current_exe()
@@ -454,7 +446,7 @@ pub async fn download_and_apply_update(
         return Err("Tải bản cập nhật bị thiếu dữ liệu. Vui lòng thử lại.".into());
     }
 
-    let actual_sha = hex::encode(hasher.finalize());
+    let actual_sha = verify::hex_encode(&hasher.finalize());
     if actual_sha != update.sha256 {
         let _ = std::fs::remove_file(&part_path);
         return Err("Tệp tải về không an toàn hoặc bị lỗi. Đã hủy cài đặt.".into());
@@ -512,6 +504,18 @@ pub async fn download_and_apply_update(
                 (final_new_path, None)
             };
 
+        let current_exe = std::env::current_exe()
+            .map_err(|e| format!("Không xác định được đường dẫn ứng dụng hiện tại: {}", e))?;
+
+        let expected_signer_thumbprint =
+            match verify_authenticode_if_current_signed(&current_exe, &final_new_exe) {
+                Ok(tp) => tp,
+                Err(err) => {
+                    let _ = std::fs::remove_dir_all(&update_dir);
+                    return Err(err);
+                }
+            };
+
         emit_progress(
             &on_progress,
             "testing",
@@ -521,14 +525,6 @@ pub async fn download_and_apply_update(
         );
 
         if let Err(err) = run_preflight_self_test(&final_new_exe) {
-            let _ = std::fs::remove_dir_all(&update_dir);
-            return Err(err);
-        }
-
-        let current_exe = std::env::current_exe()
-            .map_err(|e| format!("Không xác định được đường dẫn ứng dụng hiện tại: {}", e))?;
-
-        if let Err(err) = verify_authenticode_if_current_signed(&current_exe, &final_new_exe) {
             let _ = std::fs::remove_dir_all(&update_dir);
             return Err(err);
         }
@@ -547,6 +543,8 @@ pub async fn download_and_apply_update(
             &current_exe,
             &final_new_exe,
             companion_dir.as_deref(),
+            &update.sha256,
+            expected_signer_thumbprint.as_deref(),
             needs_elevation,
         )?;
         if let Some(hook) = SHUTDOWN_HOOK.get() {

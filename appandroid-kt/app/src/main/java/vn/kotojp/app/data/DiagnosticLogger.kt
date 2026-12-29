@@ -2,14 +2,21 @@ package vn.kotojp.app.data
 
 import android.content.Context
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 object DiagnosticLogger {
     private const val MAX_LINES = 200
     private const val MAX_FILE_BYTES = 128 * 1024L
     private const val LOG_FILENAME = "kotojp-diagnostics.log"
+
+    private val tsFormatter: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
+    private val uriRe = Regex("""\b(content|file)://\S+""", RegexOption.IGNORE_CASE)
+    private val unixPathRe = Regex("""(?<!\w)/(?:data|storage|sdcard|mnt|emulated|Users|home)/\S+""")
+    private val winPathRe = Regex("""[A-Za-z]:\\Users\\[^\s\\]+[^\s]*""", RegexOption.IGNORE_CASE)
+    private val secretParamRe = Regex("""(?i)\b(key|pin|token|passphrase)=([^\s&]+)""")
 
     private val lock = Any()
     private val buffer = ArrayDeque<String>()
@@ -30,10 +37,19 @@ object DiagnosticLogger {
         }
     }
 
+    internal fun redact(message: String): String =
+        message
+            .replace('\n', ' ')
+            .replace('\r', ' ')
+            .replace(uriRe) { "${it.groupValues[1]}://<redacted>" }
+            .replace(unixPathRe, "<path>")
+            .replace(winPathRe, "<path>")
+            .replace(secretParamRe) { "${it.groupValues[1]}=<redacted>" }
+            .take(400)
+
     fun log(tag: String, message: String) {
-        val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-        // Sanitize line breaks to keep structured single-line diagnostic entries
-        val safeMsg = message.replace('\n', ' ').replace('\r', ' ').take(400)
+        val ts = LocalDateTime.now().format(tsFormatter)
+        val safeMsg = redact(message)
         val entry = "$ts [$tag] $safeMsg"
         synchronized(lock) {
             buffer.addLast(entry)

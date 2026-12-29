@@ -129,6 +129,17 @@ def _add_optional_asset(
     sums.append((sha, name))
 
 
+def _detect_macos_arch(macos_dmg: Path, explicit: str | None = None) -> str:
+    if explicit:
+        return explicit.strip()
+    low = macos_dmg.name.lower()
+    if "x86_64" in low or "amd64" in low or "x64" in low or "intel" in low:
+        return "x64"
+    if "universal" in low:
+        return "universal"
+    return "arm64"
+
+
 def build_manifest_and_sums(
     *,
     repo: str,
@@ -141,6 +152,7 @@ def build_manifest_and_sums(
     published_at: str | None = None,
     windows_installer: Path | None = None,
     macos_dmg: Path | None = None,
+    macos_arch: str | None = None,
     ios_ipa: Path | None = None,
 ) -> tuple[dict, list[tuple[str, str]]]:
     if not any((windows_file, android_file, windows_installer, macos_dmg, ios_ipa)):
@@ -207,7 +219,10 @@ def build_manifest_and_sums(
         key="macos_dmg",
         label="macOS DMG",
         asset_file=macos_dmg,
-        extra={"min_os": "macOS 13.0", "arch": "arm64"},
+        extra={
+            "min_os": "macOS 13.0",
+            "arch": _detect_macos_arch(macos_dmg, macos_arch) if macos_dmg is not None else "arm64",
+        },
     )
     _add_optional_asset(
         manifest=manifest,
@@ -257,6 +272,7 @@ def cmd_sign(args: argparse.Namespace) -> int:
         android_file=args.android_file,
         windows_installer=getattr(args, "windows_installer", None),
         macos_dmg=getattr(args, "macos_dmg", None),
+        macos_arch=getattr(args, "macos_arch", None),
         ios_ipa=getattr(args, "ios_ipa", None),
         release_notes=notes,
     )
@@ -424,6 +440,7 @@ def main() -> int:
     p_sign.add_argument("--android-file", type=Path, default=None)
     p_sign.add_argument("--windows-installer", type=Path, default=None)
     p_sign.add_argument("--macos-dmg", type=Path, default=None)
+    p_sign.add_argument("--macos-arch", default=None, choices=("arm64", "x64", "universal"))
     p_sign.add_argument("--ios-ipa", type=Path, default=None)
     p_sign.add_argument("--release-notes", default="")
     p_sign.add_argument("--release-notes-file", type=Path, default=None)

@@ -154,12 +154,14 @@ fn test_toggle_mastered_and_lesson_practice_cards() {
     assert!(v.difficulty > 0.0);
     assert!(v.reps >= 1);
 
-    // Unmaster cleanly resets to New so card re-enters queue
+    // Unmaster clears is_mastered while preserving FSRS scheduling state
     let m2 = db.toggle_mastered("vocab_18_01").unwrap();
     assert!(!m2);
     let v2 = db.get_vocab_by_id("vocab_18_01").unwrap().unwrap();
     assert!(!v2.is_mastered);
-    assert_eq!(v2.due_at, 0);
+    assert_eq!(v2.due_at, v.due_at);
+    assert_eq!(v2.reps, v.reps);
+    assert!((v2.stability - v.stability).abs() < 1e-6);
 
     // Free practice returns cards even if all are mastered
     let lesson1_cards = db.search_vocab("", 1, 0, 200).unwrap();
@@ -1600,11 +1602,11 @@ fn test_v5_consumer_syncable_settings_and_pack_versions() {
     // Dataset pack version constants
     assert_eq!(
         kotojp_core::vocab_dataset_version(),
-        "2026-12-27-v4.2.0-n5-n1-clean-gz"
+        "2026-12-29-v4.3.0-n5-n1-clean-gz"
     );
     assert_eq!(
         kotojp_core::dict_pack_version(),
-        "2026-12-27-jmdict-vi-23k-kvg-v42"
+        "2026-12-29-cleanroom-vi-23k-kvg-v43"
     );
     assert_eq!(
         kotojp_core::grammar_pack_version(),
@@ -2333,7 +2335,7 @@ fn cloud_two_way_merge_encryption_and_wrong_passphrase() {
         .merge_cloud_backup_and_export(None, Some("MatKhauBiMat2026!"))
         .unwrap();
     assert!(!out_a1.had_remote);
-    assert!(out_a1.merged_content.starts_with("KOTOENC1:"));
+    assert!(out_a1.merged_content.starts_with("KOTOENC2:"));
 
     // Missing passphrase or wrong passphrase must fail cleanly with Vietnamese error
     let err_missing = dev_b.merge_cloud_backup_and_export(Some(&out_a1.merged_content), None);
@@ -2536,4 +2538,336 @@ fn real_v42_packs_grammar_450_reading_50_and_exam() {
         );
         assert_eq!(f_exam.duration_secs, 2100);
     }
+}
+
+#[test]
+fn unmaster_preserves_fsrs_state_and_survives_sync() {
+    let mut dev_a = Database::open(":memory:").unwrap();
+    let mut dev_b = Database::open(":memory:").unwrap();
+    dev_a.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    dev_b.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+
+    let now = 1_700_000_000i64;
+    dev_a
+        .submit_review("vocab_18_01", ReviewRating::Good, 900, Some(now))
+        .unwrap();
+    dev_a
+        .submit_review("vocab_18_01", ReviewRating::Hard, 800, Some(now + 86_400))
+        .unwrap();
+    assert!(
+        !dev_a
+            .get_vocab_by_id("vocab_18_01")
+            .unwrap()
+            .unwrap()
+            .is_mastered
+    );
+    assert!(dev_a.toggle_mastered("vocab_18_01").unwrap());
+    let before = dev_a.get_vocab_by_id("vocab_18_01").unwrap().unwrap();
+    assert!(before.is_mastered && before.reps >= 2);
+
+    // Sync mastered state to B
+    let snap_mastered = dev_a.export_backup_json().unwrap();
+    assert!(snap_mastered.contains("\"format_version\": 2"));
+    dev_b.import_backup_json(&snap_mastered).unwrap();
+    assert!(
+        dev_b
+            .get_vocab_by_id("vocab_18_01")
+            .unwrap()
+            .unwrap()
+            .is_mastered
+    );
+
+    // Un-master on A after a tick -> FSRS state preserved
+    std::thread::sleep(std::time::Duration::from_millis(15));
+    assert!(!dev_a.toggle_mastered("vocab_18_01").unwrap());
+    let after_a = dev_a.get_vocab_by_id("vocab_18_01").unwrap().unwrap();
+    assert!(!after_a.is_mastered);
+    assert_eq!(after_a.reps, before.reps);
+    assert_eq!(after_a.due_at, before.due_at);
+    assert!((after_a.stability - before.stability).abs() < 1e-6);
+
+    // Sync un-master A -> B, then re-import older mastered snapshot -> must NOT resurrect mastered!
+    let snap_unmastered = dev_a.export_backup_json().unwrap();
+    dev_b.import_backup_json(&snap_unmastered).unwrap();
+    assert!(
+        !dev_b
+            .get_vocab_by_id("vocab_18_01")
+            .unwrap()
+            .unwrap()
+            .is_mastered
+    );
+    dev_b.import_backup_json(&snap_mastered).unwrap();
+    let final_b = dev_b.get_vocab_by_id("vocab_18_01").unwrap().unwrap();
+    assert!(
+        !final_b.is_mastered,
+        "older backup with reps >= 1 must not resurrect un-mastered state"
+    );
+    assert_eq!(final_b.reps, before.reps);
+}
+
+#[test]
+fn kotoenc2_roundtrip_and_kotoenc1_backward_compat() {
+    use aes_gcm::aead::{Aead, KeyInit, Payload};
+    use aes_gcm::{Aes256Gcm, Nonce};
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine as _;
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+
+    let payload = r#"{"format_version":2,"cards":[]}"#;
+    let pass = "KotoJp-Test-Pass-2026!";
+
+    // V2 round-trip
+    let enc_v2 = kotojp_core::sync::encrypt_backup_with_passphrase(payload, pass).unwrap();
+    assert!(enc_v2.starts_with("KOTOENC2:"));
+    assert!(kotojp_core::sync::is_encrypted_backup(&enc_v2));
+    assert_eq!(
+        kotojp_core::sync::decrypt_backup_with_passphrase(&enc_v2, pass).unwrap(),
+        payload
+    );
+    assert!(kotojp_core::sync::decrypt_backup_with_passphrase(&enc_v2, "wrong").is_err());
+
+    // Build a genuine legacy KOTOENC1 blob (20k SHA-256 rounds, kotojp-backup-enc-v1 AAD)
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+    encoder.write_all(payload.as_bytes()).unwrap();
+    let gz = encoder.finish().unwrap();
+    let salt = [7u8; 16];
+    let nonce = [3u8; 12];
+    let mut h = Sha256::new();
+    h.update(salt);
+    h.update(b":");
+    h.update(pass.as_bytes());
+    let mut key: [u8; 32] = h.finalize().into();
+    for round in 1..20_000u32 {
+        let mut hr = Sha256::new();
+        hr.update(key);
+        hr.update(salt);
+        hr.update(round.to_le_bytes());
+        key = hr.finalize().into();
+    }
+    let cipher = Aes256Gcm::new_from_slice(&key).unwrap();
+    let ct = cipher
+        .encrypt(
+            Nonce::from_slice(&nonce),
+            Payload {
+                msg: &gz,
+                aad: b"kotojp-backup-enc-v1",
+            },
+        )
+        .unwrap();
+    let mut blob = Vec::new();
+    blob.extend_from_slice(&salt);
+    blob.extend_from_slice(&nonce);
+    blob.extend_from_slice(&ct);
+    let legacy_v1 = format!("KOTOENC1:{}", STANDARD.encode(blob));
+
+    assert!(kotojp_core::sync::is_encrypted_backup(&legacy_v1));
+    assert_eq!(
+        kotojp_core::sync::decrypt_backup_with_passphrase(&legacy_v1, pass).unwrap(),
+        payload
+    );
+}
+
+#[test]
+fn empty_and_arbitrary_backup_json_rejected() {
+    let mut db = Database::open(":memory:").unwrap();
+    assert!(db.import_backup_json("{}").is_err());
+    assert!(db.import_backup_json(r#"{"foo":"bar"}"#).is_err());
+    assert!(db.import_backup_json("[]").is_err());
+
+    // Valid backup with empty card vocab_id must count only valid processed cards
+    let res = db
+        .import_backup_json(
+            r#"{"format_version":2,"cards":[{"vocab_id":"   ","state":0,"stability":0.0,"difficulty":0.0,"elapsed_days":0,"scheduled_days":0,"reps":0,"lapses":0,"due_at":0,"last_review":0,"is_favorite":false,"is_mastered":false,"updated_at":0},{"vocab_id":"v_ok","state":0,"stability":0.0,"difficulty":0.0,"elapsed_days":0,"scheduled_days":0,"reps":0,"lapses":0,"due_at":0,"last_review":0,"is_favorite":false,"is_mastered":false,"updated_at":1}]}"#,
+        )
+        .unwrap();
+    assert_eq!(res.cards_merged, 1);
+
+    // Settings tie-break at identical timestamp is deterministic (lexicographically greater wins)
+    let mut a = Database::open(":memory:").unwrap();
+    let mut b = Database::open(":memory:").unwrap();
+    let s1 = r#"{"format_version":2,"settings":[{"key":"daily_goal","value":"15","updated_at":1000}]}"#;
+    let s2 = r#"{"format_version":2,"settings":[{"key":"daily_goal","value":"30","updated_at":1000}]}"#;
+    a.import_backup_json(s1).unwrap();
+    a.import_backup_json(s2).unwrap();
+    b.import_backup_json(s2).unwrap();
+    b.import_backup_json(s1).unwrap();
+    assert_eq!(a.get_setting("daily_goal").unwrap(), b.get_setting("daily_goal").unwrap());
+    assert_eq!(a.get_setting("daily_goal").unwrap().as_deref(), Some("30"));
+}
+
+#[test]
+fn fsrs_same_day_good_cram_spam_capped() {
+    let now = 1_700_000_000i64;
+    let mut card = SrsCardRecord {
+        vocab_id: "c1".into(),
+        state: 2, // Review
+        stability: 10.0,
+        difficulty: 5.0,
+        elapsed_days: 0,
+        scheduled_days: 10,
+        reps: 3,
+        lapses: 0,
+        due_at: now + 10 * 86_400,
+        last_review: now,
+        is_favorite: false,
+        is_mastered: false,
+        updated_at: now * 1000,
+        favorite_updated_at: 0,
+    };
+    let start_s = card.stability;
+    for i in 1..=10 {
+        card = fsrs::schedule_review(&card, ReviewRating::Good, now + i * 60, (now + i * 60) * 1000);
+    }
+    assert!(
+        card.stability <= start_s,
+        "same-day Good cramming must not explode stability: start={start_s}, got={}",
+        card.stability
+    );
+}
+
+#[test]
+fn manual_mastered_preserved_on_hard_good_easy() {
+    let now = 1_700_000_000i64;
+    let card = SrsCardRecord {
+        vocab_id: "m1".into(),
+        state: 2,
+        stability: 5.0,
+        difficulty: 5.0,
+        elapsed_days: 5,
+        scheduled_days: 5,
+        reps: 2,
+        lapses: 0,
+        due_at: now,
+        last_review: now - 5 * 86_400,
+        is_favorite: false,
+        is_mastered: true,
+        updated_at: now * 1000,
+        favorite_updated_at: 0,
+    };
+    for rating in [ReviewRating::Hard, ReviewRating::Good, ReviewRating::Easy] {
+        let next = fsrs::schedule_review(&card, rating, now, now * 1000);
+        assert!(next.is_mastered, "{rating:?} must not clear manual is_mastered");
+    }
+    let lapsed = fsrs::schedule_review(&card, ReviewRating::Again, now, now * 1000);
+    assert!(!lapsed.is_mastered, "Again from Review must clear is_mastered");
+}
+
+#[test]
+fn conjugate_v5aru_vs_s_v5r_i_and_exact_tags() {
+    let honorific = kotojp_core::conjugate_word("いらっしゃる".into(), "いらっしゃる".into(), "v5aru".into());
+    assert!(honorific.iter().any(|r| r.form_name == "Lịch sự" && r.japanese == "いらっしゃいます"));
+    assert!(honorific.iter().any(|r| r.form_name == "Thể て" && r.japanese == "いらっしゃって"));
+
+    let ossharu = kotojp_core::conjugate_word("おっしゃる".into(), "おっしゃる".into(), "v5aru".into());
+    assert!(ossharu.iter().any(|r| r.form_name == "Lịch sự" && r.japanese == "おっしゃいます"));
+
+    let tassuru = kotojp_core::conjugate_word("達する".into(), "たっする".into(), "vs-s".into());
+    assert!(tassuru.iter().any(|r| r.form_name == "Ý chí" && r.japanese == "達しよう"));
+    assert!(!tassuru.iter().any(|r| r.japanese == "達できる"));
+
+    let aru = kotojp_core::conjugate_word("ある".into(), "ある".into(), "v5r-i".into());
+    assert!(aru.iter().any(|r| r.form_name == "Bị động" && r.japanese == "あられる"));
+
+    // Exact tag matching: `vs-c` must NOT be treated as generic `vs`
+    let vsc = kotojp_core::conjugate_word("愛す".into(), "あいす".into(), "vs-c".into());
+    assert!(vsc.is_empty());
+}
+
+#[test]
+fn furigana_mid_phrase_bracket_annotation() {
+    let segs = parse_furigana("法律〔法〕を守る", "ほうりつをまもる");
+    assert_eq!(segs[0].base, "法律");
+    assert_eq!(segs[0].ruby.as_deref(), Some("ほうりつ"));
+    assert!(segs.iter().any(|s| s.base == "〔法〕" && s.ruby.is_none()));
+    assert!(!segs
+        .iter()
+        .any(|s| s.ruby.as_deref() == Some("ほうりつをまもる")));
+}
+
+#[test]
+fn reading_progress_paired_merge_and_submit() {
+    let dev_a = Database::open(":memory:").unwrap();
+    let mut dev_b = Database::open(":memory:").unwrap();
+    dev_a.import_reading_pack_gzip(&sample_reading_pack_gz()).unwrap();
+    dev_b.import_reading_pack_gzip(&sample_reading_pack_gz()).unwrap();
+
+    // 2/2 (100%) beats 3/5 (60%) — must keep paired (2, 2), NEVER MAX(2,3)/MAX(2,5) = 3/5 or 2/5!
+    dev_a.submit_reading_result("read_n5_01", 2, 2, Some(1_700_000_000)).unwrap();
+    dev_a.submit_reading_result("read_n5_01", 3, 5, Some(1_700_000_100)).unwrap();
+    let summary_a = dev_a
+        .list_reading_passages("N5", 50)
+        .unwrap()
+        .into_iter()
+        .find(|p| p.id == "read_n5_01")
+        .unwrap();
+    assert_eq!((summary_a.best_score, summary_a.total_questions), (2, 2));
+
+    // Backup merge preserves paired (best_score, total_questions)
+    dev_b.submit_reading_result("read_n5_01", 3, 5, Some(1_700_000_050)).unwrap();
+    let snap_a = dev_a.export_backup_json().unwrap();
+    dev_b.import_backup_json(&snap_a).unwrap();
+    let summary_b = dev_b
+        .list_reading_passages("N5", 50)
+        .unwrap()
+        .into_iter()
+        .find(|p| p.id == "read_n5_01")
+        .unwrap();
+    assert_eq!((summary_b.best_score, summary_b.total_questions), (2, 2));
+}
+
+#[test]
+fn undo_last_review_deletes_ghost_srs_row() {
+    let mut db = Database::open(":memory:").unwrap();
+    // Review a card with NO prior srs_cards row (never existed before review)
+    db.submit_review("ghost_unseen", ReviewRating::Good, 500, Some(1_700_000_000))
+        .unwrap();
+    assert_eq!(db.undo_last_review().unwrap().as_deref(), Some("ghost_unseen"));
+    let exported: serde_json::Value =
+        serde_json::from_str(&db.export_backup_json().unwrap()).unwrap();
+    assert!(
+        exported["cards"].as_array().unwrap().is_empty(),
+        "undo on a previously unseen non-favorite non-mastered card must delete the ghost srs_cards row"
+    );
+
+    // Also review an imported vocab card whose prior row was a zeroed placeholder
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    db.submit_review("vocab_18_01", ReviewRating::Good, 500, Some(1_700_000_000))
+        .unwrap();
+    assert_eq!(db.undo_last_review().unwrap().as_deref(), Some("vocab_18_01"));
+    let exported2: serde_json::Value =
+        serde_json::from_str(&db.export_backup_json().unwrap()).unwrap();
+    assert!(
+        !exported2["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["vocab_id"].as_str() == Some("vocab_18_01")),
+        "undo must delete zeroed ghost row for imported card with no fav/mastered"
+    );
+}
+
+#[test]
+fn streak_freeze_no_instant_shield_refund_on_gap() {
+    let mut db = Database::open(":memory:").unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    let day0 = 1_700_050_000i64;
+    let day_sec = 86_400i64;
+
+    // Days 0..=12 (13 consecutive days): earn 1 shield at day 6, reach toward_shield=6 at day 12.
+    for d in 0..=12 {
+        db.submit_review("vocab_18_01", ReviewRating::Good, 500, Some(day0 + d * day_sec))
+            .unwrap();
+    }
+    let st12 = db.get_daily_plan_status(Some(day0 + 12 * day_sec)).unwrap();
+    assert_eq!(st12.streak_freezes, 1);
+
+    // Skip day 13 (freeze used), review on day 14: shield MUST NOT immediately refund on day 14!
+    db.submit_review("vocab_18_01", ReviewRating::Good, 500, Some(day0 + 14 * day_sec))
+        .unwrap();
+    let st14 = db.get_daily_plan_status(Some(day0 + 14 * day_sec)).unwrap();
+    assert_eq!(st14.streak_freezes, 0, "consumed shield must not auto-refund on recovery day");
+    assert!(st14.freeze_used_recently);
 }

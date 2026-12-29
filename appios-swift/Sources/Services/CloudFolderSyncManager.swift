@@ -25,8 +25,15 @@ enum CloudFolderSyncError: LocalizedError {
 final class CloudFolderSyncManager {
     static let plainBackupFilename = "kotojp-auto-backup.kotojp"
     static let encryptedBackupFilename = "kotojp-auto-backup.kotojp.enc"
+    static let maxBackupBytes = 32 * 1024 * 1024
+    static let encryptedMagicPrefixes = ["KOTOENC1:", "KOTOENC2:"]
     private static let bookmarkDefaultsKey = "kotojp.cloudSync.folderBookmark"
     private static let folderNameDefaultsKey = "kotojp.cloudSync.folderName"
+
+    static func isEncryptedBackupPayload(_ content: String) -> Bool {
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        return encryptedMagicPrefixes.contains { trimmed.hasPrefix($0) }
+    }
 
     private let defaults: UserDefaults
 
@@ -77,6 +84,12 @@ final class CloudFolderSyncManager {
             bookmarkDataIsStale: &isStale
         )
         if isStale {
+            guard url.startAccessingSecurityScopedResource() else {
+                throw CloudFolderSyncError.securityScopeDenied
+            }
+            defer {
+                url.stopAccessingSecurityScopedResource()
+            }
             let refreshed = try url.bookmarkData(
                 options: [],
                 includingResourceValuesForKeys: nil,
@@ -94,9 +107,10 @@ final class CloudFolderSyncManager {
     }
 
     /// Performs true 2-way sync:
-    /// 1. Reads existing `.kotojp.enc` or `.kotojp` from the folder (coordinated).
+    /// 1. Reads existing `.kotojp.enc` or `.kotojp` from the folder off `@MainActor` (coordinated, <= 32 MB).
     /// 2. Calls `merge` closure (which invokes `KotoJpCore.mergeCloudBackupAndExport`).
-    /// 3. Atomically writes the merged payload back via a `.tmp` file + move/replace.
+    /// 3. Atomically writes the merged payload back via a `.tmp` file + move/replace off `@MainActor`,
+    ///    and coordinates deletion of plaintext backup when encryption is enabled.
     func performTwoWaySync(
         passphrase: String?,
         merge: (String?) async throws -> CloudSyncOutcome
@@ -107,13 +121,31 @@ final class CloudFolderSyncManager {
         }
         defer { folderURL.stopAccessingSecurityScopedResource() }
 
-        let existingContent = try Self.readExistingBackup(in: folderURL)
+        let existingContent = try await Task.detached(priority: .userInitiated) {
+            try Self.readExistingBackup(in: folderURL)
+        }.value
+
+        let trimmedPass = passphrase?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if let existing = existingContent,
+           Self.isEncryptedBackupPayload(existing),
+           trimmedPass.isEmpty {
+            throw CloudFolderSyncError.ioFailure("Bản sao lưu trên thư mục đang được mã hóa. Vui lòng nhập mật khẩu để đồng bộ.")
+        }
+
         let outcome = try await merge(existingContent)
         let destName = Self.targetFilename(forPassphrase: passphrase)
-        try Self.writeAtomically(
-            content: outcome.mergedContent,
-            to: folderURL.appendingPathComponent(destName)
-        )
+        let destURL = folderURL.appendingPathComponent(destName)
+        let mergedContent = outcome.mergedContent
+        let plainURL = folderURL.appendingPathComponent(Self.plainBackupFilename)
+        let shouldDeletePlaintext = (destName == Self.encryptedBackupFilename)
+
+        try await Task.detached(priority: .userInitiated) {
+            try Self.writeAtomically(content: mergedContent, to: destURL)
+            if shouldDeletePlaintext {
+                Self.deleteFileCoordinatedIfExists(at: plainURL)
+            }
+        }.value
+
         return outcome
     }
 
@@ -121,12 +153,20 @@ final class CloudFolderSyncManager {
         let fm = FileManager.default
         let encURL = folderURL.appendingPathComponent(encryptedBackupFilename)
         let plainURL = folderURL.appendingPathComponent(plainBackupFilename)
+        let encPlaceholder = folderURL.appendingPathComponent(".\(encryptedBackupFilename).icloud")
+        let plainPlaceholder = folderURL.appendingPathComponent(".\(plainBackupFilename).icloud")
 
         let sourceURL: URL
         if fm.fileExists(atPath: encURL.path) {
             sourceURL = encURL
+        } else if fm.fileExists(atPath: encPlaceholder.path) {
+            try? fm.startDownloadingUbiquitousItem(at: encURL)
+            throw CloudFolderSyncError.ioFailure("Bản sao lưu mã hóa trên iCloud chưa tải về thiết bị. Vui lòng đợi vài giây rồi thử lại.")
         } else if fm.fileExists(atPath: plainURL.path) {
             sourceURL = plainURL
+        } else if fm.fileExists(atPath: plainPlaceholder.path) {
+            try? fm.startDownloadingUbiquitousItem(at: plainURL)
+            throw CloudFolderSyncError.ioFailure("Bản sao lưu trên iCloud chưa tải về thiết bị. Vui lòng đợi vài giây rồi thử lại.")
         } else {
             return nil
         }
@@ -136,7 +176,16 @@ final class CloudFolderSyncManager {
         let coordinator = NSFileCoordinator(filePresenter: nil)
         coordinator.coordinate(readingItemAt: sourceURL, options: [], error: &coordinatorError) { url in
             do {
+                let resourceValues = try url.resourceValues(forKeys: [.fileSizeKey])
+                if let fileSize = resourceValues.fileSize, fileSize > maxBackupBytes {
+                    readResult = .failure(CloudFolderSyncError.ioFailure("Tệp sao lưu vượt quá giới hạn an toàn (32 MB)."))
+                    return
+                }
                 let data = try Data(contentsOf: url)
+                guard data.count <= maxBackupBytes else {
+                    readResult = .failure(CloudFolderSyncError.ioFailure("Tệp sao lưu vượt quá giới hạn an toàn (32 MB)."))
+                    return
+                }
                 guard let text = String(data: data, encoding: .utf8) else {
                     readResult = .failure(CloudFolderSyncError.ioFailure("Tệp sao lưu không phải UTF-8 hợp lệ."))
                     return
@@ -177,5 +226,17 @@ final class CloudFolderSyncManager {
             throw CloudFolderSyncError.ioFailure(coordinatorError.localizedDescription)
         }
         try writeResult.get()
+    }
+
+    static func deleteFileCoordinatedIfExists(at fileURL: URL) {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: fileURL.path) else { return }
+        var coordinatorError: NSError?
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        coordinator.coordinate(writingItemAt: fileURL, options: .forDeleting, error: &coordinatorError) { targetURL in
+            if fm.fileExists(atPath: targetURL.path) {
+                try? fm.removeItem(at: targetURL)
+            }
+        }
     }
 }

@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,16 +48,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.kotojp_core.DictEntry
-import uniffi.kotojp_core.KotoJpCore
 import uniffi.kotojp_core.QuickLookupResult
 import vn.kotojp.app.data.KotoCoreInitializer
+import vn.kotojp.app.data.KotoCoreLease
 import vn.kotojp.app.ui.theme.KotoTheme
 import vn.kotojp.app.widget.KotoJpWidget
 import java.util.Locale
 
 class QuickLookupActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     @Volatile
-    private var core: KotoJpCore? = null
+    private var coreLease: KotoCoreLease? = null
     @Volatile
     private var destroyed = false
     private var tts: TextToSpeech? = null
@@ -75,32 +76,39 @@ class QuickLookupActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
 
         setContent {
-            var query by remember { mutableStateOf(initialText) }
+            var query by rememberSaveable { mutableStateOf(initialText) }
             var loading by remember { mutableStateOf(true) }
             var initError by remember { mutableStateOf<String?>(null) }
             var result by remember { mutableStateOf<QuickLookupResult?>(null) }
             var toast by remember { mutableStateOf("") }
             var dark by remember { mutableStateOf(false) }
-            var coreState by remember { mutableStateOf<KotoJpCore?>(null) }
+            var leaseState by remember { mutableStateOf<KotoCoreLease?>(null) }
             val scope = rememberCoroutineScope()
 
             LaunchedEffect(Unit) {
                 try {
-                    val (openedCore, isDark, initialRes) = withContext(Dispatchers.IO) {
-                        val opened = KotoCoreInitializer.openAndSeed(
+                    val (openedLease, isDark, initialRes) = withContext(Dispatchers.IO) {
+                        val lease = KotoCoreInitializer.openAndSeed(
                             context = this@QuickLookupActivity,
                             isCancelled = { destroyed }
                         )
-                        val d = opened.getSetting("theme_mode") == "dark"
-                        val r = opened.quickLookupFiltered(query, 0, -1, 12, 0)
-                        Triple(opened, d, r)
+                        try {
+                            val (d, r) = lease.withCore { core ->
+                                (core.getSetting("theme_mode") == "dark") to
+                                    core.quickLookupFiltered(query, 0, -1, 12, 0)
+                            }
+                            Triple(lease, d, r)
+                        } catch (t: Throwable) {
+                            runCatching { lease.close() }
+                            throw t
+                        }
                     }
                     if (destroyed) {
-                        runCatching { openedCore.close() }
+                        runCatching { openedLease.close() }
                         return@LaunchedEffect
                     }
-                    core = openedCore
-                    coreState = openedCore
+                    coreLease = openedLease
+                    leaseState = openedLease
                     dark = isDark
                     result = initialRes
                     loading = false
@@ -116,11 +124,15 @@ class QuickLookupActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 }
             }
 
-            LaunchedEffect(query, coreState) {
-                val c = coreState ?: return@LaunchedEffect
+            LaunchedEffect(query, leaseState) {
+                val lease = leaseState ?: return@LaunchedEffect
                 delay(120)
                 try {
-                    result = withContext(Dispatchers.IO) { c.quickLookupFiltered(query, 0, -1, 12, 0) }
+                    result = withContext(Dispatchers.IO) {
+                        lease.withCore { core ->
+                            core.quickLookupFiltered(query, 0, -1, 12, 0)
+                        }
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -142,7 +154,7 @@ class QuickLookupActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                         Text("Tra nhanh KotoJP", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         OutlinedTextField(
                             value = query,
-                            onValueChange = { query = it },
+                            onValueChange = { query = it.take(64) },
                             placeholder = { Text("Kanji, Kana, Romaji, Anh, Việt...") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
@@ -217,11 +229,13 @@ class QuickLookupActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                                                 }
                                                 if (!e.isInSrs) {
                                                     Button(onClick = {
-                                                        val c = core ?: return@Button
+                                                        val lease = coreLease ?: return@Button
                                                         scope.launch {
                                                             try {
                                                                 val updated = withContext(Dispatchers.IO) {
-                                                                    c.mineDictEntryToSrs(e.id)
+                                                                    lease.withCore { core ->
+                                                                        core.mineDictEntryToSrs(e.id)
+                                                                    }
                                                                     try {
                                                                         KotoJpWidget().updateAll(applicationContext)
                                                                     } catch (wEx: CancellationException) {
@@ -229,7 +243,9 @@ class QuickLookupActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                                                                     } catch (wEx: Exception) {
                                                                         runCatching { android.util.Log.w("QuickLookupActivity", "widget refresh failed", wEx) }
                                                                     }
-                                                                    c.quickLookupFiltered(query, 0, -1, 12, 0)
+                                                                    lease.withCore { core ->
+                                                                        core.quickLookupFiltered(query, 0, -1, 12, 0)
+                                                                    }
                                                                 }
                                                                 toast = "Đã thêm '${e.kanji}' vào thẻ ôn SRS!"
                                                                 result = updated
@@ -268,11 +284,11 @@ class QuickLookupActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         tts?.stop()
         tts?.shutdown()
         try {
-            core?.close()
+            coreLease?.close()
         } catch (e: Exception) {
-            runCatching { android.util.Log.w("QuickLookupActivity", "core close failed", e) }
+            runCatching { android.util.Log.w("QuickLookupActivity", "core lease release failed", e) }
         }
-        core = null
+        coreLease = null
         super.onDestroy()
     }
 }

@@ -95,16 +95,19 @@ internal fun QuizSubScreen(state: UiState, vm: KotoJpViewModel) {
 
     LaunchedEffect(mode, lessonFilter, levelFilter, reloadNonce) {
         loading = true
-        val loaded = vm.generateQuiz(lessonFilter, mode, 10, jlptLevel = levelFilter)
-        questions = loaded
-        idx = 0
-        score = 0
-        selectedIdx = -1
-        questionShownAt = SystemClock.elapsedRealtime()
-        loading = false
-        if (mode == "listening" && loaded.isNotEmpty()) {
-            hideListeningText = true
-            vm.speakWithRate(loaded[0].prompt, if (slowAudio) 0.75f else 1.0f)
+        try {
+            val loaded = vm.generateQuiz(lessonFilter, mode, 10, jlptLevel = levelFilter)
+            questions = loaded
+            idx = 0
+            score = 0
+            selectedIdx = -1
+            questionShownAt = SystemClock.elapsedRealtime()
+            if (mode == "listening" && loaded.isNotEmpty()) {
+                hideListeningText = true
+                vm.speakWithRate(loaded[0].prompt, if (slowAudio) 0.75f else 1.0f)
+            }
+        } finally {
+            loading = false
         }
     }
 
@@ -243,10 +246,11 @@ internal fun QuizSubScreen(state: UiState, vm: KotoJpViewModel) {
                             )
                             FilterChip(
                                 selected = !hideListeningText || answered,
+                                enabled = !answered,
                                 onClick = { hideListeningText = !hideListeningText },
                                 label = {
                                     Text(
-                                        if (hideListeningText && !answered) "Hiện chữ" else "Ẩn chữ",
+                                        if (answered) "Đã hiện chữ" else if (hideListeningText) "Hiện chữ" else "Ẩn chữ",
                                         maxLines = 1,
                                         softWrap = false
                                     )

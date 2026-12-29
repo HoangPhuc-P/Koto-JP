@@ -1,0 +1,17 @@
+{
+  "strictOpenLicense": true,
+  "packSha256": "8ea35bea3b08974d70d449461b2c4a00d7c38d80ae5aa3c191f30ad3b49c87a9",
+  "entryCount": 2136,
+  "overlayProvenance": "kotojp-cleanroom",
+  "hanviet": {
+    "hanviet_overrides": 164,
+    "kanjidic_vn": 69,
+    "neko_kanji": 1903
+  },
+  "meaningVi": {
+    "orme-jp": 2136
+  },
+  "strokePaths": {
+    "kanjivg": 2136
+  }
+}

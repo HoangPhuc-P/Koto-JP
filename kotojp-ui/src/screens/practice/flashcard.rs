@@ -89,8 +89,9 @@ pub(super) fn render_flashcard(
                                     )
                                     .build(window, cx)
                                 })
-                                .on_click(cx.listener(|this, _, _, cx| {
+                                .on_click(cx.listener(|this, _, window, cx| {
                                     this.state.undo_flashcard();
+                                    this.clear_typing_input(window, cx);
                                     cx.notify();
                                 }))
                                 .into_any_element()
@@ -111,13 +112,14 @@ pub(super) fn render_flashcard(
                                     theme,
                                 )
                                 .on_click(cx.listener(
-                                    |this, _, _, cx| {
+                                    |this, _, window, cx| {
                                         let f = this.state.fc_lesson_filter;
                                         if f > 0 {
                                             this.state.start_lesson_practice_session(f);
                                         } else {
                                             this.state.start_flashcard_session(f);
                                         }
+                                        this.clear_typing_input(window, cx);
                                         cx.notify();
                                     },
                                 )),
@@ -218,8 +220,9 @@ pub(super) fn render_flashcard(
                         gpui_component::tooltip::Tooltip::new("Quay lại thẻ trước (Phím Z)")
                             .build(window, cx)
                     })
-                    .on_click(cx.listener(|this, _, _, cx| {
+                    .on_click(cx.listener(|this, _, window, cx| {
                         this.state.undo_flashcard();
+                        this.clear_typing_input(window, cx);
                         cx.notify();
                     }))
                     .into_any_element()
@@ -256,8 +259,9 @@ pub(super) fn render_flashcard(
                         gpui_component::tooltip::Tooltip::new("Trộn ngẫu nhiên (Phím R)")
                             .build(window, cx)
                     })
-                    .on_click(cx.listener(|this, _, _, cx| {
+                    .on_click(cx.listener(|this, _, window, cx| {
                         this.state.shuffle_flashcards();
+                        this.clear_typing_input(window, cx);
                         cx.notify();
                     })),
                 )
@@ -547,7 +551,7 @@ pub(super) fn render_flashcard(
                         })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.state.submit_flashcard_rating(rating);
-                            this.state.run_auto_backup_quietly(this.platform.as_ref());
+                            this.schedule_auto_backup(cx);
                             cx.notify();
                         }))
                         .child(
@@ -588,12 +592,13 @@ pub(super) fn render_flashcard(
             app,
             theme,
             cx,
-            |this, lid| {
+            |this, lid, window, cx| {
                 if lid > 0 {
                     this.state.start_lesson_practice_session(lid);
                 } else {
                     this.state.start_flashcard_session(lid);
                 }
+                this.clear_typing_input(window, cx);
             },
         ));
     }

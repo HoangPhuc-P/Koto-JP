@@ -40,7 +40,7 @@ pub fn register_keybindings(cx: &mut App) {
 
 pub struct KotoAppView {
     pub state: KotoUiState,
-    pub platform: Box<dyn PlatformBridge>,
+    pub platform: Arc<dyn PlatformBridge>,
     pub focus_handle: FocusHandle,
 
     pub dict_search_input: Entity<InputState>,
@@ -55,6 +55,9 @@ pub struct KotoAppView {
     spotlight_search_task: Option<Task<()>>,
     grammar_search_task: Option<Task<()>>,
     exam_timer_task: Option<Task<()>>,
+    auto_backup_task: Option<Task<()>>,
+    audio_cache_refresh_task: Option<Task<()>>,
+    quiz_audio_loop_task: Option<Task<()>>,
 
     _subscriptions: Vec<Subscription>,
 }
@@ -74,6 +77,7 @@ impl KotoAppView {
         cx: &mut Context<Self>,
     ) -> Self {
         register_keybindings(cx);
+        let platform: Arc<dyn PlatformBridge> = Arc::from(platform);
         let version = platform.app_version();
         let state = KotoUiState::new(core, version);
         sync_gpui_component_theme(state.theme_mode, Some(window), cx);
@@ -164,7 +168,9 @@ impl KotoAppView {
                             .await;
                         let res = cx
                             .background_executor()
-                            .spawn(async move { core.search_grammar(q, lvl, 200) })
+                            .spawn(async move {
+                                core.search_grammar(q, lvl, crate::state::GRAMMAR_LIST_LIMIT)
+                            })
                             .await;
                         if let Ok(entries) = res {
                             let _ = view.update(cx, |v, cx| {
@@ -233,7 +239,7 @@ impl KotoAppView {
             cx.subscribe_in(
                 &typing_answer_input,
                 window,
-                |this, input, ev, _, cx| match ev {
+                |this, input, ev, window, cx| match ev {
                     InputEvent::Change => {
                         let raw = input.read(cx).value().to_string();
                         this.state.update_typing_input(raw);
@@ -242,9 +248,10 @@ impl KotoAppView {
                     InputEvent::PressEnter { .. } => {
                         if this.state.typing_submitted {
                             this.state.next_typing_card();
+                            this.clear_typing_input(window, cx);
                         } else {
                             this.state.submit_typing_answer(this.platform.as_ref());
-                            this.state.run_auto_backup_quietly(this.platform.as_ref());
+                            this.schedule_auto_backup(cx);
                         }
                         cx.notify();
                     }
@@ -289,8 +296,134 @@ impl KotoAppView {
             spotlight_search_task: None,
             grammar_search_task: None,
             exam_timer_task: None,
+            auto_backup_task: None,
+            audio_cache_refresh_task: None,
+            quiz_audio_loop_task: None,
             _subscriptions: subscriptions,
         }
+    }
+
+    pub fn open_spotlight_ui(
+        &mut self,
+        initial_query: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.state.open_quick_lookup(initial_query);
+        self.state.spotlight_just_opened = false;
+        let q = self.state.spotlight_query.clone();
+        self.spotlight_search_input.update(cx, |inp, cx| {
+            inp.set_value(q, window, cx);
+            inp.focus(window, cx);
+        });
+    }
+
+    pub fn clear_typing_input(&mut self, window: &mut Window, cx: &mut App) {
+        self.typing_answer_input.update(cx, |inp, cx| {
+            inp.set_value(String::new(), window, cx);
+        });
+    }
+
+    pub fn schedule_auto_backup(&mut self, cx: &mut Context<Self>) {
+        let dir = self.state.auto_backup_dir.trim().to_string();
+        if dir.is_empty() || self.state.cloud_sync_encrypt {
+            return;
+        }
+        let core = Arc::clone(&self.state.core);
+        let platform = Arc::clone(&self.platform);
+        self.auto_backup_task = Some(cx.spawn(async move |view, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(800))
+                .await;
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let dir_path = std::path::Path::new(&dir);
+                    if dir_path.join("kotojp-auto-backup.kotojp.enc").is_file()
+                        || crate::state::has_encrypted_backup_prefix(
+                            &dir_path.join("kotojp-auto-backup.kotojp"),
+                        )
+                    {
+                        return Ok(());
+                    }
+                    let Ok(json) = core.export_backup_json() else {
+                        return Ok(());
+                    };
+                    platform.write_auto_backup(&dir, &json).map(|_| ())
+                })
+                .await;
+            if let Err(err) = res {
+                let _ = view.update(cx, |v, cx| {
+                    v.state.backup_is_error = true;
+                    v.state.backup_status = format!("Tự động sao lưu thất bại: {err}");
+                    cx.notify();
+                });
+            }
+        }));
+    }
+
+    pub fn refresh_audio_cache_stats_async(&mut self, cx: &mut Context<Self>) {
+        if self.platform.is_macos() {
+            return;
+        }
+        let platform = Arc::clone(&self.platform);
+        self.audio_cache_refresh_task = Some(cx.spawn(async move |view, cx| {
+            let (bytes, files) = cx
+                .background_executor()
+                .spawn(async move { platform.tts_cache_stats() })
+                .await;
+            let _ = view.update(cx, |v, cx| {
+                if v.state.audio_cache_bytes != bytes || v.state.audio_cache_files != files {
+                    v.state.audio_cache_bytes = bytes;
+                    v.state.audio_cache_files = files;
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    pub fn sync_quiz_audio_loop(&mut self, cx: &mut Context<Self>) {
+        const MAX_QUIZ_AUDIO_REPLAYS: usize = 10;
+        let should_loop = self.state.quiz_audio_loop
+            && self.state.active_tab == AppTab::Practice
+            && self.state.practice_mode == PracticeSubMode::Quiz
+            && self.state.quiz_mode == "listening"
+            && self.state.quiz_chosen_idx.is_none()
+            && self.state.quiz_questions.get(self.state.quiz_index).is_some();
+        if !should_loop {
+            self.quiz_audio_loop_task = None;
+            return;
+        }
+        let started_idx = self.state.quiz_index;
+        self.quiz_audio_loop_task = Some(cx.spawn(async move |view, cx| {
+            for _ in 0..MAX_QUIZ_AUDIO_REPLAYS {
+                cx.background_executor()
+                    .timer(Duration::from_millis(3500))
+                    .await;
+                let keep_going = view
+                    .update(cx, |v, _| {
+                        let active = v.state.quiz_audio_loop
+                            && v.state.active_tab == AppTab::Practice
+                            && v.state.practice_mode == PracticeSubMode::Quiz
+                            && v.state.quiz_mode == "listening"
+                            && v.state.quiz_chosen_idx.is_none()
+                            && v.state.quiz_index == started_idx;
+                        if !active {
+                            return false;
+                        }
+                        if let Some(q) = v.state.quiz_questions.get(v.state.quiz_index) {
+                            v.platform.speak_japanese(&q.prompt, v.state.quiz_audio_rate);
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
+        }));
     }
 
     pub fn ensure_exam_timer_running(&mut self, cx: &mut Context<Self>) {
@@ -307,7 +440,11 @@ impl KotoAppView {
                             cx.notify();
                             return false;
                         }
-                        cx.notify();
+                        if v.state.active_tab == AppTab::Practice
+                            && v.state.practice_mode == PracticeSubMode::MockExam
+                        {
+                            cx.notify();
+                        }
                         true
                     })
                     .unwrap_or(false);
@@ -327,16 +464,33 @@ impl KotoAppView {
             match ev {
                 PlatformEvent::OpenSpotlight => {
                     window.activate_window();
-                    self.state.open_quick_lookup(None);
+                    self.open_spotlight_ui(None, window, cx);
                 }
                 PlatformEvent::OpenQuickLookup(q) => {
                     window.activate_window();
-                    self.state.open_quick_lookup(q);
+                    self.open_spotlight_ui(q, window, cx);
                 }
                 PlatformEvent::LanSyncCompleted(msg) => {
                     self.state
                         .apply_platform_event(PlatformEvent::LanSyncCompleted(msg));
-                    self.state.run_auto_backup_quietly(self.platform.as_ref());
+                    self.schedule_auto_backup(cx);
+                }
+                PlatformEvent::AudioPrefetchProgress {
+                    done,
+                    total,
+                    finished,
+                    message,
+                } => {
+                    self.state
+                        .apply_platform_event(PlatformEvent::AudioPrefetchProgress {
+                            done,
+                            total,
+                            finished,
+                            message,
+                        });
+                    if finished {
+                        self.refresh_audio_cache_stats_async(cx);
+                    }
                 }
                 other => self.state.apply_platform_event(other),
             }
@@ -484,6 +638,10 @@ impl Render for KotoAppView {
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.state.active_tab = tab;
+                    if tab == AppTab::Stats {
+                        this.refresh_audio_cache_stats_async(cx);
+                    }
+                    this.sync_quiz_audio_loop(cx);
                     cx.notify();
                 }))
                 .child(
@@ -579,8 +737,8 @@ impl Render for KotoAppView {
                         .tooltip(move |window, cx| {
                             gpui_component::tooltip::Tooltip::new(spotlight_tip).build(window, cx)
                         })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.state.open_spotlight();
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_spotlight_ui(None, window, cx);
                             cx.notify();
                         })),
                     )
@@ -753,7 +911,7 @@ impl Render for KotoAppView {
                     this.state.spotlight_open = false;
                     window.focus(&this.focus_handle, cx);
                 } else {
-                    this.state.open_spotlight();
+                    this.open_spotlight_ui(None, window, cx);
                 }
                 cx.notify();
             }))
@@ -814,6 +972,7 @@ impl Render for KotoAppView {
                         }
                         "r" => {
                             this.state.shuffle_flashcards();
+                            this.clear_typing_input(window, cx);
                             cx.notify();
                         }
                         "a" => {
@@ -832,27 +991,28 @@ impl Render for KotoAppView {
                         }
                         "z" | "backspace" if this.state.can_undo_fc => {
                             this.state.undo_flashcard();
+                            this.clear_typing_input(window, cx);
                             cx.notify();
                         }
                         // Lock rating keys 1-4 until the card is flipped!
                         "1" if this.state.fc_flipped => {
                             this.state.submit_flashcard_rating(ReviewRating::Again);
-                            this.state.run_auto_backup_quietly(this.platform.as_ref());
+                            this.schedule_auto_backup(cx);
                             cx.notify();
                         }
                         "2" if this.state.fc_flipped => {
                             this.state.submit_flashcard_rating(ReviewRating::Hard);
-                            this.state.run_auto_backup_quietly(this.platform.as_ref());
+                            this.schedule_auto_backup(cx);
                             cx.notify();
                         }
                         "3" if this.state.fc_flipped => {
                             this.state.submit_flashcard_rating(ReviewRating::Good);
-                            this.state.run_auto_backup_quietly(this.platform.as_ref());
+                            this.schedule_auto_backup(cx);
                             cx.notify();
                         }
                         "4" if this.state.fc_flipped => {
                             this.state.submit_flashcard_rating(ReviewRating::Easy);
-                            this.state.run_auto_backup_quietly(this.platform.as_ref());
+                            this.schedule_auto_backup(cx);
                             cx.notify();
                         }
                         _ => {}
@@ -868,11 +1028,13 @@ impl Render for KotoAppView {
                             };
                             if let Some(idx) = chosen {
                                 this.state.answer_quiz(idx);
-                                this.state.run_auto_backup_quietly(this.platform.as_ref());
+                                this.sync_quiz_audio_loop(cx);
+                                this.schedule_auto_backup(cx);
                                 cx.notify();
                             }
                         } else if matches!(key, "enter" | "space") {
                             this.state.next_quiz_question(Some(this.platform.as_ref()));
+                            this.sync_quiz_audio_loop(cx);
                             cx.notify();
                         }
                     }

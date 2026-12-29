@@ -5,16 +5,16 @@ Build KotoJP offline Vietnamese dictionary & Jōyō Kanji packs (100% reproducib
   2. data/kanji_joyo.json.gz (2,136 Jōyō Kanji with Hán Việt, Vietnamese meanings, Vietnamese radicals)
 
 Open-license sources (documented in THIRD_PARTY_NOTICES.md):
-  - KotoJP expanded data/vocab_data.json.gz (7,115 N5-N1 entries, 100% JP/VI examples)
+  - KotoJP clean-room overlay data/cleanroom_vi_overrides.json.gz (14,176 entries, MIT)
+  - KotoJP expanded data/vocab_data.json.gz (7,115 N5-N1 entries, 100% JP/VI examples, MIT)
   - meiiie/hoc-tieng-nhat (N5–N1 Vietnamese glosses + Tatoeba CC BY 2.0 FR JP/VI examples, MIT)
-  - vimitan/tu-dien-nhat-viet-yomitan (Hoang8F JDict & JaViDic clean Vietnamese glosses)
   - EDRDG JMdict (simplified common) — CC-BY-SA 4.0
   - KANJIDIC2 / davidluzgouveia kanji-data — CC-BY-SA 4.0
+  - KanjiVG stroke order paths — CC-BY-SA 3.0
   - orme-jp/jlpt-kanji (Vietnamese Kanji meanings) — CC-BY-SA 4.0
   - trungnt2910/KanjiDictVN (Hán Nôm Kanji glosses & Hán Việt) — MIT
   - Kanjium pitch accent data — CC-BY-SA 4.0
   - elzup/jlpt-word-list (N5–N1 tags) — MIT
-  - vanvuvuong/japanese_anki_generator hanviet.json — Sino-Vietnamese readings
 """
 
 from __future__ import annotations
@@ -22,12 +22,19 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
+import hashlib
 import io
 import json
 import re
+import sys
 import tarfile
 import unicodedata
 import urllib.request
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -39,12 +46,9 @@ CACHE_DIR = ROOT / "scripts" / ".dict_cache"
 JMDICT_LATEST_API = "https://api.github.com/repos/scriptin/jmdict-simplified/releases/latest"
 KANJI_JOUYOU_URL = "https://raw.githubusercontent.com/davidluzgouveia/kanji-data/master/kanji-jouyou.json"
 KANJIUM_ACCENTS_URL = "https://raw.githubusercontent.com/mifunetoshiro/kanjium/master/data/source_files/raw/accents.txt"
-HANVIET_URL = "https://raw.githubusercontent.com/vanvuvuong/japanese_anki_generator/master/data/hanviet.json"
 NEKO_BASE_URL = "https://raw.githubusercontent.com/meiiie/hoc-tieng-nhat/main/data"
 ORME_KANJI_URL = "https://raw.githubusercontent.com/orme-jp/jlpt-kanji/main/jlpt-kanji.json"
 KANJIDIC_VN_URL = "https://github.com/trungnt2910/KanjiDictVN/releases/download/trungnt2910.hannom.20251225-154650.kanjidic2.2025-345/KANJIDIC_vietnamese.zip"
-JDICT_VI_URL = "https://raw.githubusercontent.com/vimitan/tu-dien-nhat-viet-yomitan/main/dicts/hoang8f_jdict.zip"
-JAVIDIC_VI_URL = "https://raw.githubusercontent.com/vimitan/tu-dien-nhat-viet-yomitan/main/dicts/javidic.zip"
 KANJIVG_URL = "https://github.com/KanjiVG/kanjivg/releases/download/r20260714/kanjivg-20260714.xml.gz"
 JLPT_CSV_URLS = {
     "N5": "https://raw.githubusercontent.com/elzup/jlpt-word-list/master/src/n5.csv",
@@ -55,6 +59,32 @@ JLPT_CSV_URLS = {
 }
 
 MAX_DICT_ENTRIES = 23_000
+MAX_FETCH_BYTES = 64 * 1024 * 1024
+MAX_TAR_EXTRACT_BYTES = 128 * 1024 * 1024
+MAX_GZIP_EXTRACT_BYTES = 128 * 1024 * 1024
+CLEANROOM_PROVENANCE = "kotojp-cleanroom"
+FORBIDDEN_STRICT_PROVENANCE = frozenset({
+    "jdict",
+    "javidic",
+    "javidic_direct",
+    "hanviet-fallback",
+    "hanviet.json",
+    "vanvuvuong",
+})
+ALLOWED_STRICT_PROVENANCE = frozenset({
+    CLEANROOM_PROVENANCE,
+    "vocab_data",
+    "grammar_n5_n1",
+    "reading_n5_n1",
+    "meiiie/Tatoeba",
+    "jmdict-en-only",
+    "none",
+    "neko_kanji",
+    "kanjidic_vn",
+    "orme-jp",
+    "kanjivg",
+    "hanviet_overrides",
+})
 
 KATA_ONLY_RE = re.compile(r"^[\u30A0-\u30FFー・]+$")
 MOJIBAKE_RE = re.compile(r"[a-zà-ỹA-ZÀ-Ỹ]\?[a-zà-ỹA-ZÀ-Ỹ]|\?\?|\ufffd")
@@ -69,7 +99,7 @@ HANVIET_OVERRIDES: dict[str, str] = {
     "解": "GIẢI", "切": "THIẾT", "間": "GIAN", "空": "KHÔNG", "下": "HẠ",
     "上": "THƯỢNG", "合": "HỢP", "見": "KIẾN", "向": "HƯỚNG", "風": "PHONG",
     "請": "THỈNH", "社": "XÃ", "議": "NGHỊ", "室": "THẤT",
-    # Corrupted entries in vanvuvuong hanviet.json
+    # Frequently misread/missing common Joyo kanji in open-license sources
     "万": "VẠN", "財": "TÀI", "負": "PHỤ", "疲": "BÌ", "寄": "KÝ",
     "実": "THỰC", "例": "LỆ", "予": "DỰ", "隅": "NGUNG", "踊": "DŨNG",
     "賞": "THƯỞNG", "蔵": "TÀNG", "芸": "NGHỆ", "版": "BẢN", "泥": "NÊ",
@@ -228,7 +258,6 @@ CURATED_DICT_FIXES: dict[str, dict[str, str]] = {
 }
 
 CSV_CORRUPT_RE = re.compile(r'","|";\s*"|"\s*,\s*"')
-JP_CHAR_RE = re.compile(r"[\u3040-\u30FF\u4E00-\u9FFF]")
 STAR_POS_RE = re.compile(r"^\*[a-zA-Z0-9\-]+")
 
 _MT_SUBS: list[tuple[re.Pattern[str], str]] = [
@@ -755,15 +784,46 @@ def is_kanji(ch: str) -> bool:
     return (0x4E00 <= u <= 0x9FFF) or (0x3400 <= u <= 0x4DBF)
 
 
-def fetch_bytes(url: str, cache_name: str, refresh: bool = False) -> bytes:
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+
+def _gzip_decompress_capped(data: bytes, max_bytes: int = MAX_GZIP_EXTRACT_BYTES) -> bytes:
+    with gzip.GzipFile(fileobj=io.BytesIO(data), mode="rb") as gf:
+        out = gf.read(max_bytes + 1)
+    if len(out) > max_bytes:
+        raise ValueError(f"Gzip payload exceeded {max_bytes} byte decompression cap")
+    return out
+
+
+def fetch_bytes(url: str, cache_name: str, refresh: bool = False, max_bytes: int = MAX_FETCH_BYTES) -> bytes:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     cached = CACHE_DIR / cache_name
     if cached.exists() and not refresh:
+        if cached.stat().st_size > max_bytes:
+            raise ValueError(f"Cached file {cached} exceeds {max_bytes} bytes")
         return cached.read_bytes()
     print(f"  Downloading {url} ...")
-    req = urllib.request.Request(url, headers={"User-Agent": "KotoJP-DictBuilder/4.1"})
+    req = urllib.request.Request(url, headers={"User-Agent": "KotoJP-DictBuilder/4.2"})
+    chunks: list[bytes] = []
+    total = 0
     with urllib.request.urlopen(req, timeout=90) as resp:
-        data = resp.read()
+        while True:
+            chunk = resp.read(65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValueError(f"Download from {url} exceeded {max_bytes} bytes")
+            chunks.append(chunk)
+    data = b"".join(chunks)
     cached.write_bytes(data)
     return data
 
@@ -881,40 +941,190 @@ def load_neko_kanji_hv(refresh: bool = False) -> dict[str, str]:
     return out
 
 
+def load_cleanroom_overlay(
+    path: Path,
+    strict: bool = False,
+) -> tuple[dict[str, dict], dict[str, dict], str]:
+    """Load a gzipped JSON clean-room overlay with provenance 'kotojp-cleanroom'."""
+    if not path.exists():
+        raise FileNotFoundError(f"Missing overlay file: {path}")
+    payload = json.loads(_gzip_decompress_capped(path.read_bytes()).decode("utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"Overlay {path} must be a JSON object")
+    top_prov = str(payload.get("provenance") or "").strip()
+    if top_prov != CLEANROOM_PROVENANCE:
+        raise ValueError(
+            f"Overlay {path} must have top-level provenance={CLEANROOM_PROVENANCE!r}, got {top_prov!r}"
+        )
+
+    def _validate_section(name: str) -> dict[str, dict]:
+        sec = payload.get(name) or {}
+        if not isinstance(sec, dict):
+            raise ValueError(f"Overlay section {name!r} in {path} must be a JSON object")
+        cleaned: dict[str, dict] = {}
+        for k, v in sec.items():
+            if not isinstance(v, dict):
+                raise ValueError(f"Overlay {name}[{k!r}] must be an object")
+            eprov = str(v.get("provenance") or top_prov).strip()
+            if eprov != CLEANROOM_PROVENANCE:
+                raise ValueError(
+                    f"Overlay {name}[{k!r}] has unapproved provenance {eprov!r} (expected {CLEANROOM_PROVENANCE!r})"
+                )
+            if strict and eprov.lower() in FORBIDDEN_STRICT_PROVENANCE:
+                raise ValueError(f"Overlay {name}[{k!r}] has forbidden provenance {eprov!r}")
+            cleaned[nfc(str(k))] = v
+        return cleaned
+
+    return _validate_section("dict"), _validate_section("kanji"), top_prov
+
+
+def _lookup_overlay_entry(
+    overlay_dict: dict[str, dict] | None,
+    entry_id: str,
+    surface: str,
+    reading: str,
+) -> dict | None:
+    if not overlay_dict:
+        return None
+    r_hira = kata_to_hira(reading)
+    for key in (entry_id, f"{surface}|{reading}", f"{surface}|{r_hira}", surface):
+        if key and key in overlay_dict:
+            return overlay_dict[key]
+    return None
+
+
+def _provenance_path(pack_path: Path) -> Path:
+    return Path(f"{pack_path}.provenance.json")
+
+
+def _validate_strict_counts(counts: dict[str, int], label: str) -> None:
+    for src, cnt in counts.items():
+        if not cnt:
+            continue
+        low = str(src).strip().lower()
+        if low in FORBIDDEN_STRICT_PROVENANCE:
+            raise AssertionError(f"[STRICT] Forbidden provenance {src!r} ({cnt} entries) in {label}")
+        if src not in ALLOWED_STRICT_PROVENANCE:
+            raise AssertionError(f"[STRICT] Unapproved provenance {src!r} ({cnt} entries) in {label}")
+
+
+def _validate_sidecar_integrity(meta: dict, pack_path: Path, actual_count: int) -> None:
+    expected_sha = str(meta.get("packSha256") or "").strip().lower()
+    if not expected_sha:
+        raise AssertionError(f"[STRICT] Missing packSha256 in {_provenance_path(pack_path).name}")
+    actual_sha = _sha256_file(pack_path)
+    assert actual_sha == expected_sha, (
+        f"[STRICT] packSha256 mismatch for {pack_path.name}: actual={actual_sha}, expected={expected_sha}"
+    )
+    expected_count = meta.get("entryCount")
+    if expected_count is None:
+        raise AssertionError(f"[STRICT] Missing entryCount in {_provenance_path(pack_path).name}")
+    assert int(expected_count) == actual_count, (
+        f"[STRICT] entryCount mismatch for {pack_path.name}: actual={actual_count}, expected={expected_count}"
+    )
+
+
+def _validate_strict_provenance_sources(
+    dict_path: Path,
+    dict_data: list[dict],
+    kanji_path: Path,
+    kanji_data: list[dict],
+) -> None:
+    found_evidence = False
+    prov_file = _provenance_path(dict_path)
+    if prov_file.exists():
+        found_evidence = True
+        meta = json.loads(prov_file.read_text(encoding="utf-8"))
+        assert meta.get("strictOpenLicense") is True, (
+            f"[STRICT] {prov_file.name} was not built with --strict-open-license"
+        )
+        _validate_sidecar_integrity(meta, dict_path, len(dict_data))
+        ov_prov = meta.get("overlayProvenance")
+        if ov_prov is not None:
+            assert ov_prov == CLEANROOM_PROVENANCE, (
+                f"[STRICT] Unapproved overlayProvenance={ov_prov!r} in {prov_file.name}"
+            )
+        _validate_strict_counts(meta.get("meaningVi") or {}, f"{prov_file.name}:meaningVi")
+        _validate_strict_counts(meta.get("exampleJpVi") or {}, f"{prov_file.name}:exampleJpVi")
+        _validate_strict_counts(meta.get("hanviet") or {}, f"{prov_file.name}:hanviet")
+
+    k_prov_file = _provenance_path(kanji_path)
+    if k_prov_file.exists():
+        found_evidence = True
+        k_meta = json.loads(k_prov_file.read_text(encoding="utf-8"))
+        assert k_meta.get("strictOpenLicense") is True, (
+            f"[STRICT] {k_prov_file.name} was not built with --strict-open-license"
+        )
+        _validate_sidecar_integrity(k_meta, kanji_path, len(kanji_data))
+        _validate_strict_counts(k_meta.get("hanviet") or {}, f"{k_prov_file.name}:hanviet")
+        if k_meta.get("meaningVi"):
+            _validate_strict_counts(k_meta["meaningVi"], f"{k_prov_file.name}:meaningVi")
+        if k_meta.get("strokePaths"):
+            _validate_strict_counts(k_meta["strokePaths"], f"{k_prov_file.name}:strokePaths")
+
+    inline_keys = ("provenance", "meaningViSrc", "exampleSrc", "hanvietSrc")
+    for label, dataset in (("dict_core", dict_data), ("kanji_joyo", kanji_data)):
+        for row in dataset:
+            for key in inline_keys:
+                val = str(row.get(key) or "").strip()
+                if not val:
+                    continue
+                found_evidence = True
+                if val.lower() in FORBIDDEN_STRICT_PROVENANCE:
+                    raise AssertionError(
+                        f"[STRICT] Forbidden provenance {val!r} on {label} entry {row.get('id') or row.get('ch')!r}"
+                    )
+                if val not in ALLOWED_STRICT_PROVENANCE:
+                    raise AssertionError(
+                        f"[STRICT] Unapproved provenance {val!r} on {label} entry {row.get('id') or row.get('ch')!r}"
+                    )
+
+    if not found_evidence:
+        raise AssertionError(
+            f"[STRICT] Missing provenance metadata for {dict_path} (expected {prov_file.name} or inline provenance fields)"
+        )
+
+
 def load_hanviet(
     vocab_items: list[dict],
     neko_hv: dict[str, str],
     kvn_map: dict[str, tuple[str, str, str]],
-    refresh: bool = False,
+    overlay_kanji: dict[str, dict] | None = None,
+    sources_out: dict[str, str] | None = None,
 ) -> dict[str, str]:
-    raw = fetch_bytes(HANVIET_URL, "hanviet.json", refresh=refresh)
-    hv_raw: dict[str, str] = json.loads(raw.decode("utf-8"))
     hv: dict[str, str] = {}
-    for ch, val in hv_raw.items():
-        if len(ch) == 1:
-            tok = clean_hv_token(val)
-            if tok:
-                hv[ch] = tok
+
+    def _set(ch: str, tok: str, src: str) -> None:
+        hv[ch] = tok
+        if sources_out is not None:
+            sources_out[ch] = src
+
     for ch, val in neko_hv.items():
         if ch not in hv and val:
-            hv[ch] = clean_hv_token(val)
+            _set(ch, clean_hv_token(val), "neko_kanji")
     for ch, (kvn_hv, _, _) in kvn_map.items():
         if ch not in hv and kvn_hv:
-            hv[ch] = clean_hv_token(kvn_hv)
+            _set(ch, clean_hv_token(kvn_hv), "kanjidic_vn")
     for item in vocab_items:
         kanji = nfc(item.get("kanji", "").strip())
         hv_str = nfc(item.get("hanviet", "").strip()).upper()
         if len(kanji) == 1 and is_kanji(kanji) and hv_str and kanji not in hv:
-            hv[kanji] = clean_hv_token(hv_str)
+            _set(kanji, clean_hv_token(hv_str), "vocab_data")
         elif len(kanji) >= 2 and all(is_kanji(c) for c in kanji):
             tokens = [t.strip() for t in re.split(r"[\s,\-/•]+", hv_str) if t.strip()]
             if len(tokens) == len(kanji):
                 for c, tok in zip(kanji, tokens):
                     if c not in hv and len(tok) <= 10:
-                        hv[c] = clean_hv_token(tok)
+                        _set(c, clean_hv_token(tok), "vocab_data")
+    if overlay_kanji:
+        for ch, meta in overlay_kanji.items():
+            if len(ch) == 1 and ch not in hv:
+                tok = clean_hv_token(meta.get("hanviet", ""))
+                if tok:
+                    _set(ch, tok, str(meta.get("provenance") or CLEANROOM_PROVENANCE))
     # Curated overrides ALWAYS take highest priority!
     for ch, tok in HANVIET_OVERRIDES.items():
-        hv[ch] = nfc(tok).upper()
+        _set(ch, nfc(tok).upper(), "hanviet_overrides")
     return hv
 
 
@@ -952,175 +1162,6 @@ def load_neko_vi_dict(refresh: bool = False) -> dict[tuple[str, str], tuple[str,
     return out
 
 
-def clean_yomitan_jdict_gloss(gloss_list: list) -> str:
-    """Extract crisp Vietnamese meanings from Hoang8F JDict term_bank glosses."""
-    pieces: list[str] = []
-    seen_low: set[str] = set()
-    for g in gloss_list:
-        if not isinstance(g, str):
-            continue
-        for line in g.splitlines():
-            t = line.strip()
-            if not t:
-                continue
-            # Skip POS marker lines like "*n", "* n", "* v1", "〘n〙", "「...」", CSV dumps
-            if t.startswith(("*", "〘", "「", "Ghi chú:")):
-                continue
-            if CSV_CORRUPT_RE.search(t):
-                continue
-            if t.startswith("- "):
-                t = t[2:].strip()
-            if t.endswith(" ."):
-                t = t[:-2].strip()
-            elif t.endswith(".") and len(t) < 40 and " " not in t:
-                t = t[:-1].strip()
-            t = t.strip('"').strip()
-            # Drop example sentence pairs containing Japanese kanji/kana followed by ':'
-            if ":" in t and JP_CHAR_RE.search(t.split(":")[0]):
-                continue
-            # Drop lines embedding raw Japanese cross-refs
-            if JP_CHAR_RE.search(t):
-                continue
-            if t.lower() in ("n", "v", "adj", "adv", "abbr", "exp", "int", "conj", "prt", "pn", "n-t", "n-adv"):
-                continue
-            if len(t) > 100 or MOJIBAKE_RE.search(t):
-                continue
-            if t and t.lower() not in seen_low:
-                seen_low.add(t.lower())
-                pieces.append(nfc(t))
-    # Prefer Vietnamese-looking glosses first if mixed with English
-    vn_pieces = [p for p in pieces if _VN_DIACRITIC_RE.search(p)]
-    chosen = vn_pieces if vn_pieces else [
-        p for p in pieces if any(c.isalpha() for c in p) and not is_likely_english_gloss(p)
-    ]
-    if not chosen:
-        return ""
-    res = clean_meaning_vi("; ".join(chosen[:3]))
-    if len(res) > 140:
-        res = res[:137].rstrip(" ;,") + "..."
-    return res
-
-
-def load_jdict_vi_map(refresh: bool = False) -> dict[tuple[str, str], str]:
-    out: dict[tuple[str, str], str] = {}
-    data = fetch_bytes(JDICT_VI_URL, "jdict.zip", refresh=refresh)
-    with zipfile.ZipFile(io.BytesIO(data)) as zf:
-        for name in sorted(zf.namelist()):
-            if not name.startswith("term_bank_"):
-                continue
-            rows = json.loads(zf.read(name).decode("utf-8"))
-            for row in rows:
-                surface = (row[0] or "").strip()
-                reading = (row[1] or surface).strip()
-                if not surface:
-                    continue
-                vi = clean_yomitan_jdict_gloss(row[5] if len(row) > 5 and isinstance(row[5], list) else [])
-                if not vi:
-                    continue
-                for key in ((surface, reading), (surface, kata_to_hira(reading)), (surface, "")):
-                    if key not in out:
-                        out[key] = vi
-    return out
-
-
-def clean_javidic_gloss(gloss_list: list) -> str:
-    pieces: list[str] = []
-    seen_low: set[str] = set()
-    for g in gloss_list:
-        if not isinstance(g, str):
-            continue
-        for line in g.splitlines():
-            t = line.strip()
-            if not t or t.startswith(("*", "「", "〘", "Ghi chú:")):
-                continue
-            if CSV_CORRUPT_RE.search(t) or JP_CHAR_RE.search(t):
-                continue
-            if ":" in t and JP_CHAR_RE.search(t.split(":")[0]):
-                continue
-            if re.match(r"^[a-z,\s\-]+$", t):
-                continue
-            t = re.sub(r"\s*\.$", "", t).strip().strip('"').strip()
-            if t and len(t) <= 100 and not MOJIBAKE_RE.search(t) and t.lower() not in seen_low:
-                seen_low.add(t.lower())
-                pieces.append(nfc(t))
-    if not pieces:
-        return ""
-    res = clean_meaning_vi("; ".join(pieces[:3]))
-    return res[:137].rstrip(" ;,") + "..." if len(res) > 140 else res
-
-
-def load_javidic_examples(refresh: bool = False) -> tuple[dict[tuple[str, str], tuple[str, str]], list[tuple[str, str]]]:
-    """Extract clean complete JP+VI example pairs from cached JaViDic Yomitan zip."""
-    by_key: dict[tuple[str, str], tuple[str, str]] = {}
-    corpus: list[tuple[str, str]] = []
-    seen_jp: set[str] = set()
-    data = fetch_bytes(JAVIDIC_VI_URL, "javidic.zip", refresh=refresh)
-    with zipfile.ZipFile(io.BytesIO(data)) as zf:
-        for name in sorted(zf.namelist()):
-            if not name.startswith("term_bank_"):
-                continue
-            rows = json.loads(zf.read(name).decode("utf-8"))
-            for row in rows:
-                surf = (row[0] or "").strip()
-                read = (row[1] or surf).strip()
-                if not surf or len(row) <= 5 or not isinstance(row[5], list):
-                    continue
-                for gl in row[5]:
-                    if not isinstance(gl, str):
-                        continue
-                    lines = [ln.strip() for ln in gl.splitlines() if ln.strip()]
-                    i = 0
-                    while i + 1 < len(lines):
-                        cur = lines[i]
-                        nxt = lines[i + 1]
-                        if (
-                            cur.endswith(":")
-                            and not cur.startswith(("〘", "「", "Ghi chú", "*"))
-                            and not nxt.startswith(("〘", "「", "Ghi chú", "*"))
-                            and JP_CHAR_RE.search(cur)
-                            and not JP_CHAR_RE.search(nxt)
-                            and not MOJIBAKE_RE.search(nxt)
-                        ):
-                            jp = nfc(cur[:-1].strip())
-                            vi = nfc(re.sub(r"\s*\.\s*$", "", nxt).strip())
-                            if vi and not vi.endswith((".", "!", "?")) and jp.endswith(("。", "！", "？")):
-                                vi += "."
-                            if 5 <= len(jp) <= 90 and 3 <= len(vi) <= 140 and "〜" not in jp and "（" not in jp:
-                                pair = (jp, vi)
-                                for k in ((surf, read), (surf, kata_to_hira(read)), (surf, "")):
-                                    if k not in by_key:
-                                        by_key[k] = pair
-                                if jp not in seen_jp:
-                                    seen_jp.add(jp)
-                                    corpus.append(pair)
-                            i += 2
-                            continue
-                        i += 1
-    return by_key, corpus
-
-
-def load_javidic_vi_map(refresh: bool = False) -> dict[tuple[str, str], str]:
-    out: dict[tuple[str, str], str] = {}
-    data = fetch_bytes(JAVIDIC_VI_URL, "javidic.zip", refresh=refresh)
-    with zipfile.ZipFile(io.BytesIO(data)) as zf:
-        for name in sorted(zf.namelist()):
-            if not name.startswith("term_bank_"):
-                continue
-            rows = json.loads(zf.read(name).decode("utf-8"))
-            for row in rows:
-                surface = (row[0] or "").strip()
-                reading = (row[1] or surface).strip()
-                if not surface:
-                    continue
-                vi = clean_javidic_gloss(row[5] if len(row) > 5 and isinstance(row[5], list) else [])
-                if not vi:
-                    continue
-                for key in ((surface, reading), (surface, kata_to_hira(reading)), (surface, "")):
-                    if key not in out:
-                        out[key] = vi
-    return out
-
-
 def translate_radicals_vi(wk_radicals: list, kvn_rad: str) -> str:
     if kvn_rad:
         return kvn_rad
@@ -1136,7 +1177,7 @@ def translate_radicals_vi(wk_radicals: list, kvn_rad: str) -> str:
 def load_kanjivg_strokes(refresh: bool = False) -> dict[str, list[str]]:
     """Parse KanjiVG XML into ch -> ordered list of SVG path `d` strings."""
     gz_bytes = fetch_bytes(KANJIVG_URL, "kanjivg.xml.gz", refresh=refresh)
-    xml_bytes = gzip.decompress(gz_bytes)
+    xml_bytes = _gzip_decompress_capped(gz_bytes)
     root = ET.fromstring(xml_bytes)
     out: dict[str, list[str]] = {}
     for el in root.iter():
@@ -1168,10 +1209,15 @@ def build_kanji_pack(
     kvn_map: dict[str, tuple[str, str, str]],
     kvg_map: dict[str, list[str]],
     refresh: bool = False,
-) -> list[dict]:
+    overlay_kanji: dict[str, dict] | None = None,
+    hv_sources: dict[str, str] | None = None,
+) -> tuple[list[dict], dict[str, dict[str, int]]]:
     raw = fetch_bytes(KANJI_JOUYOU_URL, "kanji_jouyou.json", refresh=refresh)
     kj: dict[str, dict] = json.loads(raw.decode("utf-8"))
     entries = []
+    prov_hv: dict[str, int] = {}
+    prov_vi: dict[str, int] = {}
+    prov_strokes: dict[str, int] = {}
     for ch, meta in kj.items():
         if len(ch) != 1:
             continue
@@ -1184,16 +1230,34 @@ def build_kanji_pack(
         on_r = ", ".join(meta.get("readings_on") or [])
         kun_r = ", ".join(meta.get("readings_kun") or [])
         hv = nfc(hv_map.get(ch, "") or kvn_hv).upper()
+        hv_src = (hv_sources or {}).get(ch, "kanjidic_vn" if (not hv_map.get(ch) and kvn_hv) else "none")
+        ov_k = overlay_kanji.get(ch) if overlay_kanji else None
+        if not hv and ov_k and ov_k.get("hanviet"):
+            hv = clean_hv_token(ov_k["hanviet"])
+            hv_src = str(ov_k.get("provenance") or CLEANROOM_PROVENANCE)
+        if not hv:
+            hv_src = "none"
 
         # Vietnamese meaning priority: orme-jp curated short VI > KanjiDictVN glosses
         meaning_vi = orme_vi.get(ch, "")
+        vi_src = "orme-jp" if meaning_vi else "none"
         if not meaning_vi:
             meaning_vi = kvn_vi
+            vi_src = "kanjidic_vn" if meaning_vi else "none"
         elif kvn_vi and meaning_vi.lower() not in kvn_vi.lower() and len(meaning_vi) < 40:
             # Append concise extra meaning from KanjiDictVN if distinct
             first_extra = kvn_vi.split(";")[0].strip()
             if first_extra and first_extra.lower() != meaning_vi.lower():
                 meaning_vi = f"{meaning_vi}; {first_extra}"
+        if not meaning_vi and ov_k and ov_k.get("meaningVi"):
+            meaning_vi = nfc(str(ov_k["meaningVi"])).strip()
+            vi_src = str(ov_k.get("provenance") or CLEANROOM_PROVENANCE) if meaning_vi else "none"
+
+        strokes = kvg_map.get(ch, [])
+        stroke_src = "kanjivg" if strokes else "none"
+        prov_hv[hv_src] = prov_hv.get(hv_src, 0) + 1
+        prov_vi[vi_src] = prov_vi.get(vi_src, 0) + 1
+        prov_strokes[stroke_src] = prov_strokes.get(stroke_src, 0) + 1
 
         entries.append({
             "ch": ch,
@@ -1206,7 +1270,7 @@ def build_kanji_pack(
             "strokeCount": int(meta.get("strokes") or 0),
             "jlpt": jlpt_str,
             "grade": int(meta.get("grade") or 0),
-            "strokePaths": "\n".join(kvg_map.get(ch, [])),
+            "strokePaths": "\n".join(strokes),
         })
     entries.sort(key=lambda x: (
         {"N5": 1, "N4": 2, "N3": 3, "N2": 4, "N1": 5}.get(x["jlpt"], 9),
@@ -1214,7 +1278,7 @@ def build_kanji_pack(
         x["strokeCount"],
         x["ch"],
     ))
-    return entries
+    return entries, {"hanviet": prov_hv, "meaningVi": prov_vi, "strokePaths": prov_strokes}
 
 
 def pick_pos_label(pos_list: list[str]) -> str:
@@ -1227,26 +1291,13 @@ def pick_pos_label(pos_list: list[str]) -> str:
 def lookup_vi(
     surface: str,
     reading: str,
-    meaning_en: str,
     neko_map: dict[tuple[str, str], tuple[str, str, str]],
-    jdict_map: dict[tuple[str, str], str],
-    javidic_map: dict[tuple[str, str], str],
 ) -> tuple[str, str, str, str]:
     r_hira = kata_to_hira(reading)
     for k in ((surface, reading), (surface, r_hira), (surface, "")):
         if k in neko_map:
             mvi, ex_jp, ex_vi = neko_map[k]
             return (mvi, ex_jp, ex_vi, "meiiie/Tatoeba")
-    for k in ((surface, reading), (surface, r_hira), (surface, "")):
-        if k in jdict_map:
-            cand = jdict_map[k]
-            if not is_likely_english_gloss(cand, meaning_en):
-                return (cand, "", "", "jdict")
-    for k in ((surface, reading), (surface, r_hira), (surface, "")):
-        if k in javidic_map:
-            cand = javidic_map[k]
-            if not is_likely_english_gloss(cand, meaning_en):
-                return (cand, "", "", "javidic")
     return ("", "", "", "jmdict-en-only")
 
 
@@ -1279,9 +1330,9 @@ def _has_clean_boundary(jp: str, start: int, end: int) -> bool:
     return True
 
 
-def _build_example_index(pairs: list[tuple[str, str]]) -> dict[str, list[int]]:
+def _build_example_index(pairs: list[tuple[str, str, str]]) -> dict[str, list[int]]:
     by_tok: dict[str, list[int]] = {}
-    for idx, (jp, _) in enumerate(pairs):
+    for idx, (jp, _, _) in enumerate(pairs):
         for i in range(len(jp) - 1):
             by_tok.setdefault(jp[i : i + 2], []).append(idx)
         for ch in set(jp):
@@ -1295,9 +1346,9 @@ def _match_corpus_example(
     reading: str,
     alt_kanjis: list[str],
     pos_tags: str,
-    pairs: list[tuple[str, str]],
+    pairs: list[tuple[str, str, str]],
     by_tok: dict[str, list[int]],
-) -> tuple[str, str]:
+) -> tuple[str, str, str]:
     forms: list[str] = []
     for cand in [surface] + alt_kanjis:
         if not cand:
@@ -1324,13 +1375,13 @@ def _match_corpus_example(
     for f in dict.fromkeys(forms):
         key = f[:2] if len(f) >= 2 else f
         for idx in by_tok.get(key, ()):
-            jp, vi = pairs[idx]
+            jp, vi, src = pairs[idx]
             pos = jp.find(f)
             while pos != -1:
                 if _has_clean_boundary(jp, pos, pos + len(f)):
-                    return (jp, vi)
+                    return (jp, vi, src)
                 pos = jp.find(f, pos + 1)
-    return ("", "")
+    return ("", "", "")
 
 
 def build_dict_pack(
@@ -1339,26 +1390,35 @@ def build_dict_pack(
     jlpt_map: dict[tuple[str, str], str],
     pitch_map: dict[tuple[str, str], int],
     neko_map: dict[tuple[str, str], tuple[str, str, str]],
-    jdict_map: dict[tuple[str, str], str],
-    javidic_map: dict[tuple[str, str], str],
-    javidic_ex_map: dict[tuple[str, str], tuple[str, str]],
-    corpus_pairs: list[tuple[str, str]],
+    corpus_pairs: list[tuple[str, str, str]],
     refresh: bool = False,
+    overlay_dict: dict[str, dict] | None = None,
 ) -> tuple[list[dict], dict[str, int], dict[str, int]]:
     jmdict_url = resolve_jmdict_common_url(refresh=refresh)
     tgz_bytes = fetch_bytes(jmdict_url, "jmdict_common.tgz", refresh=refresh)
     with tarfile.open(fileobj=io.BytesIO(tgz_bytes), mode="r:gz") as tf:
         json_member = next(m for m in tf.getmembers() if m.name.endswith(".json"))
+        if json_member.size > MAX_TAR_EXTRACT_BYTES:
+            raise ValueError(f"JMdict member {json_member.name} too large: {json_member.size} bytes")
         f = tf.extractfile(json_member)
         assert f is not None
-        jmdict = json.load(f)
+        raw = f.read(MAX_TAR_EXTRACT_BYTES + 1)
+        if len(raw) > MAX_TAR_EXTRACT_BYTES:
+            raise ValueError(f"JMdict member {json_member.name} exceeded {MAX_TAR_EXTRACT_BYTES} bytes")
+        jmdict = json.loads(raw.decode("utf-8"))
 
     # Sort concise natural sentences first for better corpus matching quality
     corpus_sorted = sorted(corpus_pairs, key=lambda t: (abs(len(t[0]) - 24), len(t[0])))
     corpus_idx = _build_example_index(corpus_sorted)
 
-    prov_vi: dict[str, int] = {"vocab_data": 0, "meiiie/Tatoeba": 0, "jdict": 0, "javidic": 0, "jmdict-en-only": 0}
-    prov_ex: dict[str, int] = {"vocab_data": 0, "meiiie/Tatoeba": 0, "javidic_direct": 0, "corpus_match": 0, "none": 0}
+    prov_vi: dict[str, int] = {"vocab_data": 0, "meiiie/Tatoeba": 0, CLEANROOM_PROVENANCE: 0}
+    prov_ex: dict[str, int] = {
+        "vocab_data": 0,
+        "meiiie/Tatoeba": 0,
+        CLEANROOM_PROVENANCE: 0,
+        "grammar_n5_n1": 0,
+        "reading_n5_n1": 0,
+    }
 
     entries: list[dict] = []
     seen_keys: set[tuple[str, str]] = set()
@@ -1376,12 +1436,29 @@ def build_dict_pack(
             m_vi = fix["meaningVi"]
         ex_jp = (v.get("exampleJp") or "").strip()
         ex_vi = (v.get("exampleVi") or "").strip()
+        hanviet = (v.get("hanviet") or derive_hanviet(kanji, hv_map)).strip()
+        vi_src = "vocab_data"
+        ex_src = "vocab_data" if (ex_jp and ex_vi) else "none"
+        ov = _lookup_overlay_entry(overlay_dict, v["id"], kanji, hira)
+        if ov:
+            ov_prov = str(ov.get("provenance") or CLEANROOM_PROVENANCE)
+            if not m_vi and ov.get("meaningVi"):
+                m_vi = clean_meaning_vi(str(ov["meaningVi"]))
+                if m_vi:
+                    vi_src = ov_prov
+            if not (ex_jp and ex_vi) and ov.get("exampleJp") and ov.get("exampleVi"):
+                ex_jp = nfc(str(ov["exampleJp"])).strip()
+                ex_vi = nfc(str(ov["exampleVi"])).strip()
+                if ex_jp and ex_vi:
+                    ex_src = ov_prov
+            if not hanviet and ov.get("hanviet"):
+                hanviet = nfc(str(ov["hanviet"])).strip().upper()
         entry = {
             "id": v["id"],
             "kanji": kanji,
             "hiragana": hira,
             "romaji": (v.get("romaji") or kana_to_romaji(hira)).strip(),
-            "hanviet": (v.get("hanviet") or derive_hanviet(kanji, hv_map)).strip(),
+            "hanviet": hanviet,
             "meaningVi": m_vi,
             "meaningEn": "",
             "wordType": (v.get("wordType") or "").strip(),
@@ -1398,8 +1475,8 @@ def build_dict_pack(
         by_pair_idx[key] = len(entries)
         seen_keys.add(key)
         entries.append(entry)
-        prov_vi["vocab_data"] += 1
-        prov_ex["vocab_data" if (ex_jp and ex_vi) else "none"] += 1
+        prov_vi[vi_src] = prov_vi.get(vi_src, 0) + 1
+        prov_ex[ex_src] = prov_ex.get(ex_src, 0) + 1
 
     # 2. Score and select top JMdict common entries — strongly preferring Vietnamese-translated entries!
     candidates: list[tuple[int, str, str, dict]] = []
@@ -1471,9 +1548,7 @@ def build_dict_pack(
                     cur["pitchAccent"] = p
             continue
 
-        meaning_vi, ex_jp, ex_vi, vi_src = lookup_vi(
-            surface, reading, meaning_en, neko_map, jdict_map, javidic_map
-        )
+        meaning_vi, ex_jp, ex_vi, vi_src = lookup_vi(surface, reading, neko_map)
         ex_src = "meiiie/Tatoeba" if (ex_jp and ex_vi) else "none"
         meaning_vi = clean_meaning_vi(meaning_vi, meaning_en)
         if not meaning_vi:
@@ -1488,22 +1563,32 @@ def build_dict_pack(
             if vi_src == "jmdict-en-only" and meaning_vi:
                 vi_src = "vocab_data"
 
-        # Fill missing JP+VI example from JaViDic direct map, then strict boundary-clean corpus match
+        # Fill missing JP+VI example with strict boundary-clean open-license corpus match
         pos_joined = ",".join(pos_all[:5])
-        if not (ex_jp and ex_vi) and javidic_ex_map:
-            r_hira = kata_to_hira(reading)
-            for ek in ((surface, reading), (surface, r_hira), (surface, "")):
-                if ek in javidic_ex_map:
-                    ex_jp, ex_vi = javidic_ex_map[ek]
-                    ex_src = "javidic_direct"
-                    break
         if not (ex_jp and ex_vi):
-            m_jp, m_vi = _match_corpus_example(
+            m_jp, m_vi, m_src = _match_corpus_example(
                 surface, reading, alt_kanjis, pos_joined, corpus_sorted, corpus_idx
             )
             if m_jp and m_vi:
-                ex_jp, ex_vi = m_jp, m_vi
-                ex_src = "corpus_match"
+                ex_jp, ex_vi, ex_src = m_jp, m_vi, m_src
+
+        entry_id = f"jm_{w['id']}"
+        hanviet = derive_hanviet(surface, hv_map)
+        ov = _lookup_overlay_entry(overlay_dict, entry_id, surface, reading)
+        if ov:
+            ov_prov = str(ov.get("provenance") or CLEANROOM_PROVENANCE)
+            if not meaning_vi and ov.get("meaningVi"):
+                cand_vi = clean_meaning_vi(str(ov["meaningVi"]), meaning_en)
+                if cand_vi:
+                    meaning_vi = cand_vi
+                    vi_src = ov_prov
+            if not (ex_jp and ex_vi) and ov.get("exampleJp") and ov.get("exampleVi"):
+                ex_jp = nfc(str(ov["exampleJp"])).strip()
+                ex_vi = nfc(str(ov["exampleVi"])).strip()
+                if ex_jp and ex_vi:
+                    ex_src = ov_prov
+            if not hanviet and ov.get("hanviet"):
+                hanviet = nfc(str(ov["hanviet"])).strip().upper()
 
         jlpt = jlpt_map.get((surface, reading), jlpt_map.get((surface, ""), ""))
         lvl_rank = {"N5": 0, "N4": 1, "N3": 2, "N2": 3, "N1": 4}.get(jlpt, 5)
@@ -1515,11 +1600,11 @@ def build_dict_pack(
         score = no_vi_penalty + lvl_rank * 100 + is_common_bonus + has_verb_adj + has_ex_bonus + has_pitch
 
         candidates.append((score, vi_src, ex_src, {
-            "id": f"jm_{w['id']}",
+            "id": entry_id,
             "kanji": surface,
             "hiragana": reading,
             "romaji": kana_to_romaji(reading),
-            "hanviet": derive_hanviet(surface, hv_map),
+            "hanviet": hanviet,
             "meaningVi": meaning_vi,
             "meaningEn": meaning_en,
             "wordType": word_type,
@@ -1573,6 +1658,7 @@ def infer_pos_tags_from_vi(word_type: str, kanji: str, hira: str) -> str:
 
 
 def write_gzip_json(path: Path, obj: object) -> int:
+    path.parent.mkdir(parents=True, exist_ok=True)
     normalized = nfc_deep(obj)
     raw = json.dumps(normalized, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     compressed = gzip.compress(raw, compresslevel=9, mtime=0)
@@ -1580,13 +1666,17 @@ def write_gzip_json(path: Path, obj: object) -> int:
     return len(compressed)
 
 
-def verify_packs(dict_path: Path | None = None, strict: bool = False) -> int:
+def verify_packs(
+    dict_path: Path | None = None,
+    kanji_path: Path | None = None,
+    strict: bool = True,
+) -> int:
     vocab_path = DATA_DIR / "vocab_data.json.gz"
     dict_path = dict_path or (DATA_DIR / "dict_core.json.gz")
-    kanji_path = DATA_DIR / "kanji_joyo.json.gz"
+    kanji_path = kanji_path or (DATA_DIR / "kanji_joyo.json.gz")
     assert vocab_path.exists(), "Missing data/vocab_data.json.gz"
     assert dict_path.exists(), f"Missing {dict_path}"
-    assert kanji_path.exists(), "Missing data/kanji_joyo.json.gz"
+    assert kanji_path.exists(), f"Missing {kanji_path}"
     vocab_data = json.loads(gzip.decompress(vocab_path.read_bytes()).decode("utf-8"))
     dict_data = json.loads(gzip.decompress(dict_path.read_bytes()).decode("utf-8"))
     kanji_data = json.loads(gzip.decompress(kanji_path.read_bytes()).decode("utf-8"))
@@ -1595,7 +1685,7 @@ def verify_packs(dict_path: Path | None = None, strict: bool = False) -> int:
     ) / (1024 * 1024)
     print(f"[VERIFY] vocab_data.json.gz: {len(vocab_data)} entries ({vocab_path.stat().st_size / 1024:.1f} KB)")
     print(f"[VERIFY] {dict_path.name}: {len(dict_data)} entries ({dict_path.stat().st_size / 1024:.1f} KB)")
-    print(f"[VERIFY] kanji_joyo.json.gz: {len(kanji_data)} entries ({kanji_path.stat().st_size / 1024:.1f} KB)")
+    print(f"[VERIFY] {kanji_path.name}: {len(kanji_data)} entries ({kanji_path.stat().st_size / 1024:.1f} KB)")
     print(f"[VERIFY] Combined compressed size: {total_mb:.2f} MB")
 
     with_vi = sum(1 for e in dict_data if (e.get("meaningVi") or "").strip())
@@ -1635,14 +1725,16 @@ def verify_packs(dict_path: Path | None = None, strict: bool = False) -> int:
 
     assert len(vocab_data) == 7115, f"Expected 7115 vocab entries, got {len(vocab_data)}"
     assert len(dict_data) >= 20_000, f"Expected >= 20,000 dict entries, got {len(dict_data)}"
-    if not strict:
-        assert vi_pct >= 95.0, f"Expected >= 95% Vietnamese dict coverage, got {vi_pct:.1f}%"
-        assert ex_pct >= 55.0, f"Expected >= 55.0% JP+VI example coverage, got {ex_pct:.1f}%"
+    assert vi_pct >= 99.0, f"Expected >= 99.0% Vietnamese dict coverage, got {vi_pct:.1f}%"
+    assert ex_pct >= 99.0, f"Expected >= 99.0% JP+VI example coverage, got {ex_pct:.1f}%"
+    assert k_vi_pct >= 100.0, f"Expected 100% Kanji Vietnamese coverage, got {k_vi_pct:.1f}%"
+    assert k_hv_pct >= 100.0, f"Expected 100% Kanji Han Viet coverage, got {k_hv_pct:.1f}%"
+    if strict:
+        _validate_strict_provenance_sources(dict_path, dict_data, kanji_path, kanji_data)
+        print("[VERIFY] Strict open-license provenance check passed (no jdict/javidic/hanviet-fallback).")
     assert len(en_leaks) <= 20, f"Too many English-in-VI leaks: {len(en_leaks)}"
     assert with_ex >= 2_000, f"Expected >= 2,000 JP+VI examples, got {with_ex}"
     assert len(kanji_data) == 2136, f"Expected 2136 Joyo Kanji, got {len(kanji_data)}"
-    assert k_vi_pct >= 100.0, f"Expected 100% Kanji Vietnamese coverage, got {k_vi_pct:.1f}%"
-    assert k_hv_pct >= 100.0, f"Expected 100% Kanji Han Viet coverage, got {k_hv_pct:.1f}%"
     assert k_kvg >= 2130, f"Expected >= 2130 KanjiVG stroke entries, got {k_kvg}"
     assert total_mb <= 5.5, f"Packs exceeded 5.5 MB budget: {total_mb:.2f} MB"
 
@@ -1712,43 +1804,38 @@ def verify_packs(dict_path: Path | None = None, strict: bool = False) -> int:
 def _load_extra_corpus_pairs(
     vocab_items: list[dict],
     neko_map: dict[tuple[str, str], tuple[str, str, str]],
-    javidic_corpus: list[tuple[str, str]],
-) -> list[tuple[str, str]]:
-    pairs: list[tuple[str, str]] = []
+) -> list[tuple[str, str, str]]:
+    pairs: list[tuple[str, str, str]] = []
     seen_jp: set[str] = set()
     for _, ex_jp, ex_vi in neko_map.values():
         if ex_jp and ex_vi and ex_jp not in seen_jp:
             seen_jp.add(ex_jp)
-            pairs.append((ex_jp, ex_vi))
+            pairs.append((ex_jp, ex_vi, "meiiie/Tatoeba"))
     for v in vocab_items:
         ex_jp = (v.get("exampleJp") or "").strip()
         ex_vi = (v.get("exampleVi") or "").strip()
         if ex_jp and ex_vi and ex_jp not in seen_jp:
             seen_jp.add(ex_jp)
-            pairs.append((ex_jp, ex_vi))
+            pairs.append((ex_jp, ex_vi, "vocab_data"))
     grammar_gz = DATA_DIR / "grammar_n5_n1.json.gz"
     if grammar_gz.exists():
-        for g in json.loads(gzip.decompress(grammar_gz.read_bytes()).decode("utf-8")):
+        for g in json.loads(_gzip_decompress_capped(grammar_gz.read_bytes()).decode("utf-8")):
             for jpk, vik in (("exampleJp", "exampleVi"), ("example2Jp", "example2Vi")):
                 ex_jp = (g.get(jpk) or "").strip()
                 ex_vi = (g.get(vik) or "").strip()
                 if ex_jp and ex_vi and ex_jp not in seen_jp:
                     seen_jp.add(ex_jp)
-                    pairs.append((ex_jp, ex_vi))
+                    pairs.append((ex_jp, ex_vi, "grammar_n5_n1"))
     reading_gz = DATA_DIR / "reading_n5_n1.json.gz"
     if reading_gz.exists():
-        for p in json.loads(gzip.decompress(reading_gz.read_bytes()).decode("utf-8")):
+        for p in json.loads(_gzip_decompress_capped(reading_gz.read_bytes()).decode("utf-8")):
             jps = [s.strip() for s in re.split(r"(?<=[。！？])", p["passageJp"].replace("\n", "")) if s.strip()]
             vis = [s.strip() for s in re.split(r"(?<=[.!?])", p["translationVi"].replace("\n", " ")) if s.strip()]
             if len(jps) == len(vis):
                 for jp, vi in zip(jps, vis):
                     if jp not in seen_jp and 5 <= len(jp) <= 100:
                         seen_jp.add(jp)
-                        pairs.append((jp, vi))
-    for jp, vi in javidic_corpus:
-        if jp not in seen_jp:
-            seen_jp.add(jp)
-            pairs.append((jp, vi))
+                        pairs.append((jp, vi, "reading_n5_n1"))
     return pairs
 
 
@@ -1765,33 +1852,61 @@ def main() -> int:
     parser.add_argument(
         "--strict-open-license",
         action="store_true",
-        help="Exclude jdict.zip and javidic.zip (use only MIT / CC-BY-SA / CC-BY sources)",
+        help="Compatibility flag (strict open-license mode is now the default)",
+    )
+    parser.add_argument(
+        "--overlay",
+        type=Path,
+        default=DATA_DIR / "cleanroom_vi_overrides.json.gz",
+        help="Gzipped JSON clean-room overlay file with provenance 'kotojp-cleanroom' (default: data/cleanroom_vi_overrides.json.gz)",
     )
     parser.add_argument(
         "--output",
         type=Path,
         default=None,
-        help="Optional override output path for dict_core.json.gz (useful for testing strict builds)",
+        help="Optional override output path for dict_core.json.gz",
+    )
+    parser.add_argument(
+        "--kanji-output",
+        type=Path,
+        default=None,
+        help="Optional override output path for kanji_joyo.json.gz",
     )
     args = parser.parse_args()
 
     dict_out = args.output or (DATA_DIR / "dict_core.json.gz")
+    kanji_out = args.kanji_output or (DATA_DIR / "kanji_joyo.json.gz")
     if args.verify:
-        return verify_packs(dict_path=dict_out, strict=args.strict_open_license)
+        return verify_packs(dict_path=dict_out, kanji_path=kanji_out, strict=True)
+
+    overlay_dict, overlay_kanji, overlay_prov = load_cleanroom_overlay(args.overlay, strict=True)
+    print(
+        f"Loaded clean-room overlay {args.overlay} (provenance={overlay_prov}): "
+        f"{len(overlay_dict)} dict entries, {len(overlay_kanji)} kanji entries."
+    )
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     vocab_gz = DATA_DIR / "vocab_data.json.gz"
     if not vocab_gz.exists():
         raise FileNotFoundError(f"Missing canonical vocabulary pack: {vocab_gz}")
     vocab_items = json.loads(gzip.decompress(vocab_gz.read_bytes()).decode("utf-8-sig"))
-    mode_lbl = "STRICT OPEN-LICENSE (no jdict/javidic)" if args.strict_open_license else "DEFAULT FULL (all cached sources)"
-    print(f"Loaded {len(vocab_items)} expanded curriculum vocabulary entries. Mode: {mode_lbl}")
+    print(f"Loaded {len(vocab_items)} expanded curriculum vocabulary entries. Mode: STRICT OPEN-LICENSE + kotojp-cleanroom")
 
     print("1/6 Loading KanjiDictVN, orme-jp VI & Hán Việt readings...")
     kvn_map = load_kanjidic_vn(refresh=args.refresh)
     orme_vi = load_orme_kanji_vi(refresh=args.refresh)
     neko_hv = load_neko_kanji_hv(refresh=args.refresh)
-    hv_map = load_hanviet(vocab_items, neko_hv, kvn_map, refresh=args.refresh)
+    hv_sources: dict[str, str] = {}
+    hv_map = load_hanviet(
+        vocab_items,
+        neko_hv,
+        kvn_map,
+        overlay_kanji=overlay_kanji,
+        sources_out=hv_sources,
+    )
+    prov_hv: dict[str, int] = {}
+    for src in hv_sources.values():
+        prov_hv[src] = prov_hv.get(src, 0) + 1
     print(f"    KanjiDictVN: {len(kvn_map)}, orme-jp VI: {len(orme_vi)}, Hán Việt: {len(hv_map)}")
 
     print("2/6 Loading JLPT N5-N1 level tags...")
@@ -1803,41 +1918,70 @@ def main() -> int:
 
     print("4/6 Loading Vietnamese dictionary & example layers...")
     neko_map = load_neko_vi_dict(refresh=args.refresh)
-    if args.strict_open_license:
-        jdict_map: dict[tuple[str, str], str] = {}
-        javidic_map: dict[tuple[str, str], str] = {}
-        javidic_ex_map: dict[tuple[str, str], tuple[str, str]] = {}
-        javidic_corpus: list[tuple[str, str]] = []
-        print("    [STRICT] Excluded jdict.zip and javidic.zip.")
-    else:
-        jdict_map = load_jdict_vi_map(refresh=args.refresh)
-        javidic_map = load_javidic_vi_map(refresh=args.refresh)
-        javidic_ex_map, javidic_corpus = load_javidic_examples(refresh=args.refresh)
-    corpus_pairs = _load_extra_corpus_pairs(vocab_items, neko_map, javidic_corpus)
-    print(
-        f"    meiiie VI keys: {len(neko_map)}, JDict VI keys: {len(jdict_map)}, "
-        f"JaViDic VI keys: {len(javidic_map)}, JaViDic ex keys: {len(javidic_ex_map)}, "
-        f"corpus JP+VI pairs: {len(corpus_pairs)}"
-    )
+    corpus_pairs = _load_extra_corpus_pairs(vocab_items, neko_map)
+    print(f"    meiiie VI keys: {len(neko_map)}, corpus JP+VI pairs: {len(corpus_pairs)}")
 
     print("5/6 Loading KanjiVG stroke order & building packs...")
     kvg_map = load_kanjivg_strokes(refresh=args.refresh)
     print(f"    Loaded KanjiVG strokes for {len(kvg_map)} characters.")
-    kanji_pack = build_kanji_pack(hv_map, orme_vi, kvn_map, kvg_map, refresh=args.refresh)
+    kanji_pack, kanji_prov = build_kanji_pack(
+        hv_map,
+        orme_vi,
+        kvn_map,
+        kvg_map,
+        refresh=args.refresh,
+        overlay_kanji=overlay_kanji,
+        hv_sources=hv_sources,
+    )
     dict_pack, prov_vi, prov_ex = build_dict_pack(
-        vocab_items, hv_map, jlpt_map, pitch_map,
-        neko_map, jdict_map, javidic_map, javidic_ex_map, corpus_pairs, refresh=args.refresh,
+        vocab_items,
+        hv_map,
+        jlpt_map,
+        pitch_map,
+        neko_map,
+        corpus_pairs,
+        refresh=args.refresh,
+        overlay_dict=overlay_dict,
     )
 
     print("6/6 Writing compressed packs...")
     d_bytes = write_gzip_json(dict_out, dict_pack)
-    print(f"Wrote {dict_out} ({d_bytes / 1024:.1f} KB, {len(dict_pack)} entries)")
-    if args.output is None and not args.strict_open_license:
-        k_bytes = write_gzip_json(DATA_DIR / "kanji_joyo.json.gz", kanji_pack)
-        print(f"Wrote data/kanji_joyo.json.gz ({k_bytes / 1024:.1f} KB, {len(kanji_pack)} entries)")
-    _print_provenance("meaningVi sources", prov_vi, len(dict_pack))
-    _print_provenance("exampleJp/Vi sources", prov_ex, len(dict_pack))
-    return verify_packs(dict_path=dict_out, strict=args.strict_open_license)
+    d_sha = _sha256_file(dict_out)
+    print(f"Wrote {dict_out} ({d_bytes / 1024:.1f} KB, {len(dict_pack)} entries, sha256={d_sha[:12]}...)")
+    write_kanji = args.kanji_output is not None or args.output is None
+    if write_kanji:
+        k_bytes = write_gzip_json(kanji_out, kanji_pack)
+        k_sha = _sha256_file(kanji_out)
+        print(f"Wrote {kanji_out} ({k_bytes / 1024:.1f} KB, {len(kanji_pack)} entries, sha256={k_sha[:12]}...)")
+    prov_meta = {
+        "strictOpenLicense": True,
+        "packSha256": d_sha,
+        "entryCount": len(dict_pack),
+        "overlayProvenance": overlay_prov,
+        "meaningVi": {k: v for k, v in sorted(prov_vi.items()) if v},
+        "exampleJpVi": {k: v for k, v in sorted(prov_ex.items()) if v},
+        "hanviet": {k: v for k, v in sorted(prov_hv.items()) if v},
+    }
+    prov_out = _provenance_path(dict_out)
+    prov_out.write_text(json.dumps(prov_meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote {prov_out}")
+    if write_kanji:
+        k_prov_out = _provenance_path(kanji_out)
+        k_prov_meta = {
+            "strictOpenLicense": True,
+            "packSha256": k_sha,
+            "entryCount": len(kanji_pack),
+            "overlayProvenance": overlay_prov,
+            "hanviet": {k: v for k, v in sorted(kanji_prov["hanviet"].items()) if v},
+            "meaningVi": {k: v for k, v in sorted(kanji_prov["meaningVi"].items()) if v},
+            "strokePaths": {k: v for k, v in sorted(kanji_prov["strokePaths"].items()) if v},
+        }
+        k_prov_out.write_text(json.dumps(k_prov_meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"Wrote {k_prov_out}")
+    _print_provenance("meaningVi sources", prov_meta["meaningVi"], len(dict_pack))
+    _print_provenance("exampleJp/Vi sources", prov_meta["exampleJpVi"], len(dict_pack))
+    _print_provenance("kanji hanviet sources (2136 Joyo)", k_prov_meta["hanviet"] if write_kanji else kanji_prov["hanviet"], len(kanji_pack))
+    return verify_packs(dict_path=dict_out, kanji_path=kanji_out, strict=True)
 
 
 if __name__ == "__main__":

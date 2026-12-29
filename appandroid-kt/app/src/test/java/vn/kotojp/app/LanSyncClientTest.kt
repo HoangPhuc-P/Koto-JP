@@ -41,7 +41,31 @@ class LanSyncClientTest {
         assertFalse(LanSyncClient.isPrivateIpv4("8.8.8.8"))
         assertFalse(LanSyncClient.isPrivateIpv4("127.0.0.1"))
         assertFalse(LanSyncClient.isPrivateIpv4("169.254.1.1"))
+        assertFalse(LanSyncClient.isPrivateIpv4("010.0.0.1"))
+        assertFalse(LanSyncClient.isPrivateIpv4("192.168.01.42"))
         assertFalse(LanSyncClient.isPrivateIpv4("not-an-ip"))
+    }
+
+    @Test
+    fun parseQrUri_acceptsValidAndRejectsLeadingZerosOrInvalidParams() {
+        val key = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32) { 1 })
+        val fp = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32) { 2 })
+        val valid = "kotojp://sync?ips=192.168.1.15,10.0.0.5&port=54321&key=$key&pin=042319&fp=$fp&host=MyPC"
+        val parsed = LanSyncClient.parseQrUri(valid)
+        assertNotNull(parsed)
+        assertEquals(listOf("192.168.1.15", "10.0.0.5"), parsed?.ips)
+        assertEquals(54321, parsed?.port)
+        assertEquals("042319", parsed?.pin)
+        assertEquals("MyPC", parsed?.host)
+
+        // Leading-zero octets must be rejected
+        assertNull(LanSyncClient.parseQrUri("kotojp://sync?ips=010.0.0.1&port=54321&key=$key&pin=042319&fp=$fp"))
+        // Public IP only must be rejected
+        assertNull(LanSyncClient.parseQrUri("kotojp://sync?ips=8.8.8.8&port=54321&key=$key&pin=042319&fp=$fp"))
+        // Bad scheme / host / pin / port
+        assertNull(LanSyncClient.parseQrUri("https://sync?ips=192.168.1.15&port=54321&key=$key&pin=042319&fp=$fp"))
+        assertNull(LanSyncClient.parseQrUri("kotojp://sync?ips=192.168.1.15&port=0&key=$key&pin=042319&fp=$fp"))
+        assertNull(LanSyncClient.parseQrUri("kotojp://sync?ips=192.168.1.15&port=54321&key=$key&pin=12345&fp=$fp"))
     }
 
     @Test

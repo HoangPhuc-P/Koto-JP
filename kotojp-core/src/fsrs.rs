@@ -230,11 +230,17 @@ pub fn schedule_review_with_retention(
                 (s, d, CardState::Relearning, 0, 300)
             } else {
                 let s = if elapsed_days_f < 0.25 {
-                    short_term_stability(prior_s, rating)
+                    let st = short_term_stability(prior_s, rating);
+                    match rating {
+                        ReviewRating::Good => st.min(prior_s),
+                        ReviewRating::Easy => st.min((prior_s * 1.15).max(prior_s)),
+                        _ => st,
+                    }
                 } else {
                     recall_stability(prior_d, prior_s, r, rating)
                 };
                 let mut days = next_interval_with_retention(s, request_retention);
+                days = apply_deterministic_fuzz(days, card.reps, card.last_review, now_sec, rating);
                 // Only force interval progression when enough time elapsed since last review;
                 // early cram reviews should not artificially inflate scheduled intervals.
                 let progressed = elapsed_days_f >= 0.5;
@@ -251,7 +257,6 @@ pub fn schedule_review_with_retention(
                     }
                     days = days.clamp(1, MAX_INTERVAL_DAYS);
                 }
-                days = apply_deterministic_fuzz(days, card.reps, card.last_review, now_sec, rating);
                 (s, d, CardState::Review, days, days as i64 * 86_400)
             }
         }
@@ -268,7 +273,13 @@ pub fn schedule_review_with_retention(
     }
     next.last_review = now_sec;
     next.due_at = now_sec.saturating_add(due_offset_sec);
-    next.is_mastered = new_state == CardState::Review && scheduled_days >= MASTERED_INTERVAL_DAYS;
+    next.is_mastered = if new_state == CardState::Review && scheduled_days >= MASTERED_INTERVAL_DAYS {
+        true
+    } else if rating == ReviewRating::Again && state == CardState::Review {
+        false
+    } else {
+        card.is_mastered
+    };
     next.updated_at = now_ms;
     next
 }

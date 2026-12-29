@@ -87,6 +87,7 @@ final class KotoViewModel: ObservableObject {
     @Published var grammarQuery: String = ""
     @Published var grammarLevelFilter: String = "ALL"
     @Published var grammarEntries: [GrammarEntry] = []
+    @Published var grammarTotalCount: Int32 = 0
     @Published var masteredGrammarIds: Set<String> = []
     @Published var grammarDueCount: Int32 = 0
     @Published var readingLevelFilter: String = "ALL"
@@ -99,6 +100,7 @@ final class KotoViewModel: ObservableObject {
     @Published var isSyncingLan: Bool = false
     @Published var lanSyncStatus: String?
     @Published var showLanSyncSheet: Bool = false
+    @Published var pendingLanSyncParams: SyncQrParams?
     @Published var cloudSyncFolderName: String?
     @Published var cloudSyncStatus: String?
     @Published var isCloudSyncing: Bool = false
@@ -107,6 +109,15 @@ final class KotoViewModel: ObservableObject {
     private var dictSearchTask: Task<Void, Never>?
     private var grammarSearchTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
+    private var isSubmittingFlashcard = false
+    private var dictSearchGen: Int = 0
+    private var grammarSearchGen: Int = 0
+    private var flashcardLoadGen: Int = 0
+    private var quizLoadGen: Int = 0
+    private var typingLoadGen: Int = 0
+    private var readingLoadGen: Int = 0
+    private var lastRequeuedVocabId: String?
+    private var lastActiveDay: Date?
 
     var preferredColorScheme: ColorScheme? {
         switch settings.themeMode {
@@ -156,6 +167,7 @@ final class KotoViewModel: ObservableObject {
             try await repo.ensureSeeded()
             self.repository = repo
             self.cloudSyncFolderName = cloudSyncManager.savedFolderName
+            self.lastActiveDay = Calendar.current.startOfDay(for: Date())
             await refreshAllData()
             loadKanaChart(script: kanaScript)
             await loadFlashcardDeck()
@@ -166,6 +178,16 @@ final class KotoViewModel: ObservableObject {
         } catch {
             fatalErrorMessage = "Không thể khởi tạo cơ sở dữ liệu KotoJP: \(error.localizedDescription)"
             isLoading = false
+        }
+    }
+
+    func refreshOnForeground() async {
+        guard repository != nil, !isLoading else { return }
+        let today = Calendar.current.startOfDay(for: Date())
+        if lastActiveDay != today {
+            lastActiveDay = today
+            await refreshAllData()
+            await loadFlashcardDeck()
         }
     }
 
@@ -182,6 +204,7 @@ final class KotoViewModel: ObservableObject {
             let loadedMaturity = try await repo.getCardMaturityStats()
             let loadedHistory = try await repo.getSearchHistory(limit: 12)
             let loadedMasteredGrammar = try await repo.listMasteredGrammarIds()
+            let loadedGrammarCount = try await repo.grammarCount()
             let loadedGrammarDue = try await repo.grammarDueCount(jlptLevel: "")
             let loadedReadingCount = try await repo.readingCount()
             let undoable = await repo.canUndoReview()
@@ -196,6 +219,7 @@ final class KotoViewModel: ObservableObject {
             self.maturityStats = loadedMaturity
             self.dictHistory = loadedHistory
             self.masteredGrammarIds = Set(loadedMasteredGrammar)
+            self.grammarTotalCount = loadedGrammarCount
             self.grammarDueCount = loadedGrammarDue
             self.readingTotalCount = loadedReadingCount
             self.canUndoReview = undoable
@@ -289,9 +313,15 @@ final class KotoViewModel: ObservableObject {
 
     func performDictSearch(recordHistory: Bool) async {
         guard let repo = repository else { return }
+        dictSearchGen &+= 1
+        let gen = dictSearchGen
         let q = dictQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         isSearchingDict = true
-        defer { isSearchingDict = false }
+        defer {
+            if gen == dictSearchGen {
+                isSearchingDict = false
+            }
+        }
 
         do {
             let jlpt = dictJlptFilter == "ALL" ? "" : dictJlptFilter
@@ -303,13 +333,19 @@ final class KotoViewModel: ObservableObject {
                 limit: 60,
                 offset: 0
             )
+            guard gen == dictSearchGen && !Task.isCancelled else { return }
             self.dictResult = res
             if recordHistory && !q.isEmpty {
                 try await repo.recordSearchHistory(query: q)
-                self.dictHistory = try await repo.getSearchHistory(limit: 12)
+                let hist = try await repo.getSearchHistory(limit: 12)
+                if gen == dictSearchGen && !Task.isCancelled {
+                    self.dictHistory = hist
+                }
             }
         } catch {
-            showToast("Lỗi tra cứu: \(error.localizedDescription)")
+            if gen == dictSearchGen && !Task.isCancelled {
+                showToast("Lỗi tra cứu: \(error.localizedDescription)")
+            }
         }
     }
 
@@ -388,6 +424,8 @@ final class KotoViewModel: ObservableObject {
 
     func loadFlashcardDeck() async {
         guard let repo = repository else { return }
+        flashcardLoadGen &+= 1
+        let gen = flashcardLoadGen
         do {
             let jlpt = practiceJlptFilter == "ALL" ? "" : practiceJlptFilter
             var cards = try await repo.getDueCardsByLevel(
@@ -399,14 +437,19 @@ final class KotoViewModel: ObservableObject {
             if cards.isEmpty && practiceLessonFilter > 0 {
                 cards = try await repo.getLessonPracticeCards(lesson: practiceLessonFilter, limit: 60)
             }
+            guard gen == flashcardLoadGen && !Task.isCancelled else { return }
             self.flashcardDeck = cards
             self.flashcardIndex = 0
             self.isCardFlipped = false
             self.cardShownAt = Date()
-            self.canUndoReview = await repo.canUndoReview()
+            let undoable = await repo.canUndoReview()
+            guard gen == flashcardLoadGen && !Task.isCancelled else { return }
+            self.canUndoReview = undoable
             await refreshCurrentSchedulePreview()
         } catch {
-            showToast("Không thể tải bộ thẻ: \(error.localizedDescription)")
+            if gen == flashcardLoadGen && !Task.isCancelled {
+                showToast("Không thể tải bộ thẻ: \(error.localizedDescription)")
+            }
         }
     }
 
@@ -420,7 +463,9 @@ final class KotoViewModel: ObservableObject {
     }
 
     func submitFlashcardRating(_ rating: ReviewRating) async {
-        guard let repo = repository, let card = currentFlashcard else { return }
+        guard let repo = repository, let card = currentFlashcard, !isSubmittingFlashcard else { return }
+        isSubmittingFlashcard = true
+        defer { isSubmittingFlashcard = false }
         let elapsedMs = max(200, Int64(Date().timeIntervalSince(cardShownAt) * 1000))
         do {
             _ = try await repo.submitReview(vocabId: card.id, rating: rating, durationMs: elapsedMs)
@@ -429,6 +474,9 @@ final class KotoViewModel: ObservableObject {
                 // Re-queue forgotten card a few positions ahead within the current session
                 let reinsertIdx = min(flashcardDeck.count, flashcardIndex + 4)
                 flashcardDeck.insert(card, at: reinsertIdx)
+                lastRequeuedVocabId = card.id
+            } else {
+                lastRequeuedVocabId = nil
             }
             flashcardIndex += 1
             isCardFlipped = false
@@ -450,6 +498,11 @@ final class KotoViewModel: ObservableObject {
             }
             if let restored = try await repo.getVocabById(vocabId: undoneId) {
                 let targetIdx = max(0, min(flashcardIndex, flashcardDeck.count))
+                if lastRequeuedVocabId == undoneId,
+                   let dupIdx = flashcardDeck[targetIdx...].firstIndex(where: { $0.id == undoneId }) {
+                    flashcardDeck.remove(at: dupIdx)
+                }
+                lastRequeuedVocabId = nil
                 flashcardDeck.insert(restored, at: targetIdx)
                 flashcardIndex = targetIdx
                 isCardFlipped = false
@@ -518,6 +571,8 @@ final class KotoViewModel: ObservableObject {
 
     func loadQuiz() async {
         guard let repo = repository else { return }
+        quizLoadGen &+= 1
+        let gen = quizLoadGen
         do {
             let jlpt = practiceJlptFilter == "ALL" ? "" : practiceJlptFilter
             let qs = try await repo.generateQuizByLevel(
@@ -526,6 +581,7 @@ final class KotoViewModel: ObservableObject {
                 mode: quizMode.rawValue,
                 count: 10
             )
+            guard gen == quizLoadGen && !Task.isCancelled else { return }
             self.quizQuestions = qs
             self.quizIndex = 0
             self.quizSelectedOption = nil
@@ -534,7 +590,9 @@ final class KotoViewModel: ObservableObject {
                 tts.speak(first.prompt, slow: false, rateMultiplier: audioSpeed)
             }
         } catch {
-            showToast("Không thể tạo bài trắc nghiệm.")
+            if gen == quizLoadGen && !Task.isCancelled {
+                showToast("Không thể tạo bài trắc nghiệm.")
+            }
         }
     }
 
@@ -563,6 +621,8 @@ final class KotoViewModel: ObservableObject {
 
     func loadTypingDeck() async {
         guard let repo = repository else { return }
+        typingLoadGen &+= 1
+        let gen = typingLoadGen
         do {
             let jlpt = practiceJlptFilter == "ALL" ? "" : practiceJlptFilter
             var cards = try await repo.getDueCardsByLevel(
@@ -574,6 +634,7 @@ final class KotoViewModel: ObservableObject {
             if cards.isEmpty && practiceLessonFilter > 0 {
                 cards = try await repo.getLessonPracticeCards(lesson: practiceLessonFilter, limit: 20)
             }
+            guard gen == typingLoadGen && !Task.isCancelled else { return }
             self.typingCards = cards
             self.typingIndex = 0
             self.typingInput = ""
@@ -581,7 +642,9 @@ final class KotoViewModel: ObservableObject {
             self.typingWasCorrect = false
             self.typingCorrectCount = 0
         } catch {
-            showToast("Không thể tải bài luyện gõ.")
+            if gen == typingLoadGen && !Task.isCancelled {
+                showToast("Không thể tải bài luyện gõ.")
+            }
         }
     }
 
@@ -652,8 +715,12 @@ final class KotoViewModel: ObservableObject {
 
     func searchGrammarNow() async {
         guard let repo = repository else { return }
+        grammarSearchTask?.cancel()
+        grammarSearchGen &+= 1
+        let gen = grammarSearchGen
         let lvl = grammarLevelFilter == "ALL" ? "" : grammarLevelFilter
         let list = (try? await repo.searchGrammar(query: grammarQuery, levelFilter: lvl, limit: 500)) ?? []
+        guard gen == grammarSearchGen && !Task.isCancelled else { return }
         self.grammarEntries = list
     }
 
@@ -704,8 +771,11 @@ final class KotoViewModel: ObservableObject {
 
     func loadReadingPassages() async {
         guard let repo = repository else { return }
+        readingLoadGen &+= 1
+        let gen = readingLoadGen
         let lvl = readingLevelFilter == "ALL" ? "" : readingLevelFilter
         let items = (try? await repo.listReadingPassages(jlptLevel: lvl, limit: 100)) ?? []
+        guard gen == readingLoadGen && !Task.isCancelled else { return }
         self.readingPassages = items
     }
 
@@ -881,12 +951,43 @@ final class KotoViewModel: ObservableObject {
         }
     }
 
+    func handleLanSyncDeepLink(_ rawUri: String) {
+        selectedTab = .stats
+        showLanSyncSheet = true
+        guard let params = LanSyncClient.parseQrUri(rawUri) else {
+            pendingLanSyncParams = nil
+            lanSyncStatus = LanSyncError.invalidQrUri.localizedDescription
+            return
+        }
+        pendingLanSyncParams = params
+        lanSyncStatus = nil
+    }
+
+    func cancelPendingLanSync() {
+        pendingLanSyncParams = nil
+        lanSyncStatus = nil
+    }
+
+    func confirmPendingLanSync() async {
+        guard let params = pendingLanSyncParams else { return }
+        pendingLanSyncParams = nil
+        await syncWithLanParams(params)
+    }
+
     func syncWithLanQrUri(_ rawUri: String) async {
-        guard let repo = repository, !isSyncingLan else { return }
         guard let params = LanSyncClient.parseQrUri(rawUri) else {
             lanSyncStatus = LanSyncError.invalidQrUri.localizedDescription
             return
         }
+        await syncWithLanParams(params)
+    }
+
+    private func syncWithLanParams(_ params: SyncQrParams) async {
+        guard let repo = repository else {
+            lanSyncStatus = "Ứng dụng đang khởi tạo dữ liệu. Vui lòng thử lại sau giây lát."
+            return
+        }
+        guard !isSyncingLan else { return }
 
         isSyncingLan = true
         lanSyncStatus = "Đang kết nối an toàn với máy tính \(params.host.isEmpty ? params.ips.first ?? "" : params.host)..."
@@ -918,12 +1019,23 @@ final class KotoViewModel: ObservableObject {
 
     func restoreBackup(from url: URL) async {
         guard let repo = repository else { return }
+        let maxBytes = CloudFolderSyncManager.maxBackupBytes
         let accessed = url.startAccessingSecurityScopedResource()
         defer {
             if accessed { url.stopAccessingSecurityScopedResource() }
         }
         do {
-            let data = try Data(contentsOf: url)
+            let data = try await Task.detached(priority: .userInitiated) { () throws -> Data in
+                let values = try url.resourceValues(forKeys: [.fileSizeKey])
+                if let size = values.fileSize, size > maxBytes {
+                    throw CloudFolderSyncError.ioFailure("Tệp sao lưu vượt quá giới hạn an toàn (32 MB).")
+                }
+                let raw = try Data(contentsOf: url)
+                guard raw.count <= maxBytes else {
+                    throw CloudFolderSyncError.ioFailure("Tệp sao lưu vượt quá giới hạn an toàn (32 MB).")
+                }
+                return raw
+            }.value
             guard let jsonStr = String(data: data, encoding: .utf8) else {
                 showToast("Tệp sao lưu không hợp lệ.")
                 return

@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -590,15 +591,23 @@ private fun PlacementTestSheet(
     var answers by remember { mutableStateOf<List<Int>>(emptyList()) }
     var idx by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<PlacementResult?>(null) }
+    var evaluating by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val kotoColors = LocalKotoColors.current
 
     LaunchedEffect(Unit) {
         loading = true
-        val qs = onGenerate()
-        questions = qs
-        answers = List(qs.size) { -1 }
-        loading = false
+        try {
+            val qs = onGenerate()
+            questions = qs
+            answers = List(qs.size) { -1 }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            questions = emptyList()
+        } finally {
+            loading = false
+        }
     }
 
     ModalBottomSheet(
@@ -684,10 +693,18 @@ private fun PlacementTestSheet(
                             onClick = {
                                 if (idx + 1 < questions.size) {
                                     idx += 1
-                                } else {
-                                    scope.launch { result = onEvaluate(questions, answers) }
+                                } else if (!evaluating) {
+                                    evaluating = true
+                                    scope.launch {
+                                        try {
+                                            result = onEvaluate(questions, answers)
+                                        } finally {
+                                            evaluating = false
+                                        }
+                                    }
                                 }
                             },
+                            enabled = !evaluating,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(if (idx + 1 < questions.size) "Tiếp" else "Xem kết quả")

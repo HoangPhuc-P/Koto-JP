@@ -27,6 +27,40 @@ struct RawReadingEntry {
     questions: Vec<ReadingQuestion>,
 }
 
+/// Compare two `(best_score, total_questions)` pairs by accuracy ratio without
+/// floating-point rounding, keeping each score strictly paired with its own total.
+pub(crate) fn better_reading_score(
+    score_a: i32,
+    total_a: i32,
+    score_b: i32,
+    total_b: i32,
+) -> (i32, i32) {
+    let sa = score_a.max(0);
+    let ta = total_a.max(0);
+    let sb = score_b.max(0);
+    let tb = total_b.max(0);
+    if ta == 0 && tb == 0 {
+        return (sa.max(sb), 0);
+    }
+    if ta == 0 {
+        return (sb, tb);
+    }
+    if tb == 0 {
+        return (sa, ta);
+    }
+    let lhs = (sa as i64).saturating_mul(tb as i64);
+    let rhs = (sb as i64).saturating_mul(ta as i64);
+    if lhs > rhs {
+        (sa, ta)
+    } else if rhs > lhs {
+        (sb, tb)
+    } else if (ta, sa) >= (tb, sb) {
+        (sa, ta)
+    } else {
+        (sb, tb)
+    }
+}
+
 impl Database {
     pub fn import_reading_pack_gzip(&self, gz_bytes: &[u8]) -> Result<i32, KotoJpError> {
         let json_str = sync::gunzip_utf8(gz_bytes)?;
@@ -203,18 +237,31 @@ impl Database {
             Some(s) => s.saturating_mul(1000),
             None => now_unix_ms(),
         };
-        self.conn.execute(
+        let tx = self.conn.unchecked_transaction()?;
+        let existing: Option<(i32, i32)> = tx
+            .query_row(
+                "SELECT best_score, total_questions FROM reading_progress WHERE reading_id = ?1",
+                params![rid],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let (best_score, best_total) = match existing {
+            Some((prev_s, prev_t)) => better_reading_score(prev_s, prev_t, safe_score, safe_total),
+            None => (safe_score, safe_total),
+        };
+        tx.execute(
             "INSERT INTO reading_progress
              (reading_id, best_score, total_questions, attempts, completed_at, updated_at)
              VALUES (?1, ?2, ?3, 1, ?4, ?5)
              ON CONFLICT(reading_id) DO UPDATE SET
-               best_score = MAX(reading_progress.best_score, excluded.best_score),
-               total_questions = MAX(reading_progress.total_questions, excluded.total_questions),
+               best_score = ?2,
+               total_questions = ?3,
                attempts = reading_progress.attempts + 1,
                completed_at = MAX(reading_progress.completed_at, excluded.completed_at),
                updated_at = excluded.updated_at",
-            params![rid, safe_score, safe_total, now_s, now_m],
+            params![rid, best_score, best_total, now_s, now_m],
         )?;
+        tx.commit()?;
         Ok(())
     }
 

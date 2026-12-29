@@ -3813,7 +3813,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kotojp-core"
-version = "4.2.0"
+version = "4.3.0"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -3823,13 +3823,12 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "thiserror 2.0.21",
  "uniffi",
 ]
 
 [[package]]
 name = "kotojp-desktop"
-version = "4.2.0"
+version = "4.3.0"
 dependencies = [
  "async-channel",
  "base64 0.22.1",
@@ -3838,7 +3837,6 @@ dependencies = [
  "gpui",
  "gpui-component",
  "gpui_platform",
- "hex",
  "kotojp-core",
  "kotojp-ui",
  "libc",
@@ -3849,7 +3847,6 @@ dependencies = [
  "rfd",
  "rodio",
  "rustls",
- "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3863,7 +3860,7 @@ dependencies = [
 
 [[package]]
 name = "kotojp-ui"
-version = "4.2.0"
+version = "4.3.0"
 dependencies = [
  "async-channel",
  "gpui",

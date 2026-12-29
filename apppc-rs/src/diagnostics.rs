@@ -111,7 +111,61 @@ fn sanitize_category(category: &str) -> String {
     }
 }
 
-fn sanitize_entry(message: &str) -> String {
+fn has_kv_secret(lower: &str, key: &str) -> bool {
+    let mut from = 0;
+    while let Some(rel) = lower[from..].find(key) {
+        let idx = from + rel;
+        let boundary_ok = idx == 0
+            || !lower.as_bytes()[idx - 1].is_ascii_alphanumeric();
+        if boundary_ok {
+            return true;
+        }
+        from = idx + key.len();
+    }
+    false
+}
+
+fn redact_user_home_paths(input: &str) -> String {
+    let mut out = input.to_string();
+    for prefix in ["C:\\Users\\", "c:\\users\\", "C:/Users/", "c:/users/"] {
+        let sep = if prefix.contains('\\') { '\\' } else { '/' };
+        let mut cursor = 0;
+        while let Some(rel) = out[cursor..].find(prefix) {
+            let name_start = cursor + rel + prefix.len();
+            let Some(name_rel_end) = out[name_start..].find(['\\', '/']) else {
+                break;
+            };
+            let name_end = name_start + name_rel_end;
+            if name_end > name_start {
+                let replacement = format!("{prefix}<user>{sep}");
+                out.replace_range(cursor + rel..=name_end, &replacement);
+                cursor = cursor + rel + replacement.len();
+            } else {
+                cursor = name_end + 1;
+            }
+        }
+    }
+    for prefix in ["/Users/", "/home/"] {
+        let mut cursor = 0;
+        while let Some(rel) = out[cursor..].find(prefix) {
+            let name_start = cursor + rel + prefix.len();
+            let Some(name_rel_end) = out[name_start..].find('/') else {
+                break;
+            };
+            let name_end = name_start + name_rel_end;
+            if name_end > name_start {
+                let replacement = format!("{prefix}<user>/");
+                out.replace_range(cursor + rel..=name_end, &replacement);
+                cursor = cursor + rel + replacement.len();
+            } else {
+                cursor = name_end + 1;
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn sanitize_entry(message: &str) -> String {
     let single_line: String = message
         .chars()
         .map(|c| {
@@ -126,13 +180,17 @@ fn sanitize_entry(message: &str) -> String {
     let trimmed = single_line.trim();
     let lower = trimmed.to_ascii_lowercase();
     if lower.contains("kotoenc1:")
-        || lower.contains("passphrase=")
-        || lower.contains("password=")
-        || lower.contains("secret=")
+        || lower.contains("kotoenc2:")
+        || has_kv_secret(&lower, "passphrase=")
+        || has_kv_secret(&lower, "password=")
+        || has_kv_secret(&lower, "secret=")
+        || has_kv_secret(&lower, "key=")
+        || has_kv_secret(&lower, "pin=")
+        || has_kv_secret(&lower, "token=")
     {
         return "[redacted sensitive content]".to_string();
     }
-    trimmed.to_string()
+    redact_user_home_paths(trimmed)
 }
 
 pub fn init(data_dir: &Path) {
@@ -196,6 +254,38 @@ pub fn export_diagnostic_log_dialog(summary: &str) -> Result<Option<String>, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_diagnostics_redact_secrets_and_home_paths() {
+        for sensitive in [
+            "key=abcd1234",
+            "kotojp://sync?ip=1.2.3.4&pin=987654",
+            "Authorization token=xyz999",
+            "KOTOENC2:deadbeefcafe",
+            "KOTOENC1:abcdef",
+            "passphrase=my-pass",
+            "password=hunter2",
+            "secret=top",
+        ] {
+            assert_eq!(
+                sanitize_entry(sensitive),
+                "[redacted sensitive content]",
+                "expected redaction for {sensitive}"
+            );
+        }
+        assert_eq!(
+            sanitize_entry(r"failed to open C:\Users\Alice\Documents\kotojp.db"),
+            r"failed to open C:\Users\<user>\Documents\kotojp.db"
+        );
+        assert_eq!(
+            sanitize_entry("failed to open /Users/bob/Library/Application Support/KotoJP/kotojp.db"),
+            "failed to open /Users/<user>/Library/Application Support/KotoJP/kotojp.db"
+        );
+        assert_eq!(
+            sanitize_entry("failed to open /home/charlie/.local/share/kotojp.db"),
+            "failed to open /home/<user>/.local/share/kotojp.db"
+        );
+    }
 
     #[test]
     fn test_diagnostics_rotation_and_export() {

@@ -1,5 +1,6 @@
 package vn.kotojp.app.ui.screens.practice
 
+import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -35,10 +36,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,9 +50,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import uniffi.kotojp_core.ExamResult
-import uniffi.kotojp_core.ExamSession
 import vn.kotojp.app.KotoJpViewModel
 import vn.kotojp.app.R
 import vn.kotojp.app.state.UiState
@@ -82,42 +78,37 @@ internal fun MockExamSubScreen(
     state: UiState,
     vm: KotoJpViewModel
 ) {
+    val exam = state.mockExam
     val defaultLevel = state.targetJlptLevel.takeIf { it in MOCK_LEVELS } ?: "N5"
-    var selectedLevel by rememberSaveable { mutableStateOf(defaultLevel) }
-    var selectedPreset by rememberSaveable { mutableStateOf("quick") }
-    var loading by remember { mutableStateOf(false) }
-    var session by remember { mutableStateOf<ExamSession?>(null) }
-    var answers by remember { mutableStateOf<List<Int>>(emptyList()) }
-    var currentIdx by remember { mutableIntStateOf(0) }
-    var remainingSecs by remember { mutableIntStateOf(0) }
-    var result by remember { mutableStateOf<ExamResult?>(null) }
-    var addedWrongToSrs by remember { mutableStateOf(false) }
+    val selectedLevel = exam.selectedLevel.takeIf { it in MOCK_LEVELS } ?: defaultLevel
+    val selectedPreset = exam.selectedPreset
+    val loading = exam.loading
+    val activeSession = exam.session
+    val answers = exam.answers
+    val currentIdx = exam.currentIdx
+    val remainingSecs = exam.remainingSecs
+    val activeResult = exam.result
+    val addedWrongToSrs = exam.addedWrongToSrs
     var slowRate by rememberSaveable { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     val kotoColors = LocalKotoColors.current
 
-    val finishExam: () -> Unit = {
-        val active = session
-        if (active != null && result == null) {
-            scope.launch {
-                result = vm.evaluateJlptMockExam(active.level, active.questions, answers)
+    val finishExam by rememberUpdatedState<() -> Unit> {
+        vm.submitMockExam()
+    }
+
+    LaunchedEffect(activeSession, activeResult, exam.endAtElapsedMs) {
+        if (activeSession == null || activeResult != null || exam.endAtElapsedMs <= 0L) return@LaunchedEffect
+        while (true) {
+            val leftMs = exam.endAtElapsedMs - SystemClock.elapsedRealtime()
+            val leftSecs = ((leftMs + 999L) / 1_000L).toInt().coerceAtLeast(0)
+            vm.updateMockExamRemainingSecs(leftSecs)
+            if (leftSecs <= 0) {
+                finishExam()
+                break
             }
-        }
-    }
-
-    LaunchedEffect(session, result) {
-        if (session == null || result != null) return@LaunchedEffect
-        while (remainingSecs > 0 && result == null) {
             delay(1_000L)
-            remainingSecs -= 1
-        }
-        if (remainingSecs <= 0 && result == null) {
-            finishExam()
         }
     }
-
-    val activeSession = session
-    val activeResult = result
 
     Column(
         modifier = Modifier
@@ -212,7 +203,7 @@ internal fun MockExamSubScreen(
                             OutlinedButton(
                                 onClick = {
                                     if (!addedWrongToSrs) {
-                                        addedWrongToSrs = true
+                                        vm.markMockExamWrongAdded()
                                         vm.addWrongVocabToSrs(activeResult.wrongVocabIds)
                                     }
                                 },
@@ -229,13 +220,7 @@ internal fun MockExamSubScreen(
                             }
                         }
                         Button(
-                            onClick = {
-                                session = null
-                                result = null
-                                answers = emptyList()
-                                currentIdx = 0
-                                addedWrongToSrs = false
-                            },
+                            onClick = { vm.resetMockExam() },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             shape = RoundedCornerShape(12.dp)
                         ) {
@@ -247,7 +232,27 @@ internal fun MockExamSubScreen(
 
             activeSession != null -> {
                 val q = activeSession.questions.getOrNull(currentIdx)
-                if (q != null) {
+                if (q == null) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                "Không tạo được câu hỏi cho đề thi này. Vui lòng thử cấp độ khác.",
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Button(onClick = { vm.resetMockExam() }) {
+                                Text("Quay lại")
+                            }
+                        }
+                    }
+                } else {
                     val chosen = answers.getOrElse(currentIdx) { -1 }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -326,11 +331,7 @@ internal fun MockExamSubScreen(
                             q.options.forEachIndexed { oIdx, opt ->
                                 val isChosen = chosen == oIdx
                                 OutlinedButton(
-                                    onClick = {
-                                        answers = answers.toMutableList().apply {
-                                            if (currentIdx in indices) this[currentIdx] = oIdx
-                                        }
-                                    },
+                                    onClick = { vm.answerMockExamQuestion(currentIdx, oIdx) },
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                     shape = RoundedCornerShape(12.dp),
@@ -364,18 +365,19 @@ internal fun MockExamSubScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 OutlinedButton(
-                                    onClick = { if (currentIdx > 0) currentIdx -= 1 },
+                                    onClick = { vm.setMockExamQuestionIndex(currentIdx - 1) },
                                     enabled = currentIdx > 0,
                                     modifier = Modifier.weight(1f).heightIn(min = 46.dp)
                                 ) { Text("Câu trước") }
                                 if (currentIdx + 1 < activeSession.questions.size) {
                                     Button(
-                                        onClick = { currentIdx += 1 },
+                                        onClick = { vm.setMockExamQuestionIndex(currentIdx + 1) },
                                         modifier = Modifier.weight(1f).heightIn(min = 46.dp)
                                     ) { Text("Câu tiếp") }
                                 } else {
                                     Button(
                                         onClick = finishExam,
+                                        enabled = !exam.submitting,
                                         modifier = Modifier.weight(1f).heightIn(min = 46.dp)
                                     ) { Text("Nộp bài") }
                                 }
@@ -417,7 +419,7 @@ internal fun MockExamSubScreen(
                             MOCK_LEVELS.forEach { lvl ->
                                 FilterChip(
                                     selected = selectedLevel == lvl,
-                                    onClick = { selectedLevel = lvl },
+                                    onClick = { vm.selectMockExamLevel(lvl) },
                                     label = { Text(lvl, fontWeight = FontWeight.Bold) }
                                 )
                             }
@@ -427,26 +429,14 @@ internal fun MockExamSubScreen(
                             MOCK_PRESETS.forEach { (key, lbl) ->
                                 FilterChip(
                                     selected = selectedPreset == key,
-                                    onClick = { selectedPreset = key },
+                                    onClick = { vm.selectMockExamPreset(key) },
                                     label = { Text(lbl, fontSize = 12.sp) }
                                 )
                             }
                         }
                         Spacer(Modifier.height(4.dp))
                         Button(
-                            onClick = {
-                                loading = true
-                                scope.launch {
-                                    val generated = vm.generateJlptMockExam(selectedLevel, selectedPreset)
-                                    session = generated
-                                    answers = List(generated?.questions?.size ?: 0) { -1 }
-                                    currentIdx = 0
-                                    remainingSecs = generated?.durationSecs ?: 0
-                                    result = null
-                                    addedWrongToSrs = false
-                                    loading = false
-                                }
-                            },
+                            onClick = { vm.startMockExam(selectedLevel, selectedPreset) },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             shape = RoundedCornerShape(12.dp)
                         ) {

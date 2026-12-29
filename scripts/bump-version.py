@@ -19,6 +19,9 @@ CARGO_TOML = REPO_ROOT / "apppc-rs" / "Cargo.toml"
 ANDROID_GRADLE = REPO_ROOT / "appandroid-kt" / "app" / "build.gradle.kts"
 IOS_PROJECT_YML = REPO_ROOT / "appios-swift" / "project.yml"
 WINGET_DIR = REPO_ROOT / "packaging" / "winget"
+WIN_ISS = REPO_ROOT / "packaging" / "windows" / "KotoJP.iss"
+PKG_WIN_ZIP = REPO_ROOT / "scripts" / "package-windows-zip.py"
+PKG_MAC_DMG = REPO_ROOT / "scripts" / "package-macos-dmg.sh"
 TOKENS_JSON = REPO_ROOT / "shared-design" / "tokens.json"
 
 SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
@@ -52,9 +55,32 @@ def _read_winget_versions(winget_dir: Path) -> dict[str, str]:
     if not winget_dir.is_dir():
         return result
     for yml_path in sorted(winget_dir.glob("*.yaml")):
-        m = re.search(r'^PackageVersion:\s*"?([0-9]+\.[0-9]+\.[0-9]+)"?', yml_path.read_text(encoding="utf-8"), re.MULTILINE)
+        txt = yml_path.read_text(encoding="utf-8")
+        m = re.search(r'^PackageVersion:\s*"?([0-9]+\.[0-9]+\.[0-9]+)"?', txt, re.MULTILINE)
         if m:
             result[f"packaging/winget/{yml_path.name}"] = m.group(1)
+        rn_m = re.search(r'^ReleaseNotesUrl:\s*\S+/releases/tag/v([0-9]+\.[0-9]+\.[0-9]+)\s*$', txt, re.MULTILINE)
+        if rn_m:
+            result[f"packaging/winget/{yml_path.name}:ReleaseNotesUrl"] = rn_m.group(1)
+    return result
+
+
+def _read_packaging_versions() -> dict[str, str]:
+    result: dict[str, str] = {}
+    if WIN_ISS.is_file():
+        m = re.search(r'^\s*#define\s+AppVersion\s+"([0-9]+\.[0-9]+\.[0-9]+)"', WIN_ISS.read_text(encoding="utf-8"), re.MULTILINE)
+        if m:
+            result["packaging/windows/KotoJP.iss"] = m.group(1)
+    if PKG_WIN_ZIP.is_file():
+        txt = PKG_WIN_ZIP.read_text(encoding="utf-8")
+        m = re.search(r'get\("version",\s*"([0-9]+\.[0-9]+\.[0-9]+)"\)', txt)
+        if m:
+            result["scripts/package-windows-zip.py"] = m.group(1)
+    if PKG_MAC_DMG.is_file():
+        txt = PKG_MAC_DMG.read_text(encoding="utf-8")
+        m = re.search(r'VERSION="\$\{VERSION:-([0-9]+\.[0-9]+\.[0-9]+)\}"', txt)
+        if m:
+            result["scripts/package-macos-dmg.sh"] = m.group(1)
     return result
 
 
@@ -103,6 +129,7 @@ def check_sync(tag: str | None = None) -> int:
     winget_versions = info["winget_versions"]
     if isinstance(winget_versions, dict):
         versions.update(winget_versions)
+    versions.update(_read_packaging_versions())
 
     errors: list[str] = []
     unique_versions = set(versions.values())
@@ -202,10 +229,58 @@ def _update_winget_manifests(winget_dir: Path, new_version: str) -> int:
             rf'\g<1>{new_version}\g<2>',
             updated,
         )
+        updated = re.sub(
+            r'(/releases/tag/v)[0-9]+\.[0-9]+\.[0-9]+(\s*)$',
+            rf'\g<1>{new_version}\g<2>',
+            updated,
+            flags=re.MULTILINE,
+        )
         if updated != txt:
             yml_path.write_text(updated, encoding="utf-8", newline="\n")
         count += 1
     return count
+
+
+def _update_packaging_files(new_version: str) -> None:
+    if WIN_ISS.is_file():
+        txt = WIN_ISS.read_text(encoding="utf-8")
+        updated = re.sub(
+            r'^(\s*#define\s+AppVersion\s+)"[0-9]+\.[0-9]+\.[0-9]+"',
+            rf'\g<1>"{new_version}"',
+            txt,
+            flags=re.MULTILINE,
+        )
+        if updated != txt:
+            WIN_ISS.write_text(updated, encoding="utf-8", newline="\n")
+    if PKG_WIN_ZIP.is_file():
+        txt = PKG_WIN_ZIP.read_text(encoding="utf-8")
+        updated = re.sub(
+            r'(get\("version",\s*")[0-9]+\.[0-9]+\.[0-9]+("\))',
+            rf'\g<1>{new_version}\g<2>',
+            txt,
+        )
+        updated = re.sub(
+            r'^(\s*return\s+")[0-9]+\.[0-9]+\.[0-9]+("\s*)$',
+            rf'\g<1>{new_version}\g<2>',
+            updated,
+            flags=re.MULTILINE,
+        )
+        if updated != txt:
+            PKG_WIN_ZIP.write_text(updated, encoding="utf-8", newline="\n")
+    if PKG_MAC_DMG.is_file():
+        txt = PKG_MAC_DMG.read_text(encoding="utf-8")
+        updated = re.sub(
+            r'(cfg\.get\("version",\s*")[0-9]+\.[0-9]+\.[0-9]+("\))',
+            rf'\g<1>{new_version}\g<2>',
+            txt,
+        )
+        updated = re.sub(
+            r'(VERSION="\$\{VERSION:-)[0-9]+\.[0-9]+\.[0-9]+(\}")',
+            rf'\g<1>{new_version}\g<2>',
+            updated,
+        )
+        if updated != txt:
+            PKG_MAC_DMG.write_text(updated, encoding="utf-8", newline="\n")
 
 
 def apply_version(new_version: str, new_code: int) -> None:
@@ -248,6 +323,7 @@ def apply_version(new_version: str, new_code: int) -> None:
 
     _update_ios_project(IOS_PROJECT_YML, new_version, new_code)
     _update_winget_manifests(WINGET_DIR, new_version)
+    _update_packaging_files(new_version)
     if TOKENS_JSON.is_file():
         tokens_txt = TOKENS_JSON.read_text(encoding="utf-8")
         tokens_updated = re.sub(

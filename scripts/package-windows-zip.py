@@ -32,8 +32,8 @@ copies or substantial portions of the Software.
 def default_version() -> str:
     cfg = REPO_ROOT / "release.config.json"
     if cfg.is_file():
-        return str(json.loads(cfg.read_text(encoding="utf-8")).get("version", "4.2.0"))
-    return "4.2.0"
+        return str(json.loads(cfg.read_text(encoding="utf-8")).get("version", "4.3.0"))
+    return "4.3.0"
 
 
 def build_quick_guide(version: str) -> str:
@@ -52,7 +52,7 @@ def build_quick_guide(version: str) -> str:
 2. 5 MAN HINH HOC TAP TOI GIAN (OFFLINE 100%)
    - Hom nay:   Placement Test 2 phut, chon trinh do (Chua biet chu / N5-N1),
                 lo trinh 3 buoc ngay, Streak Freeze & 3 bai de xuat.
-   - Tra cuu:   23.000 tu N5-N1 (100% nghia tieng Viet, 17.698 vi du JP+VI)
+   - Tra cuu:   23.000 tu N5-N1 (100% nghia tieng Viet, 23.000 vi du JP+VI - 100%)
                 + 2.136 Kanji Joyo (100% Han Viet chuan hoa, tap viet KanjiVG
                 cham diem truc tiep). Tim bang Kanji, Kana, Romaji, Han Viet,
                 tieng Viet khong dau, tieng Anh, Gairaigo; tu tach the,

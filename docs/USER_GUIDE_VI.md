@@ -4,7 +4,7 @@ KotoJP là ứng dụng học tiếng Nhật & từ điển Việt–Nhật **10
 
 Bộ dữ liệu tích hợp sẵn:
 - **7.115 từ vựng JLPT N5–N1** chia thành **238 bài học theo chủ đề** (N5: 666 · N4: 601 · N3: 807 · N2: 1.737 · N1: 3.304; **96,56%** hỗ trợ câu hỏi điền chỗ trống `fill_blank`).
-- **23.000 từ điển Việt–Nhật** (100% nghĩa tiếng Việt đã làm sạch không còn trùng hoa/thường, **17.698 / 76,9%** ví dụ song ngữ JP+VI, 17.865 biểu đồ cao độ Pitch Accent, 503 từ mượn Gairaigo).
+- **23.000 từ điển Việt–Nhật** (100% nghĩa tiếng Việt đã làm sạch không còn trùng hoa/thường, **23.000 / 100%** ví dụ song ngữ JP+VI từ nguồn giấy phép mở, 18.068 biểu đồ cao độ Pitch Accent, 452 từ mượn Gairaigo).
 - **2.136 Kanji Jōyō** (100% âm **Hán Việt chuẩn hóa**, nghĩa tiếng Việt, hoạt ảnh thứ tự nét & **tập viết chấm điểm trực tiếp KanjiVG**).
 - **450 mẫu ngữ pháp N5–N1** (N5: 80 · N4: 85 · N3: 105 · N2: 100 · N1: 80) kèm **SRS FSRS v5** và câu điền chỗ trống.
 - **50 bài Đọc hiểu Dokkai** (10 bài/cấp N5–N1, **112 câu hỏi trắc nghiệm** có Furigana, bản dịch và từ vựng trọng tâm).
@@ -67,7 +67,7 @@ Có bộ lọc **JLPT** (`Tất cả / N5–N1`) và **danh sách bài học nh�
 - **Biểu đồ chuyên cần 30 ngày**, **Dự báo ôn tập 14 ngày**, thanh **Mức độ thành thạo** và danh sách **Từ hay quên**.
 - **Cài đặt học tập & SRS nâng cao (thu gọn):** Đổi trình độ mục tiêu, mục tiêu ngày, giao diện, Romaji, tự đọc khi lật thẻ; mục **Cài đặt SRS nâng cao** thu gọn chứa độ ghi nhớ (`85% / 90% / 94%`) và số thẻ mới/ngày.
 - **Giọng đọc & bộ đệm offline (Windows):** Phát trực tiếp bằng `rodio` mượt mà, ưu tiên giọng **OneCore** tiếng Nhật tự nhiên, nút **`Mở cài đặt giọng đọc`**, tùy chọn **Phát âm dự phòng qua mạng** (mặc định **TẮT** — bộ đệm offline tới **100 MB** có thống kê & nút xóa đệm). macOS, Android và iOS dùng sẵn giọng đọc hệ thống mượt mà.
-- **Đồng bộ 2 chiều thư mục Cloud (OneDrive / Google Drive / iCloud Drive):** Đọc tệp hiện có → gộp 2 chiều (từ vựng, ghi chú, ngữ pháp SRS, đọc hiểu) → ghi nguyên tử. Hỗ trợ **mật khẩu mã hóa tùy chọn** (lưu dưới dạng `.kotojp.enc` chuẩn AES-256-GCM).
+- **Đồng bộ 2 chiều thư mục Cloud (OneDrive / Google Drive / iCloud Drive):** Đọc tệp hiện có → gộp 2 chiều (từ vựng, ghi chú, ngữ pháp SRS, đọc hiểu) → ghi nguyên tử. Hỗ trợ **mật khẩu mã hóa tùy chọn** (lưu dưới dạng `.kotojp.enc` chuẩn **`KOTOENC2:`** PBKDF2-HMAC-SHA256 600.000 vòng + AES-256-GCM, tương thích đọc bản cũ `KOTOENC1:`).
 - **Xuất thẻ sang Anki (`.tsv`)** & **Đồng bộ nhanh Wi-Fi (QR Code — 2 chiều, TLS + AES-256-GCM)**.
 - **Giới thiệu, Giấy phép & Quyền riêng tư:** Xem đầy đủ bản quyền bên thứ 3 (CC-BY-SA, MIT, SIL OFL, ISC) và chính sách quyền riêng tư tiếng Việt (0 telemetry, 0 quảng cáo) ngay trong ứng dụng.
 

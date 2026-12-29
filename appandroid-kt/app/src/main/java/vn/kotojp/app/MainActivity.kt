@@ -77,14 +77,24 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        pendingTabIntent.value = intent.getStringExtra("open_tab")
+        val tab = intent.getStringExtra("open_tab")
+        if (tab != null) {
+            pendingTabIntent.value = tab
+            intent.removeExtra("open_tab")
+        }
     }
 
     @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        pendingTabIntent.value = intent?.getStringExtra("open_tab")
+        if (savedInstanceState == null) {
+            val tab = intent?.getStringExtra("open_tab")
+            if (tab != null) {
+                pendingTabIntent.value = tab
+                intent?.removeExtra("open_tab")
+            }
+        }
 
         setContent {
             val state by vm.ui.collectAsStateWithLifecycle()

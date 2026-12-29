@@ -59,6 +59,7 @@ enum LanSyncClient {
         octets.reserveCapacity(4)
         for part in parts {
             guard !part.isEmpty, part.count <= 3, part.allSatisfy({ $0.isASCII && $0.isNumber }),
+                  !(part.count > 1 && part.first == "0"),
                   let value = Int(part), (0...255).contains(value) else {
                 return false
             }
@@ -190,7 +191,7 @@ enum LanSyncClient {
             request.httpBody = encryptedBody
 
             do {
-                let (data, response) = try await session.data(for: request)
+                let (asyncBytes, response) = try await session.bytes(for: request)
                 guard let http = response as? HTTPURLResponse else {
                     throw LanSyncError.connectionFailed(detail: "Phản hồi không hợp lệ")
                 }
@@ -203,8 +204,21 @@ enum LanSyncClient {
                     throw LanSyncError.httpServerError(statusCode: http.statusCode)
                 }
 
-                guard data.count <= maxResponseBytes else {
+                if http.expectedContentLength > Int64(maxResponseBytes) {
+                    asyncBytes.task.cancel()
                     throw LanSyncError.responseTooLarge
+                }
+
+                var data = Data()
+                if http.expectedContentLength > 0 {
+                    data.reserveCapacity(min(Int(http.expectedContentLength), maxResponseBytes))
+                }
+                for try await byte in asyncBytes {
+                    if data.count >= maxResponseBytes {
+                        asyncBytes.task.cancel()
+                        throw LanSyncError.responseTooLarge
+                    }
+                    data.append(byte)
                 }
 
                 return try decryptSyncPayload(blob: data, keyB64: params.keyB64)

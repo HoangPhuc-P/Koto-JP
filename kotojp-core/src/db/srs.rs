@@ -117,18 +117,30 @@ impl Database {
             params![entry.log_id],
         )?;
 
-        let (cur_fav, cur_fav_ts): (i32, i64) = tx
+        let (cur_fav, cur_fav_ts, cur_mastered, cur_mastered_ts): (i32, i64, i32, i64) = tx
             .query_row(
-                "SELECT COALESCE(is_favorite, 0), COALESCE(favorite_updated_at, 0)
+                "SELECT COALESCE(is_favorite, 0), COALESCE(favorite_updated_at, 0),
+                        COALESCE(is_mastered, 0), COALESCE(mastered_updated_at, 0)
                  FROM srs_cards WHERE vocab_id = ?1",
                 params![entry.vocab_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?
-            .unwrap_or((0, 0));
+            .unwrap_or((0, 0, 0, 0));
 
         match entry.prev_card {
-            Some(prev) => {
+            Some(prev)
+                if !(prev.state == 0
+                    && prev.reps == 0
+                    && prev.lapses == 0
+                    && prev.due_at == 0
+                    && prev.last_review == 0
+                    && prev.updated_at == 0
+                    && cur_fav == 0
+                    && cur_fav_ts == 0
+                    && cur_mastered == 0
+                    && cur_mastered_ts == 0) =>
+            {
                 tx.execute(
                     "INSERT INTO srs_cards
                      (vocab_id, state, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, due_at, last_review, is_favorite, is_mastered, updated_at, favorite_updated_at)
@@ -165,25 +177,39 @@ impl Database {
                     ],
                 )?;
             }
-            None => {
-                tx.execute(
-                    "UPDATE srs_cards SET
-                       state = 0,
-                       stability = 0.0,
-                       difficulty = 0.0,
-                       elapsed_days = 0,
-                       scheduled_days = 0,
-                       reps = 0,
-                       lapses = 0,
-                       due_at = 0,
-                       last_review = 0,
-                       is_mastered = 0,
-                       updated_at = 0,
-                       is_favorite = ?2,
-                       favorite_updated_at = ?3
-                     WHERE vocab_id = ?1",
-                    params![entry.vocab_id, cur_fav, cur_fav_ts],
-                )?;
+            _ => {
+                if cur_fav == 0 && cur_mastered == 0 {
+                    tx.execute(
+                        "DELETE FROM srs_cards WHERE vocab_id = ?1",
+                        params![entry.vocab_id],
+                    )?;
+                } else {
+                    tx.execute(
+                        "UPDATE srs_cards SET
+                           state = 0,
+                           stability = 0.0,
+                           difficulty = 0.0,
+                           elapsed_days = 0,
+                           scheduled_days = 0,
+                           reps = 0,
+                           lapses = 0,
+                           due_at = 0,
+                           last_review = 0,
+                           updated_at = 0,
+                           is_favorite = ?2,
+                           favorite_updated_at = ?3,
+                           is_mastered = ?4,
+                           mastered_updated_at = ?5
+                         WHERE vocab_id = ?1",
+                        params![
+                            entry.vocab_id,
+                            cur_fav,
+                            cur_fav_ts,
+                            cur_mastered,
+                            cur_mastered_ts
+                        ],
+                    )?;
+                }
             }
         }
         tx.commit()?;
@@ -228,8 +254,8 @@ impl Database {
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
             "INSERT INTO srs_cards
-             (vocab_id, state, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, due_at, last_review, is_favorite, is_mastered, updated_at, favorite_updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+             (vocab_id, state, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, due_at, last_review, is_favorite, is_mastered, updated_at, favorite_updated_at, mastered_updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, CASE WHEN ?12 = 1 THEN ?13 ELSE 0 END)
              ON CONFLICT(vocab_id) DO UPDATE SET
                state = excluded.state,
                stability = excluded.stability,
@@ -241,7 +267,8 @@ impl Database {
                due_at = excluded.due_at,
                last_review = excluded.last_review,
                is_mastered = excluded.is_mastered,
-               updated_at = excluded.updated_at",
+               updated_at = excluded.updated_at,
+               mastered_updated_at = CASE WHEN srs_cards.is_mastered != excluded.is_mastered THEN excluded.updated_at ELSE srs_cards.mastered_updated_at END",
             params![
                 next.vocab_id,
                 next.state,
@@ -737,11 +764,8 @@ fn compute_streak_with_freezes(
             freezes -= 1;
             last_freeze_day = Some(prev + 1);
             streak += 1;
-            toward_shield += 1;
-            if toward_shield >= 7 {
-                freezes = (freezes + 1).min(3);
-                toward_shield = 0;
-            }
+            // Do not increment `toward_shield` on a recovery step across a shield-protected missed day
+            // so a consumed shield cannot be immediately refunded.
         } else {
             streak = 1;
             toward_shield = 1;

@@ -10,7 +10,7 @@ use rustls::ServerConfig;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use sha2::{Digest, Sha256};
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -22,6 +22,9 @@ const MAX_SYNC_BODY_BYTES: usize = 16 * 1024 * 1024;
 const SESSION_TIMEOUT_SECS: u64 = 180;
 const MAX_CONCURRENT_CONNS: usize = 4;
 const MAX_FAILED_PINS: usize = 5;
+const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
+const BODY_READ_TIMEOUT: Duration = Duration::from_secs(30);
+const ERROR_EVENT_COOLDOWN_MS: u64 = 2000;
 
 #[derive(Default)]
 pub struct LanSyncHandle {
@@ -243,6 +246,28 @@ fn emit_if_active(
     }
 }
 
+fn emit_error_rate_limited(
+    ev_tx: &mpsc::Sender<PlatformEvent>,
+    sig_tx: &async_channel::Sender<()>,
+    guard: &Option<(u64, Arc<AtomicU64>)>,
+    last_err_ms: &AtomicU64,
+    err: String,
+    force: bool,
+) {
+    if !is_session_active(guard) {
+        return;
+    }
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let prev = last_err_ms.load(Ordering::Relaxed);
+    if force || now_ms.saturating_sub(prev) >= ERROR_EVENT_COOLDOWN_MS {
+        last_err_ms.store(now_ms, Ordering::Relaxed);
+        emit_if_active(ev_tx, sig_tx, guard, PlatformEvent::LanSyncError(err));
+    }
+}
+
 pub async fn run_sync_session(
     core: Arc<KotoJpCore>,
     ev_tx: mpsc::Sender<PlatformEvent>,
@@ -348,7 +373,7 @@ async fn run_sync_session_inner(
     let mut key_bytes = [0u8; 32];
     OsRng.fill_bytes(&mut key_bytes);
     let key_b64 = URL_SAFE_NO_PAD.encode(key_bytes);
-    let pin_num: u32 = OsRng.gen_range(100_000..1_000_000);
+    let pin_num: u32 = OsRng.gen_range(0..1_000_000);
     let pin = format!("{pin_num:06}");
     let host = std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
@@ -401,7 +426,9 @@ async fn run_sync_session_inner(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(SESSION_TIMEOUT_SECS);
     let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_CONNS));
     let failed_pins = Arc::new(AtomicUsize::new(0));
-    let synced_once = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let locked_out = Arc::new(AtomicBool::new(false));
+    let last_err_ms = Arc::new(AtomicU64::new(0));
+    let synced_once = Arc::new(AtomicBool::new(false));
     let pin_arc = Arc::new(pin);
     let key_arc = Arc::new(key_b64);
 
@@ -418,7 +445,9 @@ async fn run_sync_session_inner(
             accepted = listener.accept() => {
                 match accepted {
                     Ok((tcp, peer)) => {
-                        if !is_allowed_peer(peer.ip(), allow_loopback) {
+                        if locked_out.load(Ordering::Acquire)
+                            || !is_allowed_peer(peer.ip(), allow_loopback)
+                        {
                             drop(tcp);
                             continue;
                         }
@@ -434,6 +463,8 @@ async fn run_sync_session_inner(
                         let sig_c = sig_tx.clone();
                         let cancel_c = cancel_tx.clone();
                         let fails_c = Arc::clone(&failed_pins);
+                        let locked_c = Arc::clone(&locked_out);
+                        let err_ms_c = Arc::clone(&last_err_ms);
                         let done_c = Arc::clone(&synced_once);
                         let gen_c = gen_guard.clone();
 
@@ -448,7 +479,20 @@ async fn run_sync_session_inner(
                                 return;
                             };
 
-                            match handle_connection(tls_stream, &core_c, &pin_c, &key_c).await {
+                            if locked_c.load(Ordering::Acquire) || !is_session_active(&gen_c) {
+                                return;
+                            }
+
+                            match handle_connection(
+                                tls_stream,
+                                &core_c,
+                                &pin_c,
+                                &key_c,
+                                &locked_c,
+                                &gen_c,
+                            )
+                            .await
+                            {
                                 Ok(Some(summary)) => {
                                     done_c.store(true, Ordering::SeqCst);
                                     emit_if_active(
@@ -465,23 +509,26 @@ async fn run_sync_session_inner(
                                     if is_bad_pin {
                                         let count = fails_c.fetch_add(1, Ordering::SeqCst) + 1;
                                         if count >= MAX_FAILED_PINS {
-                                            emit_if_active(
+                                            locked_c.store(true, Ordering::Release);
+                                            emit_error_rate_limited(
                                                 &ev_c,
                                                 &sig_c,
                                                 &gen_c,
-                                                PlatformEvent::LanSyncError(
-                                                    "Đã hủy đồng bộ do nhập sai mã PIN quá 5 lần.".into(),
-                                                ),
+                                                &err_ms_c,
+                                                "Đã hủy đồng bộ do nhập sai mã PIN quá 5 lần.".into(),
+                                                true,
                                             );
                                             let _ = cancel_c.send(true);
                                             return;
                                         }
                                     }
-                                    emit_if_active(
+                                    emit_error_rate_limited(
                                         &ev_c,
                                         &sig_c,
                                         &gen_c,
-                                        PlatformEvent::LanSyncError(err),
+                                        &err_ms_c,
+                                        err,
+                                        false,
                                     );
                                 }
                             }
@@ -503,32 +550,45 @@ async fn handle_connection(
     core: &Arc<KotoJpCore>,
     expected_pin: &str,
     key_b64: &str,
+    locked_out: &Arc<AtomicBool>,
+    gen_guard: &Option<(u64, Arc<AtomicU64>)>,
 ) -> Result<Option<String>, (bool, String)> {
     let mut buf = Vec::with_capacity(8192);
     let mut tmp = [0u8; 4096];
 
-    let header_end = loop {
-        let n = tokio::time::timeout(Duration::from_secs(10), stream.read(&mut tmp))
-            .await
-            .map_err(|_| (false, "Kết nối đồng bộ bị hết thời gian.".to_string()))?
-            .map_err(|e| (false, format!("Lỗi đọc kết nối: {e}")))?;
-        if n == 0 {
-            return Ok(None);
+    // Overall deadline across the entire header read prevents Slowloris byte-dripping DoS.
+    let header_deadline = tokio::time::Instant::now() + HEADER_READ_TIMEOUT;
+    let header_end = match tokio::time::timeout_at(header_deadline, async {
+        loop {
+            let n = stream
+                .read(&mut tmp)
+                .await
+                .map_err(|e| (false, format!("Lỗi đọc kết nối: {e}")))?;
+            if n == 0 {
+                return Ok(None);
+            }
+            buf.extend_from_slice(&tmp[..n]);
+            if let Some(pos) = find_header_end(&buf) {
+                return Ok(Some(pos));
+            }
+            if buf.len() > 16 * 1024 {
+                write_http_response(
+                    &mut stream,
+                    "431 Request Header Fields Too Large",
+                    "text/plain",
+                    b"headers too large",
+                )
+                .await;
+                return Ok(None);
+            }
         }
-        buf.extend_from_slice(&tmp[..n]);
-        if let Some(pos) = find_header_end(&buf) {
-            break pos;
-        }
-        if buf.len() > 16 * 1024 {
-            write_http_response(
-                &mut stream,
-                "431 Request Header Fields Too Large",
-                "text/plain",
-                b"headers too large",
-            )
-            .await;
-            return Ok(None);
-        }
+    })
+    .await
+    {
+        Ok(Ok(Some(pos))) => pos,
+        Ok(Ok(None)) => return Ok(None),
+        Ok(Err(e)) => return Err(e),
+        Err(_) => return Err((false, "Kết nối đồng bộ bị hết thời gian.".to_string())),
     };
 
     let header_str = String::from_utf8_lossy(&buf[..header_end]);
@@ -593,23 +653,35 @@ async fn handle_connection(
         let take = (buf.len() - body_start).min(content_len);
         body.extend_from_slice(&buf[body_start..body_start + take]);
     }
-    while body.len() < content_len {
-        let n = tokio::time::timeout(Duration::from_secs(15), stream.read(&mut tmp))
-            .await
-            .map_err(|_| (false, "Hết thời gian nhận dữ liệu đồng bộ.".to_string()))?
-            .map_err(|e| (false, format!("Lỗi đọc dữ liệu đồng bộ: {e}")))?;
-        if n == 0 {
-            return Err((false, "Kết nối đồng bộ bị ngắt giữa chừng.".into()));
+    // Overall deadline across the entire body read prevents Slowloris byte-dripping DoS.
+    let body_deadline = tokio::time::Instant::now() + BODY_READ_TIMEOUT;
+    tokio::time::timeout_at(body_deadline, async {
+        while body.len() < content_len {
+            let n = stream
+                .read(&mut tmp)
+                .await
+                .map_err(|e| (false, format!("Lỗi đọc dữ liệu đồng bộ: {e}")))?;
+            if n == 0 {
+                return Err((false, "Kết nối đồng bộ bị ngắt giữa chừng.".into()));
+            }
+            let need = content_len - body.len();
+            body.extend_from_slice(&tmp[..n.min(need)]);
         }
-        let need = content_len - body.len();
-        body.extend_from_slice(&tmp[..n.min(need)]);
-    }
+        Ok::<(), (bool, String)>(())
+    })
+    .await
+    .map_err(|_| (false, "Hết thời gian nhận dữ liệu đồng bộ.".to_string()))??;
 
     let core_bg = Arc::clone(core);
     let key_bg = key_b64.to_string();
+    let locked_bg = Arc::clone(locked_out);
+    let gen_bg = gen_guard.clone();
     let (enc_resp, cards_updated, logs_added) = tokio::task::spawn_blocking(move || {
         let incoming_json = kotojp_core::decrypt_sync_payload(body, key_bg.clone())
             .map_err(|e| format!("Giải mã đồng bộ thất bại: {e}"))?;
+        if locked_bg.load(Ordering::Acquire) || !is_session_active(&gen_bg) {
+            return Err("Phiên đồng bộ đã bị khóa hoặc đã hủy.".to_string());
+        }
         let merge_res = core_bg
             .import_backup_json(incoming_json)
             .map_err(|e| format!("Gộp dữ liệu thất bại: {e}"))?;

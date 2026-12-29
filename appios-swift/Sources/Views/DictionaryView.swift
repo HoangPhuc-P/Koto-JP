@@ -329,11 +329,10 @@ struct DictDetailSheetView: View {
             }
             .task(id: currentEntry.id) {
                 let loaded = await vm.loadDictDetail(for: currentEntry)
+                guard !Task.isCancelled else { return }
                 detail = loaded
                 noteText = loaded.userNote
-                if expandedKanji == nil {
-                    expandedKanji = loaded.kanjiBreakdown.first?.character
-                }
+                expandedKanji = loaded.kanjiBreakdown.first?.character
             }
         }
     }
@@ -551,6 +550,7 @@ struct DictDetailSheetView: View {
                                 WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
                                     ForEach(compounds.prefix(6)) { comp in
                                         Button {
+                                            expandedKanji = nil
                                             currentEntry = comp
                                         } label: {
                                             Text("\(comp.kanji.isEmpty ? comp.hiragana : comp.kanji) (\(comp.meaningVi.prefix(20)))")
@@ -721,7 +721,10 @@ struct QuickLookupSheetView: View {
             }
             .task(id: query) {
                 try? await Task.sleep(nanoseconds: 140_000_000)
-                result = await vm.quickLookupEntries(for: query)
+                guard !Task.isCancelled else { return }
+                let found = await vm.quickLookupEntries(for: query)
+                guard !Task.isCancelled else { return }
+                result = found
             }
             .sheet(item: $selectedEntry) { entry in
                 DictDetailSheetView(initialEntry: entry)

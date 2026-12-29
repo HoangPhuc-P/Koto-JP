@@ -1,7 +1,6 @@
 package vn.kotojp.app.sync
 
 import android.annotation.SuppressLint
-import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -11,7 +10,11 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.Socket
+import java.net.URI
 import java.net.URL
+import java.net.URLDecoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.cert.CertificateException
@@ -20,6 +23,7 @@ import java.util.Base64
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.X509TrustManager
 
@@ -42,6 +46,10 @@ object LanSyncClient {
     fun isPrivateIpv4(ip: String): Boolean {
         val parts = ip.trim().split('.')
         if (parts.size != 4) return false
+        for (part in parts) {
+            if (part.isEmpty() || !part.all { it in '0'..'9' }) return false
+            if (part.length > 1 && part.startsWith('0')) return false
+        }
         val octets = parts.map { it.toIntOrNull() ?: return false }
         if (octets.any { it < 0 || it > 255 }) return false
         val a = octets[0]
@@ -101,7 +109,46 @@ object LanSyncClient {
         }
         val sslContext = SSLContext.getInstance("TLS")
         sslContext.init(null, arrayOf(trustManager), SecureRandom())
-        return sslContext.socketFactory
+        val delegate = sslContext.socketFactory
+        return object : SSLSocketFactory() {
+            private fun restrict(socket: Socket): Socket {
+                if (socket is SSLSocket) {
+                    val allowed = socket.supportedProtocols.filter { it == "TLSv1.2" || it == "TLSv1.3" }
+                    if (allowed.isNotEmpty()) {
+                        socket.enabledProtocols = allowed.toTypedArray()
+                    }
+                }
+                return socket
+            }
+
+            override fun getDefaultCipherSuites(): Array<String> = delegate.defaultCipherSuites
+            override fun getSupportedCipherSuites(): Array<String> = delegate.supportedCipherSuites
+            override fun createSocket(s: Socket?, host: String?, port: Int, autoClose: Boolean): Socket =
+                restrict(delegate.createSocket(s, host, port, autoClose))
+            override fun createSocket(host: String?, port: Int): Socket =
+                restrict(delegate.createSocket(host, port))
+            override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int): Socket =
+                restrict(delegate.createSocket(host, port, localHost, localPort))
+            override fun createSocket(host: InetAddress?, port: Int): Socket =
+                restrict(delegate.createSocket(host, port))
+            override fun createSocket(address: InetAddress?, port: Int, localAddress: InetAddress?, localPort: Int): Socket =
+                restrict(delegate.createSocket(address, port, localAddress, localPort))
+        }
+    }
+
+    private fun parseQueryParams(rawQuery: String?): Map<String, String> {
+        if (rawQuery.isNullOrEmpty()) return emptyMap()
+        val result = mutableMapOf<String, String>()
+        for (pair in rawQuery.split('&')) {
+            if (pair.isEmpty()) continue
+            val eqIdx = pair.indexOf('=')
+            val key = if (eqIdx >= 0) pair.substring(0, eqIdx) else pair
+            val value = if (eqIdx >= 0) pair.substring(eqIdx + 1) else ""
+            val decodedKey = URLDecoder.decode(key, Charsets.UTF_8.name())
+            val decodedValue = URLDecoder.decode(value, Charsets.UTF_8.name())
+            result.putIfAbsent(decodedKey, decodedValue)
+        }
+        return result
     }
 
     internal fun isValidSyncKey(keyB64: String): Boolean {
@@ -118,17 +165,18 @@ object LanSyncClient {
 
     fun parseQrUri(raw: String): SyncQrParams? {
         return try {
-            val uri = Uri.parse(raw.trim())
+            val uri = URI(raw.trim())
             if (uri.scheme != "kotojp" || uri.host != "sync") return null
-            val ips = (uri.getQueryParameter("ips") ?: "")
+            val query = parseQueryParams(uri.rawQuery)
+            val ips = (query["ips"] ?: "")
                 .split(',')
                 .map { it.trim() }
                 .filter { isPrivateIpv4(it) }
-            val port = uri.getQueryParameter("port")?.toIntOrNull() ?: return null
-            val key = uri.getQueryParameter("key")?.trim().orEmpty()
-            val pin = uri.getQueryParameter("pin")?.trim().orEmpty()
-            val fp = uri.getQueryParameter("fp")?.trim().orEmpty()
-            val host = uri.getQueryParameter("host")?.trim().orEmpty()
+            val port = query["port"]?.toIntOrNull() ?: return null
+            val key = query["key"]?.trim().orEmpty()
+            val pin = query["pin"]?.trim().orEmpty()
+            val fp = query["fp"]?.trim().orEmpty()
+            val host = query["host"]?.trim().orEmpty()
             if (
                 ips.isEmpty() ||
                 port !in 1..65535 ||
@@ -171,7 +219,7 @@ object LanSyncClient {
                         instanceFollowRedirects = false
                         sslSocketFactory = socketFactory
                         hostnameVerifier = HostnameVerifier { host, _ ->
-                            isPrivateIpv4(host) || (allowLoopback && host == "127.0.0.1")
+                            host == ip
                         }
                         requestMethod = "POST"
                         connectTimeout = CONNECT_TIMEOUT_MS

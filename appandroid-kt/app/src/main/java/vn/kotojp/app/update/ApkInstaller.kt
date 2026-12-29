@@ -176,11 +176,7 @@ object ApkInstaller {
     private fun extractCertSha256Set(info: PackageInfo): Set<String> {
         val sigs: Array<Signature> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val signingInfo = info.signingInfo ?: return emptySet()
-            if (signingInfo.hasMultipleSigners()) {
-                signingInfo.apkContentsSigners ?: emptyArray()
-            } else {
-                signingInfo.signingCertificateHistory ?: emptyArray()
-            }
+            signingInfo.apkContentsSigners ?: emptyArray()
         } else {
             info.signatures ?: emptyArray()
         }

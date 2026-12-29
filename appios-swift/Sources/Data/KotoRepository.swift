@@ -301,6 +301,10 @@ actor KotoRepository {
 
     // MARK: - Grammar & Grammar FSRS v5 SRS
 
+    func grammarCount() throws -> Int32 {
+        try core.grammarCount()
+    }
+
     func searchGrammar(query: String, levelFilter: String, limit: Int32 = 500) throws -> [GrammarEntry] {
         try core.searchGrammar(query: query, levelFilter: levelFilter, limit: limit)
     }

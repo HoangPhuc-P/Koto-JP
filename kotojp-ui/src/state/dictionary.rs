@@ -133,7 +133,11 @@ impl KotoUiState {
         let lvl = self.courses_level_filter.unwrap_or("");
         self.grammar_entries = self
             .core
-            .search_grammar(self.grammar_search_query.clone(), lvl.to_string(), 200)
+            .search_grammar(
+                self.grammar_search_query.clone(),
+                lvl.to_string(),
+                super::GRAMMAR_LIST_LIMIT,
+            )
             .unwrap_or_default();
         self.grammar_due_count = self.core.grammar_due_count(lvl.to_string()).unwrap_or(0);
         self.reload_mastered_grammar();

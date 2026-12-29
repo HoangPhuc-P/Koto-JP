@@ -35,16 +35,50 @@ struct StatsView: View {
             .refreshable {
                 await vm.refreshAllData()
             }
+            .fileExporter(
+                isPresented: $showBackupExporter,
+                document: backupExportDoc,
+                contentType: .kotojpBackup,
+                defaultFilename: "kotojp-backup-\(Self.dateSlug())"
+            ) { result in
+                switch result {
+                case .success:
+                    vm.showToast("Đã lưu tệp sao lưu thành công!")
+                case .failure(let err):
+                    vm.showToast("Không thể lưu tệp sao lưu: \(err.localizedDescription)")
+                }
+            }
+            .fileImporter(
+                isPresented: $showBackupImporter,
+                allowedContentTypes: [.kotojpBackup, .json],
+                allowsMultipleSelection: false
+            ) { result in
+                switch result {
+                case .success(let urls):
+                    if let url = urls.first {
+                        Task { await vm.restoreBackup(from: url) }
+                    }
+                case .failure(let err):
+                    vm.showToast("Không thể mở tệp sao lưu: \(err.localizedDescription)")
+                }
+            }
             .sheet(isPresented: $vm.showLanSyncSheet) {
                 LanSyncSheet(
                     isSyncing: vm.isSyncingLan,
                     statusMessage: vm.lanSyncStatus,
+                    pendingConfirmation: vm.pendingLanSyncParams,
+                    onConfirmPending: {
+                        Task { await vm.confirmPendingLanSync() }
+                    },
+                    onCancelPending: {
+                        vm.cancelPendingLanSync()
+                    },
                     onScannedUri: { uri in
                         Task { await vm.syncWithLanQrUri(uri) }
                     },
                     onDismiss: {
                         vm.showLanSyncSheet = false
-                        vm.lanSyncStatus = nil
+                        vm.cancelPendingLanSync()
                     }
                 )
             }
@@ -53,6 +87,33 @@ struct StatsView: View {
                     licensesText: vm.thirdPartyLicenses(),
                     privacyText: vm.privacyPolicyVi()
                 )
+            }
+        }
+        .fileExporter(
+            isPresented: $showAnkiExporter,
+            document: ankiExportDoc,
+            contentType: .tabSeparatedText,
+            defaultFilename: "kotojp-anki-\(Self.dateSlug())"
+        ) { result in
+            switch result {
+            case .success:
+                vm.showToast("Đã xuất bộ thẻ Anki thành công!")
+            case .failure(let err):
+                vm.showToast("Không thể xuất tệp Anki: \(err.localizedDescription)")
+            }
+        }
+        .fileImporter(
+            isPresented: $showCloudFolderPicker,
+            allowedContentTypes: [.folder],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                if let url = urls.first {
+                    vm.selectCloudFolder(url: url)
+                }
+            case .failure(let err):
+                vm.showToast("Không thể chọn thư mục: \(err.localizedDescription)")
             }
         }
     }
@@ -308,19 +369,6 @@ struct StatsView: View {
                         .padding(.vertical, 10)
                 }
                 .buttonStyle(.bordered)
-                .fileExporter(
-                    isPresented: $showBackupExporter,
-                    document: backupExportDoc,
-                    contentType: .kotojpBackup,
-                    defaultFilename: "kotojp-backup-\(Self.dateSlug())"
-                ) { result in
-                    switch result {
-                    case .success:
-                        vm.showToast("Đã lưu tệp sao lưu thành công!")
-                    case .failure(let err):
-                        vm.showToast("Không thể lưu tệp sao lưu: \(err.localizedDescription)")
-                    }
-                }
 
                 Button {
                     showBackupImporter = true
@@ -331,20 +379,6 @@ struct StatsView: View {
                         .padding(.vertical, 10)
                 }
                 .buttonStyle(.bordered)
-                .fileImporter(
-                    isPresented: $showBackupImporter,
-                    allowedContentTypes: [.kotojpBackup, .json],
-                    allowsMultipleSelection: false
-                ) { result in
-                    switch result {
-                    case .success(let urls):
-                        if let url = urls.first {
-                            Task { await vm.restoreBackup(from: url) }
-                        }
-                    case .failure(let err):
-                        vm.showToast("Không thể mở tệp sao lưu: \(err.localizedDescription)")
-                    }
-                }
             }
 
             Button {
@@ -362,19 +396,6 @@ struct StatsView: View {
                     .padding(.vertical, 10)
             }
             .buttonStyle(.bordered)
-            .fileExporter(
-                isPresented: $showAnkiExporter,
-                document: ankiExportDoc,
-                contentType: .tabSeparatedText,
-                defaultFilename: "kotojp-anki-\(Self.dateSlug())"
-            ) { result in
-                switch result {
-                case .success:
-                    vm.showToast("Đã xuất bộ thẻ Anki thành công!")
-                case .failure(let err):
-                    vm.showToast("Không thể xuất tệp Anki: \(err.localizedDescription)")
-                }
-            }
 
             Divider()
 
@@ -402,6 +423,12 @@ struct StatsView: View {
                     .textFieldStyle(.roundedBorder)
                     .font(.caption)
 
+                if vm.settings.cloudSyncEncrypted && vm.cloudSyncPassphrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Label("Đồng bộ trước đó đã bật mã hóa. Hãy nhập mật khẩu để gộp và tiếp tục mã hóa.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(palette.hard.color)
+                }
+
                 HStack(spacing: 8) {
                     Button {
                         showCloudFolderPicker = true
@@ -412,20 +439,6 @@ struct StatsView: View {
                             .padding(.vertical, 8)
                     }
                     .buttonStyle(.bordered)
-                    .fileImporter(
-                        isPresented: $showCloudFolderPicker,
-                        allowedContentTypes: [.folder],
-                        allowsMultipleSelection: false
-                    ) { result in
-                        switch result {
-                        case .success(let urls):
-                            if let url = urls.first {
-                                vm.selectCloudFolder(url: url)
-                            }
-                        case .failure(let err):
-                            vm.showToast("Không thể chọn thư mục: \(err.localizedDescription)")
-                        }
-                    }
 
                     Button {
                         Task { await vm.performCloudSyncNow() }
@@ -667,7 +680,7 @@ struct StatsView: View {
     }
 
     private static var appShortVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.1.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.3.0"
     }
 }
 

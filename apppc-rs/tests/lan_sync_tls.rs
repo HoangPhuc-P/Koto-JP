@@ -242,8 +242,13 @@ async fn test_tls_lan_sync_pin_verify_lockout_and_two_way_merge() {
     .await
     .expect("server2 started");
 
+    let wrong_pin = if sess2.pin == "000000" {
+        "000001"
+    } else {
+        "000000"
+    };
     for _ in 0..5 {
-        let res = send_tls_sync_request(sess2.port, &sess2.cert_fp, "000000", b"bad").await;
+        let res = send_tls_sync_request(sess2.port, &sess2.cert_fp, wrong_pin, b"bad").await;
         if let Ok((st, _)) = res {
             assert_eq!(st, 403);
         }

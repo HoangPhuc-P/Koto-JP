@@ -1,14 +1,17 @@
 ; KotoJP Windows Installer (Inno Setup 6)
 ; Build example:
-;   iscc /DAppVersion=4.2.0 /DSourceExe=..\..\dist\KotoJP.exe /DOutputDir=..\..\dist packaging\windows\KotoJP.iss
+;   iscc /DAppVersion=4.2.0 /DSourceExe=..\..\dist\KotoJP.exe /DGuideFile=..\..\dist\HuongDanSuDung.txt /DOutputDir=..\..\dist packaging\windows\KotoJP.iss
 ; Silent install:
 ;   KotoJP-windows-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
 
 #ifndef AppVersion
-  #define AppVersion "4.2.0"
+  #define AppVersion "4.3.0"
 #endif
 #ifndef SourceExe
   #define SourceExe "..\..\dist\KotoJP.exe"
+#endif
+#ifndef GuideFile
+  #define GuideFile "..\..\dist\HuongDanSuDung.txt"
 #endif
 #ifndef OutputDir
   #define OutputDir "..\..\dist"
@@ -43,7 +46,6 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
 CloseApplications=yes
 RestartApplications=no
 DisableProgramGroupPage=auto
@@ -70,8 +72,9 @@ Name: "desktopicon"; Description: "{cm:DesktopShortcutTask}"; GroupDescription: 
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "{#AppExeName}"; Flags: ignoreversion
+Source: "{#GuideFile}"; DestDir: "{app}"; DestName: "HuongDanSuDung.txt"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
-Source: "..\..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; DestName: "THIRD_PARTY_NOTICES.txt"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; DestName: "THIRD_PARTY_NOTICES.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"

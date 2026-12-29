@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 #[cfg(not(target_os = "macos"))]
 use std::time::{Duration, Instant};
 
-/// Remove leftover `.bak` executable and temporary update directory from a prior self-update.
+/// Remove leftover `.bak` executable and temporary update directories from prior self-updates.
 pub fn cleanup_old_update_artifacts() {
     if let Ok(exe) = std::env::current_exe() {
         let bak_os = format!("{}.bak", exe.to_string_lossy());
@@ -18,10 +18,38 @@ pub fn cleanup_old_update_artifacts() {
             let _ = std::fs::remove_file(&bak_path);
         }
     }
-    let tmp_dir = std::env::temp_dir().join("kotojp-update");
-    if tmp_dir.exists() {
-        let _ = std::fs::remove_dir_all(&tmp_dir);
+    let tmp_root = std::env::temp_dir();
+    if let Ok(entries) = std::fs::read_dir(&tmp_root) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let s = name.to_string_lossy();
+            if s == "kotojp-update" || s.starts_with("kotojp-update-") {
+                let p = entry.path();
+                if p.is_dir() {
+                    let _ = std::fs::remove_dir_all(&p);
+                }
+            }
+        }
     }
+}
+
+/// Create a fresh CSPRNG-named staging directory under `%TEMP%` to mitigate pre-creation/TOCTOU.
+pub(super) fn create_staging_dir() -> Result<PathBuf, String> {
+    use rand::RngCore;
+    use rand::rngs::OsRng;
+
+    let tmp_root = std::env::temp_dir();
+    for _ in 0..8 {
+        let mut nonce = [0u8; 16];
+        OsRng.fill_bytes(&mut nonce);
+        let dir = tmp_root.join(format!("kotojp-update-{}", super::verify::hex_encode(&nonce)));
+        match std::fs::create_dir(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("Không tạo được thư mục tạm cập nhật: {}", e)),
+        }
+    }
+    Err("Không tạo được thư mục tạm cập nhật duy nhất.".into())
 }
 
 #[cfg(windows)]
@@ -285,6 +313,8 @@ pub(super) fn spawn_atomic_swap_helper(
     target_exe: &Path,
     new_exe: &Path,
     companion_dir: Option<&Path>,
+    expected_sha256: &str,
+    expected_signer_thumbprint: Option<&str>,
     needs_elevation: bool,
 ) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
@@ -294,9 +324,37 @@ pub(super) fn spawn_atomic_swap_helper(
     [Parameter(Mandatory=$true)][string]$TargetExe,
     [Parameter(Mandatory=$true)][string]$NewExe,
     [Parameter(Mandatory=$true)][int]$TargetPid,
+    [Parameter(Mandatory=$true)][string]$ExpectedSha256,
+    [string]$ExpectedSignerThumbprint = "",
     [string]$CompanionDir = ""
 )
 $ErrorActionPreference = "Stop"
+
+function Test-UpdateFileIntegrity {
+    param(
+        [Parameter(Mandatory=$true)][string]$FilePath,
+        [Parameter(Mandatory=$true)][string]$Sha256,
+        [string]$SignerThumbprint = ""
+    )
+    if (-not (Test-Path -LiteralPath $FilePath)) {
+        throw "Update executable is missing: $FilePath"
+    }
+    $actualHash = (Get-FileHash -LiteralPath $FilePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actualHash -ne $Sha256.Trim().ToLowerInvariant()) {
+        throw "SHA-256 verification failed for update executable"
+    }
+    if (-not [string]::IsNullOrWhiteSpace($SignerThumbprint)) {
+        $sig = Get-AuthenticodeSignature -LiteralPath $FilePath
+        if ($sig.Status -ne 'Valid' -or -not $sig.SignerCertificate) {
+            throw "Authenticode signature invalid for update executable"
+        }
+        $actualTp = $sig.SignerCertificate.Thumbprint.ToUpperInvariant()
+        if ($actualTp -ne $SignerThumbprint.Trim().ToUpperInvariant()) {
+            throw "Authenticode signer thumbprint mismatch"
+        }
+    }
+}
+
 $deadline = (Get-Date).AddSeconds(20)
 while ((Get-Date) -lt $deadline) {
     if (-not (Get-Process -Id $TargetPid -ErrorAction SilentlyContinue)) { break }
@@ -304,42 +362,100 @@ while ((Get-Date) -lt $deadline) {
 }
 Start-Sleep -Milliseconds 300
 $bakExe = "$TargetExe.bak"
+$stagedExe = "$TargetExe.new"
 if (Test-Path -LiteralPath $bakExe) {
-    Remove-Item -LiteralPath $bakExe -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $bakExe -Force
+}
+if (Test-Path -LiteralPath $stagedExe) {
+    Remove-Item -LiteralPath $stagedExe -Force
 }
 $movedOld = $false
+$swappedNew = $false
+$copiedCompanions = New-Object System.Collections.Generic.List[object]
 try {
+    # Re-verify SHA-256 (and Authenticode if signed) inside the elevated context right before copy.
+    Test-UpdateFileIntegrity -FilePath $NewExe -Sha256 $ExpectedSha256 -SignerThumbprint $ExpectedSignerThumbprint
+    # Stage onto the target volume first so final swap is a same-volume rename.
+    Copy-Item -LiteralPath $NewExe -Destination $stagedExe -Force
+    if (-not (Test-Path -LiteralPath $stagedExe) -or (Get-Item -LiteralPath $stagedExe).Length -le 0) {
+        throw "Staged executable is missing or empty"
+    }
+    Test-UpdateFileIntegrity -FilePath $stagedExe -Sha256 $ExpectedSha256 -SignerThumbprint $ExpectedSignerThumbprint
     if (Test-Path -LiteralPath $TargetExe) {
         Move-Item -LiteralPath $TargetExe -Destination $bakExe -Force
         $movedOld = $true
     }
-    Move-Item -LiteralPath $NewExe -Destination $TargetExe -Force
+    Move-Item -LiteralPath $stagedExe -Destination $TargetExe -Force
+    $swappedNew = $true
     if (-not [string]::IsNullOrWhiteSpace($CompanionDir) -and (Test-Path -LiteralPath $CompanionDir)) {
         $targetDir = Split-Path -Parent $TargetExe
-        Get-ChildItem -LiteralPath $CompanionDir -File -ErrorAction SilentlyContinue | Where-Object {
-            $_.Extension -notin @('.exe', '.bak', '.db')
+        $compRoot = (Resolve-Path -LiteralPath $CompanionDir).Path.TrimEnd('\', '/')
+        Get-ChildItem -LiteralPath $compRoot -Recurse -File | Where-Object {
+            $ext = $_.Extension.ToLowerInvariant()
+            ($ext -notin @('.exe', '.bak', '.db')) -and (-not $_.Name.EndsWith('.db-wal')) -and (-not $_.Name.EndsWith('.db-shm'))
         } | ForEach-Object {
-            Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $targetDir $_.Name) -Force -ErrorAction SilentlyContinue
+            $rel = $_.FullName.Substring($compRoot.Length).TrimStart('\', '/')
+            $dest = Join-Path $targetDir $rel
+            $destParent = Split-Path -Parent $dest
+            if (-not (Test-Path -LiteralPath $destParent)) {
+                New-Item -ItemType Directory -Path $destParent -Force | Out-Null
+            }
+            $existed = Test-Path -LiteralPath $dest
+            $compBak = "$dest.kotojp_bak"
+            if ($existed) {
+                if (Test-Path -LiteralPath $compBak) {
+                    Remove-Item -LiteralPath $compBak -Force
+                }
+                Copy-Item -LiteralPath $dest -Destination $compBak -Force
+            }
+            $copiedCompanions.Add([PSCustomObject]@{ Dest = $dest; Bak = $compBak; Existed = $existed })
+            Copy-Item -LiteralPath $_.FullName -Destination $dest -Force
         }
     }
-    # Relaunch KotoJP non-elevated when possible via explorer.exe
-    if (Test-Path -LiteralPath $TargetExe) {
-        Start-Process -FilePath "explorer.exe" -ArgumentList ('"' + $TargetExe + '"')
+    # Clean up companion backups and staging executable only after full success.
+    foreach ($rec in $copiedCompanions) {
+        if ($rec.Existed -and (Test-Path -LiteralPath $rec.Bak)) {
+            Remove-Item -LiteralPath $rec.Bak -Force -ErrorAction SilentlyContinue
+        }
     }
+    Remove-Item -LiteralPath $NewExe -Force -ErrorAction SilentlyContinue
 } catch {
-    if ($movedOld -and (Test-Path -LiteralPath $bakExe) -and -not (Test-Path -LiteralPath $TargetExe)) {
+    for ($i = $copiedCompanions.Count - 1; $i -ge 0; $i--) {
+        $rec = $copiedCompanions[$i]
+        try {
+            if ($rec.Existed -and (Test-Path -LiteralPath $rec.Bak)) {
+                Move-Item -LiteralPath $rec.Bak -Destination $rec.Dest -Force
+            } elseif (-not $rec.Existed -and (Test-Path -LiteralPath $rec.Dest)) {
+                Remove-Item -LiteralPath $rec.Dest -Force
+            }
+        } catch {}
+    }
+    if ($movedOld -and (Test-Path -LiteralPath $bakExe)) {
+        if ($swappedNew -and (Test-Path -LiteralPath $TargetExe)) {
+            Remove-Item -LiteralPath $TargetExe -Force -ErrorAction SilentlyContinue
+        }
         Move-Item -LiteralPath $bakExe -Destination $TargetExe -Force -ErrorAction SilentlyContinue
     }
+    Remove-Item -LiteralPath $stagedExe -Force -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $TargetExe) {
         Start-Process -FilePath "explorer.exe" -ArgumentList ('"' + $TargetExe + '"')
     }
     exit 1
+}
+# Relaunch KotoJP outside rollback try/catch so a relaunch error never reverts a valid update.
+if (Test-Path -LiteralPath $TargetExe) {
+    Start-Process -FilePath "explorer.exe" -ArgumentList ('"' + $TargetExe + '"')
 }
 "#;
     std::fs::write(&script_path, script_content)
         .map_err(|e| format!("Không thể tạo script cập nhật: {}", e))?;
 
     let pid_str = std::process::id().to_string();
+    let sha_str = expected_sha256.trim().to_ascii_lowercase();
+    let tp_str = expected_signer_thumbprint
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_uppercase();
     let comp_str = companion_dir
         .map(|p| {
             let s = p.to_string_lossy().to_string();
@@ -351,11 +467,11 @@ try {
         })
         .unwrap_or_default();
     if needs_elevation {
-        // Pass every path strictly via environment variables & quote with [char]34 so spaces in
-        // paths (e.g. C:\Program Files\...) never split or break PowerShell parsing.
+        // Pass every path/hash strictly via environment variables & quote with [char]34 so spaces
+        // in paths (e.g. C:\Program Files\...) never split or break PowerShell parsing.
         let ps_elevate = "\
 $q = [char]34; \
-$argStr = \"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File $q$($env:KOTOJP_UPD_SCRIPT)$q -TargetExe $q$($env:KOTOJP_UPD_TARGET)$q -NewExe $q$($env:KOTOJP_UPD_NEW)$q -TargetPid $($env:KOTOJP_UPD_PID) -CompanionDir $q$($env:KOTOJP_UPD_COMP)$q\"; \
+$argStr = \"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File $q$($env:KOTOJP_UPD_SCRIPT)$q -TargetExe $q$($env:KOTOJP_UPD_TARGET)$q -NewExe $q$($env:KOTOJP_UPD_NEW)$q -TargetPid $($env:KOTOJP_UPD_PID) -ExpectedSha256 $q$($env:KOTOJP_UPD_SHA)$q -ExpectedSignerThumbprint $q$($env:KOTOJP_UPD_TP)$q -CompanionDir $q$($env:KOTOJP_UPD_COMP)$q\"; \
 try { Start-Process -FilePath 'powershell.exe' -ArgumentList $argStr -Verb RunAs -ErrorAction Stop | Out-Null } catch { exit 1223 }";
         let status = std::process::Command::new("powershell.exe")
             .args([
@@ -369,6 +485,8 @@ try { Start-Process -FilePath 'powershell.exe' -ArgumentList $argStr -Verb RunAs
             .env("KOTOJP_UPD_TARGET", target_exe)
             .env("KOTOJP_UPD_NEW", new_exe)
             .env("KOTOJP_UPD_PID", &pid_str)
+            .env("KOTOJP_UPD_SHA", &sha_str)
+            .env("KOTOJP_UPD_TP", &tp_str)
             .env("KOTOJP_UPD_COMP", &comp_str)
             .creation_flags(0x08000000)
             .status()
@@ -392,6 +510,10 @@ try { Start-Process -FilePath 'powershell.exe' -ArgumentList $argStr -Verb RunAs
                 &new_exe.to_string_lossy(),
                 "-TargetPid",
                 &pid_str,
+                "-ExpectedSha256",
+                &sha_str,
+                "-ExpectedSignerThumbprint",
+                &tp_str,
                 "-CompanionDir",
                 &comp_str,
             ])
@@ -408,6 +530,8 @@ pub(super) fn spawn_atomic_swap_helper(
     _target_exe: &Path,
     _new_exe: &Path,
     _companion_dir: Option<&Path>,
+    _expected_sha256: &str,
+    _expected_signer_thumbprint: Option<&str>,
     _needs_elevation: bool,
 ) -> Result<(), String> {
     Err("Tự động cài đặt bản cập nhật chỉ hỗ trợ trên Windows.".into())

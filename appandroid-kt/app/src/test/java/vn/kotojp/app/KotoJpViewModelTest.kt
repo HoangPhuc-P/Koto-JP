@@ -634,12 +634,44 @@ class KotoJpViewModelTest {
         vm.toggleAdvancedSrsExpanded()
         advanceUntilIdle()
         assertTrue(vm.ui.value.advancedSrsExpanded)
-        assertEquals("true", repo.settings["advanced_srs_expanded"])
+        assertEquals("1", repo.settings["advanced_srs_expanded"])
 
         DiagnosticLogger.clearForTest()
-        DiagnosticLogger.log("Test", "sample diagnostic")
+        DiagnosticLogger.log("Test", "sample diagnostic content://com.android.provider/file key=secret123 /data/user/0/app/db")
         val diag = vm.buildDiagnosticLogExport()
         assertTrue(diag.contains("sample diagnostic"))
         assertTrue(diag.contains("flavor=${BuildConfig.FLAVOR}"))
+        assertFalse(diag.contains("secret123"))
+        assertFalse(diag.contains("/data/user/0/app/db"))
+        assertTrue(diag.contains("content://<redacted>"))
+    }
+
+    @Test
+    fun undoFlashcardReview_ignoresStaleSessionAfterReload() = runTest(testDispatcher) {
+        val repo = FakeKotoRepository()
+        val vm = KotoJpViewModel(Application(), repo, testDispatcher)
+        advanceUntilIdle()
+
+        vm.flipFlashcard()
+        vm.rateCurrentFlashcard(ReviewRating.GOOD, 1_000L)
+        advanceUntilIdle()
+        assertTrue(vm.ui.value.canUndoReview)
+        assertEquals(1, vm.ui.value.flashcardSession.index)
+
+        // Queue undo, then reload a fresh session before undo runs on ioDispatcher
+        vm.undoFlashcardReview()
+        vm.loadDueCards(-1, "N5")
+        advanceUntilIdle()
+
+        // New session must stay at index 0 with undo cleared
+        assertEquals(0, vm.ui.value.flashcardSession.index)
+        assertFalse(vm.ui.value.canUndoReview)
+    }
+
+    @Test
+    fun autoBackupManager_detectsKotoEnc1AndKotoEnc2() {
+        assertTrue(AutoBackupManager.isEncryptedContent("KOTOENC1:abc"))
+        assertTrue(AutoBackupManager.isEncryptedContent("  KOTOENC2:xyz"))
+        assertFalse(AutoBackupManager.isEncryptedContent("""{"cards":[]}"""))
     }
 }

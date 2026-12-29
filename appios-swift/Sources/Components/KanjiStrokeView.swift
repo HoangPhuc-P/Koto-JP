@@ -8,11 +8,18 @@ struct ParsedKanjiStroke {
 /// Pure-Swift SVG path parser for KanjiVG 109x109 stroke paths (`M/m`, `L/l`, `H/h`, `V/v`, `C/c`, `S/s`, `Q/q`, `T/t`, `Z/z`).
 enum KanjiSvgParser {
     static func parseAll(_ strokePaths: String) -> [ParsedKanjiStroke] {
+        parsePairs(strokePaths).map(\.parsed)
+    }
+
+    static func parsePairs(_ strokePaths: String) -> [(raw: String, parsed: ParsedKanjiStroke)] {
         strokePaths
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-            .compactMap { parseStroke($0) }
+            .compactMap { raw in
+                guard let parsed = parseStroke(raw) else { return nil }
+                return (raw: raw, parsed: parsed)
+            }
     }
 
     static func parseStroke(_ d: String) -> ParsedKanjiStroke? {
@@ -216,6 +223,8 @@ struct KanjiStrokeView: View {
     }
 
     @State private var mode: StrokeMode = .watch
+    @State private var cachedSource: String = ""
+    @State private var cachedStrokes: [(raw: String, parsed: ParsedKanjiStroke)] = []
     @State private var visibleCount: Int = 0
     @State private var isStepping: Bool = false
     @State private var isPlaying: Bool = false
@@ -228,69 +237,66 @@ struct KanjiStrokeView: View {
 
     @Environment(\.colorScheme) private var colorScheme
 
-    private var rawStrokeLines: [String] {
-        strokePaths
-            .components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-    }
-
-    private var strokes: [ParsedKanjiStroke] {
-        KanjiSvgParser.parseAll(strokePaths)
-    }
-
     var body: some View {
-        let parsed = strokes
-        let rawLines = rawStrokeLines
-        let total = parsed.count
+        let entries = cachedStrokes
+        let total = entries.count
         let palette = KotoPalette.forScheme(colorScheme)
 
-        if total == 0 {
-            EmptyView()
-        } else {
-            VStack(alignment: .leading, spacing: 10) {
-                Picker("Chế độ nét chữ", selection: $mode) {
-                    Text("Xem nét").tag(StrokeMode.watch)
-                    Text("Tập viết").tag(StrokeMode.draw)
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: mode) { newMode in
-                    isPlaying = false
-                    if newMode == .draw {
-                        resetDrawing()
+        Group {
+            if total == 0 {
+                Color.clear.frame(width: 0, height: 0)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    Picker("Chế độ nét chữ", selection: $mode) {
+                        Text("Xem nét").tag(StrokeMode.watch)
+                        Text("Tập viết").tag(StrokeMode.draw)
                     }
-                }
-
-                if mode == .watch {
-                    watchBody(parsed: parsed, total: total, palette: palette)
-                } else {
-                    drawBody(parsed: parsed, rawLines: rawLines, total: total, palette: palette)
-                }
-            }
-            .onAppear {
-                visibleCount = total
-                isStepping = false
-                isPlaying = false
-                resetDrawing()
-            }
-            .onChange(of: strokePaths) { _ in
-                visibleCount = strokes.count
-                isStepping = false
-                isPlaying = false
-                resetDrawing()
-            }
-            .task(id: isPlaying) {
-                guard isPlaying else { return }
-                while isPlaying && !Task.isCancelled {
-                    try? await Task.sleep(nanoseconds: 650_000_000)
-                    guard isPlaying && !Task.isCancelled else { break }
-                    if visibleCount >= total {
+                    .pickerStyle(.segmented)
+                    .onChange(of: mode) { newMode in
                         isPlaying = false
+                        if newMode == .draw {
+                            resetDrawing()
+                        }
+                    }
+
+                    if mode == .watch {
+                        watchBody(entries: entries, total: total, palette: palette)
                     } else {
-                        visibleCount += 1
+                        drawBody(entries: entries, total: total, palette: palette)
                     }
                 }
             }
+        }
+        .onAppear {
+            syncCachedStrokesIfNeeded(forceReset: true)
+        }
+        .onChange(of: strokePaths) { _ in
+            syncCachedStrokesIfNeeded(forceReset: true)
+        }
+        .task(id: isPlaying) {
+            guard isPlaying else { return }
+            while isPlaying && !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 650_000_000)
+                guard isPlaying && !Task.isCancelled else { break }
+                if visibleCount >= cachedStrokes.count {
+                    isPlaying = false
+                } else {
+                    visibleCount += 1
+                }
+            }
+        }
+    }
+
+    private func syncCachedStrokesIfNeeded(forceReset: Bool) {
+        if cachedSource != strokePaths {
+            cachedSource = strokePaths
+            cachedStrokes = KanjiSvgParser.parsePairs(strokePaths)
+        }
+        if forceReset {
+            visibleCount = cachedStrokes.count
+            isStepping = false
+            isPlaying = false
+            resetDrawing()
         }
     }
 
@@ -302,7 +308,7 @@ struct KanjiStrokeView: View {
     }
 
     @ViewBuilder
-    private func watchBody(parsed: [ParsedKanjiStroke], total: Int, palette: KotoPalette) -> some View {
+    private func watchBody(entries: [(raw: String, parsed: ParsedKanjiStroke)], total: Int, palette: KotoPalette) -> some View {
         let effectiveVisible = visibleCount == 0 ? total : min(visibleCount, total)
         let pad: CGFloat = 10
         let inner = max(24, diagramSize - pad * 2)
@@ -328,7 +334,7 @@ struct KanjiStrokeView: View {
                         .scaledBy(x: scale, y: scale)
 
                     for i in effectiveVisible..<total {
-                        let scaledPath = parsed[i].path.applying(transform)
+                        let scaledPath = entries[i].parsed.path.applying(transform)
                         context.stroke(
                             scaledPath,
                             with: .color(guideColor.opacity(0.65)),
@@ -338,7 +344,7 @@ struct KanjiStrokeView: View {
 
                     for i in 0..<effectiveVisible {
                         let isActive = isStepping && i == effectiveVisible - 1
-                        let scaledPath = parsed[i].path.applying(transform)
+                        let scaledPath = entries[i].parsed.path.applying(transform)
                         context.stroke(
                             scaledPath,
                             with: .color(isActive ? palette.accent : palette.textPrimary),
@@ -353,8 +359,8 @@ struct KanjiStrokeView: View {
 
                 ForEach(0..<effectiveVisible, id: \.self) { i in
                     let isActive = isStepping && i == effectiveVisible - 1
-                    let sx = min(max(pad + parsed[i].startPoint.x * scale - 7, 1), diagramSize - 16)
-                    let sy = min(max(pad + parsed[i].startPoint.y * scale - 7, 1), diagramSize - 16)
+                    let sx = min(max(pad + entries[i].parsed.startPoint.x * scale - 7, 1), diagramSize - 16)
+                    let sy = min(max(pad + entries[i].parsed.startPoint.y * scale - 7, 1), diagramSize - 16)
 
                     Text("\(i + 1)")
                         .font(.system(size: 8.5, weight: .bold))
@@ -425,7 +431,7 @@ struct KanjiStrokeView: View {
     }
 
     @ViewBuilder
-    private func drawBody(parsed: [ParsedKanjiStroke], rawLines: [String], total: Int, palette: KotoPalette) -> some View {
+    private func drawBody(entries: [(raw: String, parsed: ParsedKanjiStroke)], total: Int, palette: KotoPalette) -> some View {
         let canvasSize = max(diagramSize, 176)
         let pad: CGFloat = 12
         let inner = max(24, canvasSize - pad * 2)
@@ -453,7 +459,7 @@ struct KanjiStrokeView: View {
 
                     // Faint guide for full character
                     for i in 0..<total {
-                        let scaledPath = parsed[i].path.applying(transform)
+                        let scaledPath = entries[i].parsed.path.applying(transform)
                         let isCurrent = !finished && i == targetStrokeIndex
                         context.stroke(
                             scaledPath,
@@ -490,8 +496,8 @@ struct KanjiStrokeView: View {
 
                 // Target stroke start dot
                 if !finished && targetStrokeIndex < total {
-                    let sx = min(max(pad + parsed[targetStrokeIndex].startPoint.x * scale - 9, 1), canvasSize - 19)
-                    let sy = min(max(pad + parsed[targetStrokeIndex].startPoint.y * scale - 9, 1), canvasSize - 19)
+                    let sx = min(max(pad + entries[targetStrokeIndex].parsed.startPoint.x * scale - 9, 1), canvasSize - 19)
+                    let sy = min(max(pad + entries[targetStrokeIndex].parsed.startPoint.y * scale - 9, 1), canvasSize - 19)
                     Text("\(targetStrokeIndex + 1)")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(palette.onPrimary)
@@ -506,7 +512,7 @@ struct KanjiStrokeView: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .stroke(finished ? palette.good.color : palette.borderStrong, lineWidth: 1.5)
             )
-            .gesture(
+            .highPriorityGesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
                         guard !finished else { return }
@@ -515,12 +521,12 @@ struct KanjiStrokeView: View {
                         activeStrokePoints.append(StrokePoint(x: gx, y: gy))
                     }
                     .onEnded { _ in
-                        guard !finished, targetStrokeIndex < rawLines.count else {
+                        guard !finished, targetStrokeIndex < entries.count else {
                             activeStrokePoints = []
                             return
                         }
                         let eval = evaluateKanjiStroke(
-                            expectedSvgPath: rawLines[targetStrokeIndex],
+                            expectedSvgPath: entries[targetStrokeIndex].raw,
                             userPoints: activeStrokePoints
                         )
                         lastEvaluation = eval

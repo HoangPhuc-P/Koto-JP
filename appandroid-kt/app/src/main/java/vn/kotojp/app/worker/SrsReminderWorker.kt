@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 import uniffi.kotojp_core.KotoJpCore
 import vn.kotojp.app.MainActivity
 import vn.kotojp.app.R
-import vn.kotojp.app.data.KotoCoreInitializer
+import vn.kotojp.app.data.KotoCoreHolder
 import java.time.Duration
 import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
@@ -32,16 +32,13 @@ class SrsReminderWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val dbFile = KotoCoreInitializer.resolveDbFile(applicationContext)
-        if (!dbFile.exists()) return@withContext Result.success()
-
         try {
-            KotoCoreInitializer.ensureNativeLoaded()
-            val (enabled, dueCount, streakDays) = KotoJpCore.open(dbFile.absolutePath).use { core ->
+            val triple = KotoCoreHolder.withExistingCore(applicationContext) { core: KotoJpCore ->
                 val remEnabled = core.getSetting("reminders_enabled") != "false"
                 val stats = core.getDashboardStats()
                 Triple(remEnabled, stats.dueCount, stats.streakDays)
-            }
+            } ?: return@withContext Result.success()
+            val (enabled, dueCount, streakDays) = triple
             if (enabled && dueCount > 0 && canPostNotifications()) {
                 showNotification(dueCount, streakDays)
             }

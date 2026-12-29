@@ -32,25 +32,18 @@ import androidx.glance.unit.ColorProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import uniffi.kotojp_core.KotoJpCore
 import vn.kotojp.app.MainActivity
 import vn.kotojp.app.R
-import java.io.File
+import vn.kotojp.app.data.KotoCoreHolder
 
 class KotoJpWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val (dueCount, streak) = withContext(Dispatchers.IO) {
-            val newDb = File(context.filesDir, "kotojp.db")
-            val legacyDb = File(context.filesDir, "nihongo.db")
-            val dbFile = if (newDb.exists()) newDb else legacyDb
-            if (!dbFile.exists()) return@withContext 0 to 0
-
             try {
-                System.loadLibrary("kotojp_core")
-                KotoJpCore.open(dbFile.absolutePath).use { core ->
+                KotoCoreHolder.withExistingCore(context) { core ->
                     val stats = core.getDashboardStats()
                     stats.dueCount to stats.streakDays
-                }
+                } ?: (0 to 0)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: UnsatisfiedLinkError) {

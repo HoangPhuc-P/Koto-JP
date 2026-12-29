@@ -414,7 +414,8 @@ impl Database {
             let mut deinf_hits = Vec::new();
             for base in &base_candidates {
                 let rows = d_stmt.query_map(params![base], map_dict_row)?;
-                for r in rows.flatten() {
+                for row in rows {
+                    let r = row?;
                     let display_base = if r.kanji.is_empty() {
                         &r.hiragana
                     } else {
@@ -491,25 +492,26 @@ impl Database {
                         bm25(dict_fts, 0.0, 12.0, 9.0, 10.0, 8.0, 7.0, 8.0, 5.0, 4.0)
                      LIMIT ?6"
                 );
-                if let Ok(mut stmt) = self.conn.prepare(&fts_sql) {
-                    if let Ok(rows) = stmt.query_map(
-                        params![
-                            fts_q,
-                            q_norm,
-                            pre_norm,
-                            exact_semi,
-                            exact_paren,
-                            fetch_limit
-                        ],
-                        map_dict_row,
-                    ) {
-                        for r in rows.flatten() {
-                            if seen_ids.insert(r.id.clone()) {
-                                results.push(r);
-                                if results.len() as i32 >= fetch_limit {
-                                    break;
-                                }
-                            }
+                let mut stmt = self.conn.prepare(&fts_sql)?;
+                let fts_hits: Vec<DictEntry> = match stmt.query_map(
+                    params![
+                        fts_q,
+                        q_norm,
+                        pre_norm,
+                        exact_semi,
+                        exact_paren,
+                        fetch_limit
+                    ],
+                    map_dict_row,
+                ) {
+                    Ok(rows) => rows.collect::<Result<Vec<_>, _>>()?,
+                    Err(_) => Vec::new(),
+                };
+                for r in fts_hits {
+                    if seen_ids.insert(r.id.clone()) {
+                        results.push(r);
+                        if results.len() as i32 >= fetch_limit {
+                            break;
                         }
                     }
                 }
@@ -542,7 +544,8 @@ impl Database {
                 params![like_raw, like_hira, like_norm, need * 2],
                 map_dict_row,
             )?;
-            for r in rows.flatten() {
+            for row in rows {
+                let r = row?;
                 if seen_ids.insert(r.id.clone()) {
                     results.push(r);
                     if results.len() as i32 >= fetch_limit {
@@ -949,11 +952,14 @@ impl Database {
 
     pub fn explain_query_plan_dict_prefix(&self, q: &str) -> Vec<String> {
         let hi = next_prefix_bound(q).unwrap_or_else(|| format!("{}\u{10FFFF}", q));
+        let rh = romaji::romaji_to_hiragana(q);
+        let rh_q = if rh.is_empty() { q } else { rh.as_str() };
+        let rh_hi = next_prefix_bound(rh_q).unwrap_or_else(|| format!("{}\u{10FFFF}", rh_q));
         let mut out = Vec::new();
         if let Ok(mut stmt) = self.conn.prepare(
-            "EXPLAIN QUERY PLAN SELECT id FROM dict_entries WHERE (kanji >= ?1 AND kanji < ?2) OR (hiragana_folded >= ?1 AND hiragana_folded < ?2) OR (romaji_norm >= ?1 AND romaji_norm < ?2) LIMIT 20",
+            "EXPLAIN QUERY PLAN SELECT id FROM dict_entries WHERE (kanji >= ?1 AND kanji < ?2) OR (hiragana_folded >= ?1 AND hiragana_folded < ?2) OR (hiragana_folded >= ?3 AND hiragana_folded < ?4) OR (romaji_norm >= ?1 AND romaji_norm < ?2) LIMIT 20",
         ) {
-            if let Ok(rows) = stmt.query_map(params![q, hi], |r| r.get::<_, String>(3)) {
+            if let Ok(rows) = stmt.query_map(params![q, hi, rh_q, rh_hi], |r| r.get::<_, String>(3)) {
                 for r in rows.flatten() {
                     out.push(r);
                 }
@@ -978,21 +984,30 @@ impl Database {
     }
 }
 
-fn build_dict_fts_query(q_raw: &str, _q_hira: &str, q_norm: &str, q_romaji: &str) -> String {
+fn build_dict_fts_query(q_raw: &str, q_hira: &str, q_norm: &str, q_romaji: &str) -> String {
     let kanji_tokens: Vec<String> = q_raw
         .chars()
         .filter(|c| is_kanji_char(*c))
-        .map(|c| c.to_string())
+        .map(|c| format!("kanji_chars:{c}"))
         .collect();
-    if !kanji_tokens.is_empty() && kanji_tokens.len() == q_raw.chars().count() {
-        return kanji_tokens
-            .iter()
-            .map(|c| format!("kanji_chars:{c}"))
-            .collect::<Vec<_>>()
-            .join(" ");
+    if !kanji_tokens.is_empty() {
+        let mut all_terms = kanji_tokens;
+        // Preserve ASCII search terms for mixed kanji+latin queries (e.g. "日本 visa").
+        for word in q_norm.split_whitespace() {
+            let ascii: String = word.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+            if !ascii.is_empty() {
+                all_terms.push(format!("{ascii}*"));
+            }
+        }
+        return all_terms.join(" ");
     }
 
-    let mut terms: Vec<String> = q_norm
+    let source = if q_hira != q_raw && !q_hira.is_empty() {
+        q_hira
+    } else {
+        q_norm
+    };
+    let mut terms: Vec<String> = source
         .split_whitespace()
         .map(|w| {
             w.chars()

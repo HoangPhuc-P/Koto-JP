@@ -69,7 +69,7 @@ struct MainTabView: View {
             Text("Đang chuẩn bị dữ liệu KotoJP...")
                 .font(.headline)
                 .foregroundStyle(palette.textPrimary)
-            Text("Từ điển 23.000 mục · 7.115 từ N5–N1 · 2.136 Hán tự · 150 ngữ pháp ngoại tuyến")
+            Text("Từ điển 23.000 mục · 7.115 từ N5–N1 · 2.136 Hán tự · 450 ngữ pháp ngoại tuyến")
                 .font(.caption)
                 .foregroundStyle(palette.textMuted)
                 .multilineTextAlignment(.center)

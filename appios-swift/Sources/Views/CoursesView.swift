@@ -301,7 +301,7 @@ struct CoursesView: View {
                                 vm.grammarLevelFilter = lvl
                                 Task { await vm.searchGrammarNow() }
                             } label: {
-                                Text(lvl == "ALL" ? "Tất cả (\(vm.grammarEntries.count))" : lvl)
+                                Text(lvl == "ALL" ? "Tất cả (\(vm.grammarTotalCount))" : lvl)
                                     .font(.caption2.weight(.bold))
                                     .foregroundStyle(active ? palette.onPrimary : palette.textSecondary)
                                     .padding(.horizontal, 11)
@@ -667,6 +667,11 @@ private struct ReadingSelection: Identifiable {
     let id: String
 }
 
+private struct QuickLookupSelection: Identifiable {
+    let query: String
+    var id: String { query }
+}
+
 private struct LessonWordsSheetView: View {
     let lesson: Int32
     let title: String
@@ -941,6 +946,7 @@ private struct GrammarSrsSheetView: View {
     @State private var reviewed = 0
     @State private var cardShownAt = Date()
     @State private var loading = true
+    @State private var isSubmitting = false
 
     var body: some View {
         let palette = KotoPalette.forScheme(colorScheme)
@@ -1079,13 +1085,17 @@ private struct GrammarSrsSheetView: View {
         _ grammarId: String
     ) -> some View {
         Button {
+            guard !isSubmitting, index < deck.count else { return }
+            isSubmitting = true
+            let currentCard = deck[index]
             Task {
+                defer { isSubmitting = false }
                 let elapsed = max(200, Int64(Date().timeIntervalSince(cardShownAt) * 1000))
                 await vm.submitGrammarReview(grammarId: grammarId, rating: rating, durationMs: elapsed)
                 reviewed += 1
                 if rating == .again && deck.count > 1 {
                     let reinsert = min(deck.count, index + 3)
-                    deck.insert(deck[index], at: reinsert)
+                    deck.insert(currentCard, at: reinsert)
                 }
                 index += 1
                 isFlipped = false
@@ -1139,6 +1149,7 @@ private struct ReadingDetailSheetView: View {
     @State private var showTranslation = false
     @State private var answers: [Int: Int] = [:]
     @State private var submitted = false
+    @State private var quickLookupTarget: QuickLookupSelection?
 
     var body: some View {
         let palette = KotoPalette.forScheme(colorScheme)
@@ -1154,9 +1165,11 @@ private struct ReadingDetailSheetView: View {
                             HStack {
                                 JlptBadge(level: d.level)
                                 Spacer()
-                                Toggle("Furigana", isOn: $showFurigana)
-                                    .toggleStyle(.button)
-                                    .controlSize(.small)
+                                if !d.passageFurigana.isEmpty {
+                                    Toggle("Furigana", isOn: $showFurigana)
+                                        .toggleStyle(.button)
+                                        .controlSize(.small)
+                                }
                                 Toggle("Dịch nghĩa", isOn: $showTranslation)
                                     .toggleStyle(.button)
                                     .controlSize(.small)
@@ -1207,8 +1220,7 @@ private struct ReadingDetailSheetView: View {
                                     WrappingFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
                                         ForEach(d.keyVocab, id: \.self) { word in
                                             Button {
-                                                vm.quickLookupQuery = word
-                                                vm.quickLookupSheetPresented = true
+                                                quickLookupTarget = QuickLookupSelection(query: word)
                                             } label: {
                                                 Text(word)
                                                     .font(.caption.weight(.semibold))
@@ -1341,6 +1353,10 @@ private struct ReadingDetailSheetView: View {
             .task {
                 detail = await vm.fetchReadingPassageDetail(id: readingId)
                 loading = false
+            }
+            .sheet(item: $quickLookupTarget) { target in
+                QuickLookupSheetView(initialQuery: target.query)
+                    .environmentObject(vm)
             }
         }
     }

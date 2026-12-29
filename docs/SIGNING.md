@@ -37,8 +37,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\sign-windows.ps1 `
   -PfxPath "C:\secure\kotojp-codesign.pfx" `
   -PfxPassword "<your-password>"
 
-# Build Inno Setup installer
-iscc /DAppVersion=4.2.0 /DSourceExe=..\..\dist\KotoJP.exe /DOutputDir=..\..\dist packaging\windows\KotoJP.iss
+# Build Inno Setup installer (extract KotoJP/HuongDanSuDung.txt from the portable ZIP first)
+iscc /DAppVersion=4.2.0 /DSourceExe=..\..\dist\KotoJP.exe /DGuideFile=..\..\dist\HuongDanSuDung.txt /DOutputDir=..\..\dist packaging\windows\KotoJP.iss
 
 # Sign installer
 powershell -ExecutionPolicy Bypass -File .\scripts\sign-windows.ps1 `

@@ -1,4 +1,5 @@
 import groovy.json.JsonSlurper
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -44,6 +45,17 @@ val embeddedUpdatePublicKey = (System.getenv("KOTOJP_UPDATE_PUBKEY")?.takeIf { i
     ?: releaseConfig["update_public_key_ed25519"]?.toString()
     ?: "").trim()
 
+fun escapeBuildConfigString(value: String): String =
+    value
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+
+val allowUnsignedRelease = (project.findProperty("kotojp.allowUnsignedRelease")?.toString()
+    ?: System.getenv("KOTOJP_ALLOW_UNSIGNED_RELEASE"))
+    ?.equals("true", ignoreCase = true) == true
+
 android {
     namespace = "vn.kotojp.app"
     compileSdk = 35
@@ -52,11 +64,11 @@ android {
         applicationId = "vn.kotojp.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "4.2.0"
+        versionCode = 16
+        versionName = "4.3.0"
 
-        buildConfigField("String", "GITHUB_REPO", "\"$embeddedGithubRepo\"")
-        buildConfigField("String", "UPDATE_PUBLIC_KEY", "\"$embeddedUpdatePublicKey\"")
+        buildConfigField("String", "GITHUB_REPO", "\"${escapeBuildConfigString(embeddedGithubRepo)}\"")
+        buildConfigField("String", "UPDATE_PUBLIC_KEY", "\"${escapeBuildConfigString(embeddedUpdatePublicKey)}\"")
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -87,6 +99,7 @@ android {
         create("sideload") {
             dimension = "distribution"
             buildConfigField("boolean", "ENABLE_SELF_UPDATER", "true")
+            proguardFile("src/sideload/proguard-rules.pro")
         }
     }
 
@@ -114,11 +127,84 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        noCompress += "gzbin"
+    }
+
     sourceSets {
         getByName("main") {
             jniLibs.srcDirs("src/main/jniLibs")
-            assets.srcDirs("../../data")
         }
+    }
+}
+
+// Rename runtime *.json.gz -> *.json.gzbin so AGP's mergeAssets does not auto-gunzip and strip .gz.
+val runtimeAssetPacks = listOf(
+    "vocab_data.json.gz",
+    "dict_core.json.gz",
+    "kanji_joyo.json.gz",
+    "grammar_n5_n1.json.gz",
+    "reading_n5_n1.json.gz"
+)
+val runtimeAssetPackSet = runtimeAssetPacks.toSet()
+
+abstract class CopyRawGzipAssetsTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sourceFiles: ConfigurableFileCollection
+
+    @get:Input
+    abstract val allowedNames: SetProperty<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val allowed = allowedNames.get()
+        val out = outputDir.get().asFile
+        if (out.exists()) {
+            out.deleteRecursively()
+        }
+        out.mkdirs()
+        sourceFiles.files
+            .filter { it.isFile && it.name in allowed }
+            .forEach { src ->
+                val targetName = src.name.removeSuffix(".gz") + ".gzbin"
+                src.copyTo(File(out, targetName), overwrite = true)
+            }
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val taskName = "copyRawGzipAssets${variant.name.replaceFirstChar { it.uppercase() }}"
+        val copyTask = tasks.register<CopyRawGzipAssetsTask>(taskName) {
+            sourceFiles.from(
+                fileTree(rootProject.file("../data")) {
+                    include(runtimeAssetPacks)
+                }
+            )
+            allowedNames.set(runtimeAssetPacks.toSet())
+            outputDir.set(layout.buildDirectory.dir("generated/kotojpAssets/${variant.name}"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            copyTask,
+            CopyRawGzipAssetsTask::outputDir
+        )
+    }
+}
+
+gradle.taskGraph.whenReady {
+    val isReleaseArtifactTask = allTasks.any { task ->
+        task.project == project &&
+            Regex("""^(assemble|bundle).*Release$""").matches(task.name)
+    }
+    if (isReleaseArtifactTask && !hasReleaseSigning && !allowUnsignedRelease) {
+        throw GradleException(
+            "Release signing config is missing. Configure keystore.properties / ANDROID_KEYSTORE_* env vars, " +
+                "or pass -Pkotojp.allowUnsignedRelease=true for an explicitly unsigned build."
+        )
     }
 }
 
@@ -155,8 +241,9 @@ dependencies {
     implementation("androidx.camera:camera-view:$cameraxVersion")
     implementation("com.google.zxing:core:3.5.3")
 
+    "sideloadImplementation"("net.i2p.crypto:eddsa:0.3.0")
+
     // UniFFI Kotlin runtime dependency (JNA AAR)
-    implementation("net.i2p.crypto:eddsa:0.3.0")
     implementation("net.java.dev.jna:jna:5.15.0@aar")
 
     testImplementation("junit:junit:4.13.2")

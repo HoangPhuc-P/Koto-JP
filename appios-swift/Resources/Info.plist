@@ -24,8 +24,9 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
-	<key>UIFileSharingEnabled</key>
-	<true/>
+	<!-- TODO: Confirm export compliance exemption in App Store Connect (uses HTTPS/standard OS TLS + optional backup AES-256-GCM). -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>KotoJP cần quyền máy ảnh để quét mã QR đồng bộ tiến độ học với máy tính trong cùng mạng Wi-Fi.</string>
 	<key>NSLocalNetworkUsageDescription</key>

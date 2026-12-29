@@ -422,6 +422,10 @@ fn replace_conjugated_span(sentence: &str, byte_start: usize, stem_len: usize) -
         let mut stripped = false;
         for &p in TRAILING_PARTICLES {
             if let Some(prefix) = okuri.strip_suffix(p) {
+                // Never strip `で` from godan te-forms like `読んで` or `泳いで`.
+                if p == "で" && (prefix.ends_with('ん') || prefix.ends_with('い')) {
+                    continue;
+                }
                 // Keep at least 1 char of conjugation if we only matched a 1-char stem.
                 if !prefix.is_empty() {
                     okuri = prefix;
@@ -679,10 +683,18 @@ pub fn make_fill_blank_sentence(target: &VocabEntry) -> Option<String> {
     // (a) Exact kanji (or cleaned variant) match
     for kv in &kanji_variants {
         if sentence.contains(kv.as_str()) {
-            // If variant ended in `する` stripped (e.g. `勉強`) and followed by `します`/`した`, blank full span
-            if kv != &target.kanji && target.kanji.ends_with("する") {
+            // Only extend over a conjugated suru tail when `kv` is actually the stem of a
+            // `〜する` form (not an unrelated `/`-split or parenthetical-stripped word).
+            let is_suru_stem = kanji_variants.iter().any(|cand| {
+                cand.strip_suffix("する") == Some(kv.as_str())
+                    && !cand.contains(['/', '／', '・', '（', '('])
+            });
+            if is_suru_stem {
                 if let Some(pos) = sentence.find(kv.as_str()) {
-                    return Some(replace_conjugated_span(sentence, pos, kv.len()));
+                    let after = &sentence[pos + kv.len()..];
+                    if ["し", "す", "さ", "せ"].iter().any(|p| after.starts_with(p)) {
+                        return Some(replace_conjugated_span(sentence, pos, kv.len()));
+                    }
                 }
             }
             return Some(sentence.replacen(kv.as_str(), "（＿＿＿）", 1));

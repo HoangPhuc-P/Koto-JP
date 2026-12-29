@@ -1,3 +1,4 @@
+# Pin GitHub Actions to full commit SHAs via Dependabot before production signing.
 name: Release
 
 on:
@@ -41,16 +42,19 @@ jobs:
           HAS_ANDROID_KS_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
           HAS_ANDROID_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' }}
           HAS_ANDROID_KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD != '' }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            python scripts/bump-version.py --check --tag "${{ github.ref_name }}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            python scripts/bump-version.py --check --tag "$GITHUB_REF_NAME"
             IS_TAG="true"
           else
             python scripts/bump-version.py --check
             IS_TAG="false"
           fi
 
-          if [ "$IS_TAG" = "true" ] || [ "${{ inputs.dry_run }}" != "true" ]; then
+          if [ "$IS_TAG" = "true" ] || [ "$DRY_RUN" != "true" ]; then
             for v in HAS_UPDATE_KEY HAS_ANDROID_KS HAS_ANDROID_KS_PW HAS_ANDROID_ALIAS HAS_ANDROID_KEY_PW; do
               if [ "${!v}" != "true" ]; then
                 echo "ERROR: Required release secret for $v is not configured."
@@ -104,29 +108,45 @@ jobs:
         run: |
           if (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_BASE64)) {
             $pfxPath = "$env:RUNNER_TEMP\codesign.pfx"
-            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_BASE64.Trim()))
-            powershell -ExecutionPolicy Bypass -File .\scripts\sign-windows.ps1 `
-              -TargetExe "dist\KotoJP.exe" `
-              -PfxPath $pfxPath `
-              -PfxPassword $env:WINDOWS_CERTIFICATE_PASSWORD
-            Remove-Item -Force $pfxPath
+            try {
+              [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_BASE64.Trim()))
+              powershell -ExecutionPolicy Bypass -File .\scripts\sign-windows.ps1 `
+                -TargetExe "dist\KotoJP.exe" `
+                -PfxPath $pfxPath `
+                -PfxPassword $env:WINDOWS_CERTIFICATE_PASSWORD
+            } finally {
+              if (Test-Path $pfxPath) { Remove-Item -Force $pfxPath }
+            }
           } else {
             Write-Host "Skipping Windows Authenticode signing (WINDOWS_CERTIFICATE_BASE64 not configured)."
           }
       - name: Package portable Windows ZIP bundle
+        env:
+          RELEASE_VERSION: ${{ needs.validate-release.outputs.version }}
         run: |
           python scripts/package-windows-zip.py `
             --exe dist/KotoJP.exe `
             --out dist/KotoJP-windows-x64.zip `
-            --version "${{ needs.validate-release.outputs.version }}"
+            --version "$env:RELEASE_VERSION"
       - name: Install Inno Setup & build Windows installer
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.validate-release.outputs.version }}
         run: |
-          choco install innosetup --yes --no-progress
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path "dist\KotoJP-windows-x64.zip").Path)
+          try {
+            $entry = $zip.GetEntry("KotoJP/HuongDanSuDung.txt")
+            if (-not $entry) { throw "HuongDanSuDung.txt missing from KotoJP-windows-x64.zip." }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path (Resolve-Path "dist").Path "HuongDanSuDung.txt"), $true)
+          } finally {
+            $zip.Dispose()
+          }
+          choco install innosetup --version 6.3.3 --yes --no-progress
           $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
           if (-not (Test-Path $iscc)) { throw "ISCC.exe not found after installing Inno Setup." }
-          & $iscc "/DAppVersion=${{ needs.validate-release.outputs.version }}" "/DSourceExe=..\..\dist\KotoJP.exe" "/DOutputDir=..\..\dist" "packaging\windows\KotoJP.iss"
+          & $iscc "/DAppVersion=$env:RELEASE_VERSION" "/DSourceExe=..\..\dist\KotoJP.exe" "/DGuideFile=..\..\dist\HuongDanSuDung.txt" "/DOutputDir=..\..\dist" "packaging\windows\KotoJP.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Sign & verify Windows installer (when configured)
         shell: pwsh
@@ -136,15 +156,23 @@ jobs:
         run: |
           if (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_BASE64)) {
             $pfxPath = "$env:RUNNER_TEMP\codesign-setup.pfx"
-            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_BASE64.Trim()))
-            powershell -ExecutionPolicy Bypass -File .\scripts\sign-windows.ps1 `
-              -TargetExe "dist\KotoJP-windows-x64-setup.exe" `
-              -PfxPath $pfxPath `
-              -PfxPassword $env:WINDOWS_CERTIFICATE_PASSWORD
-            Remove-Item -Force $pfxPath
+            try {
+              [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_BASE64.Trim()))
+              powershell -ExecutionPolicy Bypass -File .\scripts\sign-windows.ps1 `
+                -TargetExe "dist\KotoJP-windows-x64-setup.exe" `
+                -PfxPath $pfxPath `
+                -PfxPassword $env:WINDOWS_CERTIFICATE_PASSWORD
+            } finally {
+              if (Test-Path $pfxPath) { Remove-Item -Force $pfxPath }
+            }
           } else {
             Write-Host "Skipping installer Authenticode signing (WINDOWS_CERTIFICATE_BASE64 not configured)."
           }
+      - name: Cleanup Windows signing secrets
+        if: always()
+        shell: pwsh
+        run: |
+          Remove-Item -Force -ErrorAction SilentlyContinue "$env:RUNNER_TEMP\codesign.pfx", "$env:RUNNER_TEMP\codesign-setup.pfx"
       - uses: actions/upload-artifact@v4
         with:
           name: kotojp-windows-x64
@@ -180,13 +208,15 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          RELEASE_VERSION: ${{ needs.validate-release.outputs.version }}
+          ANDROID_CODE: ${{ needs.validate-release.outputs.android_code }}
         run: |
           mkdir -p dist
           bash scripts/package-macos-dmg.sh \
             --bin target/release/kotojp-desktop \
             --out dist/KotoJP-macos.dmg \
-            --version "${{ needs.validate-release.outputs.version }}" \
-            --build "${{ needs.validate-release.outputs.android_code }}"
+            --version "$RELEASE_VERSION" \
+            --build "$ANDROID_CODE"
       - uses: actions/upload-artifact@v4
         with:
           name: kotojp-macos-dmg
@@ -211,7 +241,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Install cargo-ndk & build libkotojp_core.so
         run: |
-          cargo install cargo-ndk --locked
+          cargo install cargo-ndk --version 4.1.2 --locked
           cargo ndk -t arm64-v8a -t x86_64 -o appandroid-kt/app/src/main/jniLibs build -p kotojp-core --release
       - name: Decode Android release keystore
         env:
@@ -246,7 +276,7 @@ jobs:
             exit 1
           fi
           echo "[OK] playRelease manifest contains zero REQUEST_INSTALL_PACKAGES."
-      - name: Verify APK signature & stage artifacts
+      - name: Verify APK & AAB signatures & stage artifacts
         env:
           HAS_ANDROID_KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         run: |
@@ -260,11 +290,17 @@ jobs:
               exit 1
             fi
             "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
+            JARSIGNER_OUT=$(jarsigner -verify -certs "$AAB_PATH")
+            echo "$JARSIGNER_OUT"
+            echo "$JARSIGNER_OUT" | grep -q "jar verified." || (echo "ERROR: AAB signature verification failed for $AAB_PATH" && exit 1)
           else
             APK_PATH="appandroid-kt/app/build/outputs/apk/sideload/release/app-sideload-release-unsigned.apk"
           fi
           cp "$APK_PATH" dist/KotoJP-android.apk
           cp "$AAB_PATH" dist/KotoJP-android.aab
+      - name: Cleanup Android release keystore
+        if: always()
+        run: rm -f appandroid-kt/keystore/kotojp-release.jks
       - uses: actions/upload-artifact@v4
         with:
           name: kotojp-android-release
@@ -302,20 +338,28 @@ jobs:
           mkdir -p dist
           if [ -n "$IOS_CERT_BASE64" ] && [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_CONTENT_BASE64" ]; then
             echo "Signed TestFlight build configured; invoking Fastlane beta lane..."
-            gem install fastlane --no-document
+            gem install fastlane --version 2.243.0 --no-document
             WORK_TMP="$(mktemp -d)"
             KEYCHAIN="${WORK_TMP}/ios-signing.keychain-db"
             KEYCHAIN_PW="$(openssl rand -base64 24)"
-            trap 'security delete-keychain "$KEYCHAIN" >/dev/null 2>&1 || true; rm -rf "$WORK_TMP"' EXIT
+            trap 'security delete-keychain "$KEYCHAIN" >/dev/null 2>&1 || true; rm -rf "$WORK_TMP"; rm -f ~/Library/MobileDevice/Provisioning\ Profiles/kotojp.mobileprovision ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles/kotojp.mobileprovision' EXIT
             printf '%s' "$IOS_CERT_BASE64" | tr -d '\r\n ' | base64 --decode > "${WORK_TMP}/ios.p12"
             security create-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN"
             security unlock-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN"
             security import "${WORK_TMP}/ios.p12" -P "$IOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PW" "$KEYCHAIN" >/dev/null
-            security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+            USER_KEYCHAINS=()
+            while IFS= read -r kc; do
+              kc="${kc#"${kc%%[![:space:]]*}"}"
+              kc="${kc%"${kc##*[![:space:]]}"}"
+              kc="${kc#\"}"; kc="${kc%\"}"
+              [[ -n "$kc" ]] && USER_KEYCHAINS+=("$kc")
+            done < <(security list-keychains -d user)
+            security list-keychains -d user -s "$KEYCHAIN" ${USER_KEYCHAINS[@]+"${USER_KEYCHAINS[@]}"}
             if [ -n "$IOS_PROVISIONING_PROFILE_BASE64" ]; then
-              mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+              mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles
               printf '%s' "$IOS_PROVISIONING_PROFILE_BASE64" | tr -d '\r\n ' | base64 --decode > ~/Library/MobileDevice/Provisioning\ Profiles/kotojp.mobileprovision
+              cp ~/Library/MobileDevice/Provisioning\ Profiles/kotojp.mobileprovision ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles/kotojp.mobileprovision
             fi
             (cd appios-swift && fastlane beta)
           else
@@ -335,6 +379,10 @@ jobs:
             cp -R "$APP_PATH" "${RUNNER_TEMP}/ipa/Payload/"
             (cd "${RUNNER_TEMP}/ipa" && zip -r "${GITHUB_WORKSPACE}/dist/KotoJP-ios-unsigned.ipa" Payload)
           fi
+      - name: Cleanup iOS provisioning profile
+        if: always()
+        run: |
+          rm -f ~/Library/MobileDevice/Provisioning\ Profiles/kotojp.mobileprovision ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles/kotojp.mobileprovision
       - uses: actions/upload-artifact@v4
         with:
           name: kotojp-ios-ipa
@@ -358,6 +406,24 @@ jobs:
           python-version: "3.12"
       - name: Install cryptography
         run: python -m pip install --no-cache-dir -r scripts/requirements-dev.txt
+      - name: Check macOS & iOS build results
+        env:
+          BUILD_MACOS_RESULT: ${{ needs.build-macos.result }}
+          BUILD_IOS_RESULT: ${{ needs.build-ios.result }}
+          IS_TAG_RELEASE: ${{ needs.validate-release.outputs.is_tag_release }}
+        run: |
+          for pair in "build-macos:$BUILD_MACOS_RESULT" "build-ios:$BUILD_IOS_RESULT"; do
+            job="${pair%%:*}"
+            res="${pair#*:}"
+            if [ "$res" != "success" ]; then
+              if [ "$res" = "cancelled" ]; then
+                echo "::warning::$job was cancelled (likely macOS runner queue timeout); continuing release publish for available platforms."
+              else
+                echo "::error::$job finished with result=$res"
+                echo "::warning::Publishing available platform artifacts despite $job result=$res; inspect $job logs before announcing Apple builds."
+              fi
+            fi
+          done
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -393,6 +459,11 @@ jobs:
       - name: Sign release manifest & SHA256SUMS (when UPDATE_SIGNING_PRIVATE_KEY is configured)
         env:
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
+          GITHUB_REPO: ${{ github.repository }}
+          RELEASE_VERSION: ${{ needs.validate-release.outputs.version }}
+          RELEASE_TAG: ${{ needs.validate-release.outputs.tag }}
+          ANDROID_CODE: ${{ needs.validate-release.outputs.android_code }}
+          IS_TAG_RELEASE: ${{ needs.validate-release.outputs.is_tag_release }}
         run: |
           if [ -n "$UPDATE_SIGNING_PRIVATE_KEY" ]; then
             EXTRA_ARGS=()
@@ -400,10 +471,10 @@ jobs:
             [ -f release-dist/KotoJP-macos.dmg ] && EXTRA_ARGS+=(--macos-dmg release-dist/KotoJP-macos.dmg)
             [ -f release-dist/KotoJP-ios.ipa ] && EXTRA_ARGS+=(--ios-ipa release-dist/KotoJP-ios.ipa)
             python scripts/sign-release-manifest.py sign \
-              --repo "${{ github.repository }}" \
-              --version "${{ needs.validate-release.outputs.version }}" \
-              --tag "${{ needs.validate-release.outputs.tag }}" \
-              --android-version-code "${{ needs.validate-release.outputs.android_code }}" \
+              --repo "$GITHUB_REPO" \
+              --version "$RELEASE_VERSION" \
+              --tag "$RELEASE_TAG" \
+              --android-version-code "$ANDROID_CODE" \
               --windows-file release-dist/KotoJP-windows-x64.zip \
               --android-file release-dist/KotoJP-android.apk \
               "${EXTRA_ARGS[@]}" \
@@ -418,7 +489,7 @@ jobs:
               --sig release-meta/SHA256SUMS.txt.sig \
               --config release.config.json
           else
-            if [ "${{ needs.validate-release.outputs.is_tag_release }}" = "true" ]; then
+            if [ "$IS_TAG_RELEASE" = "true" ]; then
               echo "ERROR: UPDATE_SIGNING_PRIVATE_KEY is required for tagged releases."
               exit 1
             fi

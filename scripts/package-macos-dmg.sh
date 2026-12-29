@@ -64,12 +64,12 @@ if [[ -z "$VERSION" || -z "$BUILD_NUMBER" ]]; then
     read -r CFG_VER CFG_BUILD < <(python3 -c '
 import json, sys
 cfg = json.load(open(sys.argv[1], encoding="utf-8"))
-print(cfg.get("version", "4.2.0"), cfg.get("android_version_code", 15))
+print(cfg.get("version", "4.3.0"), cfg.get("android_version_code", 15))
 ' "$CFG_JSON")
     VERSION="${VERSION:-$CFG_VER}"
     BUILD_NUMBER="${BUILD_NUMBER:-$CFG_BUILD}"
   else
-    VERSION="${VERSION:-4.2.0}"
+    VERSION="${VERSION:-4.3.0}"
     BUILD_NUMBER="${BUILD_NUMBER:-15}"
   fi
 fi
@@ -79,6 +79,10 @@ KEYCHAIN_PATH=""
 cleanup() {
   if [[ -n "$KEYCHAIN_PATH" && -f "$KEYCHAIN_PATH" ]]; then
     security delete-keychain "$KEYCHAIN_PATH" >/dev/null 2>&1 || true
+  fi
+  rm -f "${WORK_DIR}/kotojp.mobileprovision"
+  if [[ "${CI:-}" == "true" ]]; then
+    rm -f "${HOME}/Library/MobileDevice/Provisioning Profiles/kotojp.mobileprovision" 2>/dev/null || true
   fi
   rm -rf "$WORK_DIR"
 }
@@ -160,7 +164,14 @@ if [[ -n "${MACOS_CERT_BASE64:-}" && -n "${MACOS_CERT_PASSWORD:-}" ]]; then
   security unlock-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN_PATH"
   security import "$CERT_PATH" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PW" "$KEYCHAIN_PATH" >/dev/null
-  security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
+  USER_KEYCHAINS=()
+  while IFS= read -r kc; do
+    kc="${kc#"${kc%%[![:space:]]*}"}"
+    kc="${kc%"${kc##*[![:space:]]}"}"
+    kc="${kc#\"}"; kc="${kc%\"}"
+    [[ -n "$kc" ]] && USER_KEYCHAINS+=("$kc")
+  done < <(security list-keychains -d user)
+  security list-keychains -d user -s "$KEYCHAIN_PATH" ${USER_KEYCHAINS[@]+"${USER_KEYCHAINS[@]}"}
 
   SIGN_IDENTITY="${MACOS_SIGN_IDENTITY:-}"
   if [[ -z "$SIGN_IDENTITY" ]]; then
@@ -168,17 +179,20 @@ if [[ -n "${MACOS_CERT_BASE64:-}" && -n "${MACOS_CERT_PASSWORD:-}" ]]; then
   fi
 
   if [[ -n "$SIGN_IDENTITY" ]]; then
-    codesign --force --deep --options runtime --timestamp \
+    codesign --force --options runtime --timestamp \
+      --sign "$SIGN_IDENTITY" "${MACOS_DIR}/${APP_NAME}"
+    codesign --force --options runtime --timestamp \
       --sign "$SIGN_IDENTITY" "$APP_DIR"
-    codesign --verify --deep --strict --verbose=2 "$APP_DIR"
+    codesign --verify --strict --verbose=2 "$APP_DIR"
     echo "[OK] Signed ${APP_NAME}.app with: ${SIGN_IDENTITY}"
   else
     echo "ERROR: MACOS_CERT_BASE64 provided but no Developer ID Application identity found." >&2
     exit 1
   fi
 else
-  # Ad-hoc sign so Apple Silicon Gatekeeper/runtime executes cleanly in local/CI builds.
-  codesign --force --deep --sign - "$APP_DIR"
+  # Ad-hoc sign inside-out (avoid deprecated --deep) so Apple Silicon runs cleanly.
+  codesign --force --sign - "${MACOS_DIR}/${APP_NAME}"
+  codesign --force --sign - "$APP_DIR"
   echo "[INFO] Ad-hoc signed ${APP_NAME}.app (MACOS_CERT_BASE64 not configured)."
 fi
 

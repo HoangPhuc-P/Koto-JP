@@ -184,7 +184,7 @@ impl PlatformBridge for MacOsPlatformBridge {
         else {
             return Ok(None);
         };
-        let content = std::fs::read_to_string(&path)
+        let content = crate::read_file_bounded_utf8(&path, crate::MAX_BACKUP_FILE_BYTES)
             .map_err(|e| format!("Không thể đọc tệp sao lưu: {}", e))?;
         let name = path
             .file_name()

@@ -105,12 +105,14 @@ fun DictionaryScreen(
     var levelFilter by rememberSaveable { mutableStateOf(if (initialLesson > 0) "" else state.activeDictLevelFilter) }
     var resultLimit by rememberSaveable { mutableIntStateOf(100) }
     var selectedEntry by remember { mutableStateOf<DictEntry?>(null) }
+    var lastHandledNavNonce by rememberSaveable { mutableIntStateOf(0) }
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
     val kotoColors = LocalKotoColors.current
 
     LaunchedEffect(navNonce) {
-        if (navNonce > 0) {
+        if (navNonce > lastHandledNavNonce) {
+            lastHandledNavNonce = navNonce
             query = initialQuery
             sourceFilter = if (initialLesson > 0) 1 else 0
             lessonFilter = initialLesson
@@ -612,7 +614,6 @@ private fun PitchAccentRow(reading: String, downstep: Int) {
                             modifier = Modifier
                                 .width(18.dp)
                                 .height(if (isHigh) 2.5.dp else 1.5.dp)
-                                .padding(bottom = if (isHigh) 0.dp else 0.dp)
                                 .background(if (isHigh) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant)
                         )
                         if (hasDrop) {

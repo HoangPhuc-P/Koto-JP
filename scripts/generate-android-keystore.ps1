@@ -39,10 +39,19 @@ if (-not $Keytool) {
     Write-Error "keytool not found on PATH, JAVA_HOME, or Android OpenJDK."
 }
 
+$alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz0123456789"
+$limit = [int](256 - (256 % $alphabet.Length))
 $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-$bytes = New-Object byte[] 24
-$rng.GetBytes($bytes)
-$Password = [Convert]::ToBase64String($bytes) -replace '[+/=]', 'x'
+$buf = New-Object byte[] 1
+$chars = New-Object System.Collections.Generic.List[char]
+while ($chars.Count -lt 32) {
+    $rng.GetBytes($buf)
+    if ($buf[0] -lt $limit) {
+        $chars.Add($alphabet[$buf[0] % $alphabet.Length])
+    }
+}
+$rng.Dispose()
+$Password = -join $chars
 
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $KeystorePath) | Out-Null
 

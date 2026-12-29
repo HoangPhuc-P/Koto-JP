@@ -13,6 +13,7 @@ pub struct TtsRequest {
 #[derive(Clone, Default)]
 pub struct MacOsTtsHandle {
     tx: Arc<Mutex<Option<mpsc::Sender<TtsRequest>>>>,
+    worker: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
     active_child: Arc<Mutex<Option<Child>>>,
     shutting_down: Arc<AtomicBool>,
 }
@@ -71,18 +72,23 @@ impl MacOsTtsHandle {
                 let active_child = Arc::clone(&self.active_child);
                 let ev_tx_c = ev_tx.clone();
                 let sig_tx_c = sig_tx.clone();
-                if std::thread::Builder::new()
+                match std::thread::Builder::new()
                     .name("kotojp-macos-tts".into())
                     .spawn(move || {
                         tts_worker_loop(rx, shutting_down, active_child, ev_tx_c, sig_tx_c)
-                    })
-                    .is_err()
-                {
-                    let _ = ev_tx.send(PlatformEvent::TtsNotice(
-                        "Không thể khởi tạo luồng phát âm thanh.".into(),
-                    ));
-                    let _ = sig_tx.try_send(());
-                    return;
+                    }) {
+                    Ok(handle) => {
+                        if let Ok(mut wg) = self.worker.lock() {
+                            *wg = Some(handle);
+                        }
+                    }
+                    Err(_) => {
+                        let _ = ev_tx.send(PlatformEvent::TtsNotice(
+                            "Không thể khởi tạo luồng phát âm thanh.".into(),
+                        ));
+                        let _ = sig_tx.try_send(());
+                        return;
+                    }
                 }
                 *guard = Some(tx.clone());
                 tx
@@ -96,10 +102,21 @@ impl MacOsTtsHandle {
 
     pub fn shutdown(&self) {
         self.shutting_down.store(true, Ordering::Release);
+        stop_active_child(&self.active_child);
         if let Ok(mut guard) = self.tx.lock() {
             guard.take();
         }
-        stop_active_child(&self.active_child);
+        if let Ok(mut wg) = self.worker.lock()
+            && let Some(handle) = wg.take()
+        {
+            let deadline = Instant::now() + Duration::from_millis(500);
+            while !handle.is_finished() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if handle.is_finished() {
+                let _ = handle.join();
+            }
+        }
     }
 }
 
@@ -119,6 +136,15 @@ fn stop_active_child(slot: &Arc<Mutex<Option<Child>>>) {
     {
         let _ = child.kill();
         let _ = child.wait();
+    }
+}
+
+fn reap_finished_child(slot: &Arc<Mutex<Option<Child>>>) {
+    if let Ok(mut guard) = slot.lock()
+        && let Some(child) = guard.as_mut()
+        && matches!(child.try_wait(), Ok(Some(_)) | Err(_))
+    {
+        let _ = guard.take();
     }
 }
 
@@ -176,10 +202,22 @@ fn tts_worker_loop(
     let mut cached_voice: Option<String> = detect_preferred_japanese_voice();
     let mut no_ja_until: Option<Instant> = None;
 
-    while let Ok(mut req) = rx.recv() {
+    loop {
+        let mut req = match rx.recv_timeout(Duration::from_millis(500)) {
+            Ok(r) => r,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                reap_finished_child(&active_child);
+                if shutting_down.load(Ordering::Acquire) {
+                    break;
+                }
+                continue;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         while let Ok(newer) = rx.try_recv() {
             req = newer;
         }
+        reap_finished_child(&active_child);
         if shutting_down.load(Ordering::Acquire) {
             break;
         }
@@ -206,31 +244,40 @@ fn tts_worker_loop(
             continue;
         };
 
-        stop_active_child(&active_child);
-        if shutting_down.load(Ordering::Acquire) {
-            break;
-        }
-
         let wpm = if req.rate < 0.85 {
             125u32
         } else {
             ((175.0 * req.rate).round() as u32).clamp(110, 260)
         };
 
-        if let Ok(child) = Command::new("say")
-            .arg("-v")
-            .arg(voice)
-            .arg("-r")
-            .arg(wpm.to_string())
-            .arg("--")
-            .arg(&req.text)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            && let Ok(mut guard) = active_child.lock()
-        {
-            *guard = Some(child);
+        // Hold lock across shutdown check + spawn assignment to eliminate kill/spawn TOCTOU.
+        if let Ok(mut guard) = active_child.lock() {
+            if let Some(mut old) = guard.take() {
+                let _ = old.kill();
+                let _ = old.wait();
+            }
+            if shutting_down.load(Ordering::Acquire) {
+                break;
+            }
+            if let Ok(mut child) = Command::new("say")
+                .arg("-v")
+                .arg(voice)
+                .arg("-r")
+                .arg(wpm.to_string())
+                .arg("--")
+                .arg(&req.text)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                if shutting_down.load(Ordering::Acquire) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break;
+                }
+                *guard = Some(child);
+            }
         }
     }
 

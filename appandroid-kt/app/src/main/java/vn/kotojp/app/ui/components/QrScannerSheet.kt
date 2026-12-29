@@ -298,17 +298,23 @@ private fun CameraQrPreview(
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build()
                         .also { ia ->
+                            val reusableBufRef = java.util.concurrent.atomic.AtomicReference(ByteArray(0))
                             ia.setAnalyzer(executor) { imageProxy ->
                                 try {
                                     if (!disposed.get() && !handled.get()) {
                                         val plane = imageProxy.planes[0]
                                         val buffer = plane.buffer
-                                        val data = ByteArray(buffer.remaining())
-                                        buffer.get(data)
+                                        val needed = buffer.remaining()
+                                        var data = reusableBufRef.get()
+                                        if (data.size < needed) {
+                                            data = ByteArray(needed)
+                                            reusableBufRef.set(data)
+                                        }
+                                        buffer.get(data, 0, needed)
                                         val rowStride = plane.rowStride
                                         val width = imageProxy.width
                                         val height = imageProxy.height
-                                        val dataWidth = if (rowStride >= width && data.size >= rowStride * (height - 1) + width) {
+                                        val dataWidth = if (rowStride >= width && needed >= rowStride * (height - 1) + width) {
                                             rowStride
                                         } else {
                                             width
@@ -350,9 +356,12 @@ private fun CameraQrPreview(
                         }
                     cameraProviderRef.set(provider)
                     analysisRef.set(analysis)
+                    val previousUseCases = boundUseCasesRef.get()
+                    if (previousUseCases != null) {
+                        runCatching { provider.unbind(*previousUseCases) }
+                    }
                     val useCases = arrayOf<UseCase>(preview, analysis)
                     boundUseCasesRef.set(useCases)
-                    provider.unbindAll()
                     provider.bindToLifecycle(
                         lifecycleOwner,
                         CameraSelector.DEFAULT_BACK_CAMERA,

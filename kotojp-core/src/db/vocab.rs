@@ -50,6 +50,11 @@ impl Database {
     pub fn import_vocab_json(&self, json_str: &str) -> Result<i32, KotoJpError> {
         let clean = json_str.trim_start_matches('\u{FEFF}');
         let items: Vec<RawVocab> = serde_json::from_str(clean)?;
+        if items.iter().any(|item| item.lesson <= 0) {
+            return Err(KotoJpError::InvalidInput {
+                msg: "Số bài học trong gói từ vựng phải lớn hơn 0.".into(),
+            });
+        }
         let incoming_ids: HashSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
 
         let _bulk_guard = BulkImportGuard::new(&self.conn);
@@ -74,7 +79,10 @@ impl Database {
                 }
             }
 
-            tx.execute("DELETE FROM vocab_fts", [])?;
+            tx.execute(
+                "DELETE FROM vocab_fts WHERE id NOT IN (SELECT id FROM vocab WHERE lesson = 0)",
+                [],
+            )?;
             let mut stmt = tx.prepare(
                 "INSERT OR REPLACE INTO vocab
                  (id, lesson, lesson_title, kanji, hiragana, romaji, romaji_norm, hanviet, hanviet_norm,
@@ -285,26 +293,27 @@ impl Database {
                   LIMIT ?7",
             );
 
-            if let Ok(mut stmt) = self.conn.prepare(&fts_sql) {
-                if let Ok(rows) = stmt.query_map(
-                    params![
-                        fts_query,
-                        q,
-                        q_hira,
-                        q_romaji,
-                        q_norm,
-                        prefix_norm,
-                        max_rows
-                    ],
-                    map_vocab_row,
-                ) {
-                    for r in rows.flatten() {
-                        if seen.insert(r.id.clone()) {
-                            results.push(r);
-                            if results.len() as i32 >= max_rows {
-                                break;
-                            }
-                        }
+            let mut stmt = self.conn.prepare(&fts_sql)?;
+            let fts_hits: Vec<VocabEntry> = match stmt.query_map(
+                params![
+                    fts_query,
+                    q,
+                    q_hira,
+                    q_romaji,
+                    q_norm,
+                    prefix_norm,
+                    max_rows
+                ],
+                map_vocab_row,
+            ) {
+                Ok(rows) => rows.collect::<Result<Vec<_>, _>>()?,
+                Err(_) => Vec::new(),
+            };
+            for r in fts_hits {
+                if seen.insert(r.id.clone()) {
+                    results.push(r);
+                    if results.len() as i32 >= max_rows {
+                        break;
                     }
                 }
             }
@@ -429,8 +438,8 @@ impl Database {
         let next = if cur == 0 { 1 } else { 0 };
         if next == 1 {
             self.conn.execute(
-                "INSERT INTO srs_cards (vocab_id, state, stability, difficulty, scheduled_days, reps, due_at, last_review, is_mastered, updated_at)
-                 VALUES (?1, 2, 21.0, 5.0, 21, 1, ?2, ?3, 1, ?4)
+                "INSERT INTO srs_cards (vocab_id, state, stability, difficulty, scheduled_days, reps, due_at, last_review, is_mastered, updated_at, mastered_updated_at)
+                 VALUES (?1, 2, 21.0, 5.0, 21, 1, ?2, ?3, 1, ?4, ?4)
                  ON CONFLICT(vocab_id) DO UPDATE SET
                     is_mastered = 1,
                     state = 2,
@@ -438,20 +447,19 @@ impl Database {
                     difficulty = CASE WHEN srs_cards.difficulty <= 0.0 THEN 5.0 ELSE srs_cards.difficulty END,
                     scheduled_days = CASE WHEN srs_cards.scheduled_days < 21 THEN 21 ELSE srs_cards.scheduled_days END,
                     reps = CASE WHEN srs_cards.reps < 1 THEN 1 ELSE srs_cards.reps END,
-                    last_review = ?3,
+                    last_review = CASE WHEN srs_cards.last_review = 0 THEN ?3 ELSE srs_cards.last_review END,
                     due_at = CASE WHEN srs_cards.due_at < ?2 THEN ?2 ELSE srs_cards.due_at END,
-                    updated_at = ?4",
+                    updated_at = ?4,
+                    mastered_updated_at = ?4",
                 params![vocab_id, now_s + 21 * 86_400, now_s, now_m],
             )?;
         } else {
             self.conn.execute(
-                "INSERT INTO srs_cards (vocab_id, state, due_at, is_mastered, updated_at)
-                 VALUES (?1, 0, 0, 0, ?2)
+                "INSERT INTO srs_cards (vocab_id, is_mastered, updated_at, mastered_updated_at)
+                 VALUES (?1, 0, 0, ?2)
                  ON CONFLICT(vocab_id) DO UPDATE SET
                     is_mastered = 0,
-                    state = 0,
-                    due_at = 0,
-                    updated_at = ?2",
+                    mastered_updated_at = excluded.mastered_updated_at",
                 params![vocab_id, now_m],
             )?;
         }

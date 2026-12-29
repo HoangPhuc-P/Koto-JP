@@ -84,6 +84,7 @@ pub fn init_core(data_dir: &Path) -> Result<Arc<KotoJpCore>, String> {
 }
 
 fn write_named_backup_atomic(dir: &str, filename: &str, content: &str) -> Result<String, String> {
+    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let trimmed = dir.trim();
     if trimmed.is_empty() {
         return Err("Chưa chọn thư mục tự động sao lưu.".into());
@@ -92,7 +93,8 @@ fn write_named_backup_atomic(dir: &str, filename: &str, content: &str) -> Result
     std::fs::create_dir_all(&dir_path)
         .map_err(|e| format!("Không thể truy cập thư mục sao lưu: {}", e))?;
     let target = dir_path.join(filename);
-    let tmp = dir_path.join(format!(".{filename}.tmp.{}", std::process::id()));
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir_path.join(format!(".{filename}.tmp.{}.{seq}", std::process::id()));
     std::fs::write(&tmp, content.as_bytes())
         .map_err(|e| format!("Không thể ghi tệp sao lưu tạm: {}", e))?;
     std::fs::rename(&tmp, &target).map_err(|e| {
@@ -107,20 +109,59 @@ pub fn write_auto_backup_atomic(dir: &str, content: &str) -> Result<String, Stri
     write_named_backup_atomic(dir, "kotojp-auto-backup.kotojp", content)
 }
 
+pub const MAX_BACKUP_FILE_BYTES: u64 = 32 * 1024 * 1024;
+const MAGIC_PREFIX_READ_BYTES: usize = 16;
+
+/// Read a UTF-8 file while strictly enforcing a byte cap to prevent unbounded allocations.
+pub fn read_file_bounded_utf8(path: &Path, max_bytes: u64) -> Result<String, String> {
+    use std::io::Read as _;
+
+    let file = std::fs::File::open(path)
+        .map_err(|e| format!("Không thể mở tệp: {e}"))?;
+    let meta_len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    if meta_len > max_bytes {
+        return Err(format!(
+            "Tệp vượt quá giới hạn dung lượng an toàn ({} MB).",
+            max_bytes / (1024 * 1024)
+        ));
+    }
+    let mut buf = Vec::new();
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("Không thể đọc tệp: {e}"))?;
+    if buf.len() as u64 > max_bytes {
+        return Err(format!(
+            "Tệp vượt quá giới hạn dung lượng an toàn ({} MB).",
+            max_bytes / (1024 * 1024)
+        ));
+    }
+    String::from_utf8(buf).map_err(|_| "Tệp không phải định dạng UTF-8 hợp lệ.".to_string())
+}
+
+/// Inspect ONLY the first 16 bytes of a file to detect `KOTOENC1:` or `KOTOENC2:` magic prefixes.
+pub fn has_encrypted_backup_prefix(path: &Path) -> bool {
+    use std::io::Read as _;
+
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut head = [0u8; MAGIC_PREFIX_READ_BYTES];
+    let Ok(n) = file.read(&mut head) else {
+        return false;
+    };
+    let trimmed = head[..n].trim_ascii_start();
+    trimmed.starts_with(b"KOTOENC1:") || trimmed.starts_with(b"KOTOENC2:")
+}
+
 /// Check whether an existing backup file in `dir` is encrypted (`kotojp-auto-backup.kotojp.enc`
-/// or contents starting with `KOTOENC1:`).
+/// or contents starting with `KOTOENC1:` / `KOTOENC2:`).
 pub fn is_auto_backup_folder_encrypted(dir: &str) -> bool {
     let dir_path = PathBuf::from(dir.trim());
     if dir_path.join("kotojp-auto-backup.kotojp.enc").is_file() {
         return true;
     }
     let plain = dir_path.join("kotojp-auto-backup.kotojp");
-    if plain.is_file()
-        && let Ok(head) = std::fs::read_to_string(&plain)
-    {
-        return head.trim_start().starts_with("KOTOENC1:");
-    }
-    false
+    plain.is_file() && has_encrypted_backup_prefix(&plain)
 }
 
 /// True 2-way Cloud folder merge: reads existing remote `.enc` or `.kotojp` file if present,
@@ -143,12 +184,12 @@ pub fn sync_auto_backup_folder(
     let plain_path = dir_path.join("kotojp-auto-backup.kotojp");
     let existing_content = if enc_path.is_file() {
         Some(
-            std::fs::read_to_string(&enc_path)
+            read_file_bounded_utf8(&enc_path, MAX_BACKUP_FILE_BYTES)
                 .map_err(|e| format!("Không thể đọc tệp đồng bộ mã hóa: {e}"))?,
         )
     } else if plain_path.is_file() {
         Some(
-            std::fs::read_to_string(&plain_path)
+            read_file_bounded_utf8(&plain_path, MAX_BACKUP_FILE_BYTES)
                 .map_err(|e| format!("Không thể đọc tệp đồng bộ hiện có: {e}"))?,
         )
     } else {
@@ -166,6 +207,15 @@ pub fn sync_auto_backup_folder(
         "kotojp-auto-backup.kotojp"
     };
     write_named_backup_atomic(trimmed, target_name, &outcome.merged_content)?;
+    if clean_pass.is_some()
+        && plain_path.is_file()
+        && let Err(err) = std::fs::remove_file(&plain_path)
+    {
+        diagnostics::log_event(
+            "sync",
+            &format!("warning: failed to remove plaintext backup after encryption migration: {err}"),
+        );
+    }
     diagnostics::log_event(
         "sync",
         &format!(
@@ -431,6 +481,40 @@ mod tests {
         let p2 = write_auto_backup_atomic(&dir_str, "{\"v\":2}").unwrap();
         assert_eq!(p1, p2);
         assert_eq!(std::fs::read_to_string(&p2).unwrap(), "{\"v\":2}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_kotoenc_magic_prefix_and_bounded_read() {
+        let dir = std::env::temp_dir().join(format!("kotojp_magic_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let enc1 = dir.join("enc1.kotojp");
+        std::fs::write(&enc1, b"KOTOENC1:payloaddata").unwrap();
+        assert!(has_encrypted_backup_prefix(&enc1));
+
+        let enc2 = dir.join("enc2.kotojp");
+        std::fs::write(&enc2, b"  KOTOENC2:payloaddata").unwrap();
+        assert!(has_encrypted_backup_prefix(&enc2));
+
+        // Magic beyond the first 16 bytes must NOT be treated as prefix or cause full read.
+        let late = dir.join("late.kotojp");
+        let mut late_bytes = vec![b' '; 20];
+        late_bytes.extend_from_slice(b"KOTOENC2:payload");
+        std::fs::write(&late, &late_bytes).unwrap();
+        assert!(!has_encrypted_backup_prefix(&late));
+
+        let plain = dir.join("plain.kotojp");
+        std::fs::write(&plain, b"{\"cards\":[]}").unwrap();
+        assert!(!has_encrypted_backup_prefix(&plain));
+
+        // Bounded read rejects files larger than max_bytes.
+        let big = dir.join("big.kotojp");
+        std::fs::write(&big, vec![b'a'; 128]).unwrap();
+        assert!(read_file_bounded_utf8(&big, 64).is_err());
+        assert_eq!(read_file_bounded_utf8(&big, 128).unwrap().len(), 128);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

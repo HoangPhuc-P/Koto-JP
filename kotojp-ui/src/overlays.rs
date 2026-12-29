@@ -34,18 +34,9 @@ pub fn render_overlays(
 fn render_quick_dictionary_modal(
     app: &mut KotoAppView,
     theme: &KotoTheme,
-    window: &mut Window,
+    _window: &mut Window,
     cx: &mut Context<KotoAppView>,
 ) -> AnyElement {
-    if app.state.spotlight_just_opened {
-        app.state.spotlight_just_opened = false;
-        let q = app.state.spotlight_query.clone();
-        app.spotlight_search_input.update(cx, |inp, cx| {
-            inp.set_value(q, window, cx);
-            inp.focus(window, cx);
-        });
-    }
-
     let sel_idx = app.state.spotlight_selected_idx;
 
     // Deinflection banner (e.g. tabenakatta -> 食べる)

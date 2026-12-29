@@ -128,8 +128,11 @@ interface KotoRepository {
     fun close()
 }
 
-class CoreKotoRepository(private val core: KotoJpCore) : KotoRepository {
-    override fun getVocabById(id: String): VocabEntry? = core.getVocabById(id)
+class CoreKotoRepository(private val lease: KotoCoreLease) : KotoRepository {
+    private fun <T> withCore(block: (KotoJpCore) -> T): T =
+        lease.withCore(block)
+
+    override fun getVocabById(id: String): VocabEntry? = withCore { it.getVocabById(id) }
 
     override fun quickLookupFiltered(
         query: String,
@@ -137,7 +140,7 @@ class CoreKotoRepository(private val core: KotoJpCore) : KotoRepository {
         lessonFilter: Int,
         limit: Int,
         offset: Int
-    ): QuickLookupResult = core.quickLookupFiltered(query, sourceFilter, lessonFilter, limit, offset)
+    ): QuickLookupResult = withCore { it.quickLookupFiltered(query, sourceFilter, lessonFilter, limit, offset) }
 
     override fun quickLookupWithLevel(
         query: String,
@@ -146,107 +149,107 @@ class CoreKotoRepository(private val core: KotoJpCore) : KotoRepository {
         jlptLevel: String,
         limit: Int,
         offset: Int
-    ): QuickLookupResult = core.quickLookupWithLevel(query, sourceFilter, lessonFilter, jlptLevel, limit, offset)
+    ): QuickLookupResult = withCore { it.quickLookupWithLevel(query, sourceFilter, lessonFilter, jlptLevel, limit, offset) }
 
-    override fun getDashboardStats(): DashboardStats = core.getDashboardStats()
-    override fun getDailyPlanStatus(): DailyPlanStatus = core.getDailyPlanStatus()
-    override fun getLessonSummaries(): List<LessonSummary> = core.getLessonSummaries()
+    override fun getDashboardStats(): DashboardStats = withCore { it.getDashboardStats() }
+    override fun getDailyPlanStatus(): DailyPlanStatus = withCore { it.getDailyPlanStatus() }
+    override fun getLessonSummaries(): List<LessonSummary> = withCore { it.getLessonSummaries() }
 
     override fun getDueCards(lessonFilter: Int, newLimit: Int, totalLimit: Int): List<VocabEntry> =
-        core.getDueCards(lessonFilter, newLimit, totalLimit)
+        withCore { it.getDueCards(lessonFilter, newLimit, totalLimit) }
 
     override fun getDueCardsByLevel(
         jlptLevel: String,
         lessonFilter: Int,
         newLimit: Int,
         totalLimit: Int
-    ): List<VocabEntry> = core.getDueCardsByLevel(jlptLevel, lessonFilter, newLimit, totalLimit)
+    ): List<VocabEntry> = withCore { it.getDueCardsByLevel(jlptLevel, lessonFilter, newLimit, totalLimit) }
 
     override fun getLessonPracticeCards(lesson: Int, limit: Int): List<VocabEntry> =
-        core.getLessonPracticeCards(lesson, limit)
+        withCore { it.getLessonPracticeCards(lesson, limit) }
 
-    override fun getLeechWords(limit: Int): List<VocabEntry> = core.getLeechWords(limit)
+    override fun getLeechWords(limit: Int): List<VocabEntry> = withCore { it.getLeechWords(limit) }
 
     override fun submitReview(vocabId: String, rating: ReviewRating, durationMs: Long): SrsCardRecord =
-        core.submitReview(vocabId, rating, durationMs)
+        withCore { it.submitReview(vocabId, rating, durationMs) }
 
-    override fun undoLastReview(): String? = core.undoLastReview()
-    override fun canUndoReview(): Boolean = core.canUndoReview()
-    override fun clearReviewUndo() = core.clearReviewUndo()
-    override fun previewCardSchedule(vocabId: String): SchedulePreview = core.previewCardSchedule(vocabId)
+    override fun undoLastReview(): String? = withCore { it.undoLastReview() }
+    override fun canUndoReview(): Boolean = withCore { it.canUndoReview() }
+    override fun clearReviewUndo() = withCore { it.clearReviewUndo() }
+    override fun previewCardSchedule(vocabId: String): SchedulePreview = withCore { it.previewCardSchedule(vocabId) }
 
     override fun submitQuizAnswer(vocabId: String, isCorrect: Boolean, durationMs: Long): SrsCardRecord =
-        core.submitQuizAnswer(vocabId, isCorrect, durationMs)
+        withCore { it.submitQuizAnswer(vocabId, isCorrect, durationMs) }
 
     override fun generateQuiz(lessonFilter: Int, mode: String, count: Int): List<QuizQuestion> =
-        core.generateQuiz(lessonFilter, mode, count)
+        withCore { it.generateQuiz(lessonFilter, mode, count) }
 
     override fun generateQuizByLevel(
         jlptLevel: String,
         lessonFilter: Int,
         mode: String,
         count: Int
-    ): List<QuizQuestion> = core.generateQuizByLevel(jlptLevel, lessonFilter, mode, count)
+    ): List<QuizQuestion> = withCore { it.generateQuizByLevel(jlptLevel, lessonFilter, mode, count) }
 
-    override fun toggleFavorite(vocabId: String): Boolean = core.toggleFavorite(vocabId)
-    override fun toggleMastered(vocabId: String): Boolean = core.toggleMastered(vocabId)
-    override fun mineDictEntryToSrs(dictId: String): VocabEntry = core.mineDictEntryToSrs(dictId)
-    override fun getUserNote(vocabId: String): String = core.getUserNote(vocabId)
-    override fun setUserNote(vocabId: String, note: String) = core.setUserNote(vocabId, note)
-    override fun lookupKanjiBreakdown(text: String): List<KanjiInfo> = core.lookupKanjiBreakdown(text)
+    override fun toggleFavorite(vocabId: String): Boolean = withCore { it.toggleFavorite(vocabId) }
+    override fun toggleMastered(vocabId: String): Boolean = withCore { it.toggleMastered(vocabId) }
+    override fun mineDictEntryToSrs(dictId: String): VocabEntry = withCore { it.mineDictEntryToSrs(dictId) }
+    override fun getUserNote(vocabId: String): String = withCore { it.getUserNote(vocabId) }
+    override fun setUserNote(vocabId: String, note: String) = withCore { it.setUserNote(vocabId, note) }
+    override fun lookupKanjiBreakdown(text: String): List<KanjiInfo> = withCore { it.lookupKanjiBreakdown(text) }
     override fun findKanjiCompounds(kanjiCh: String, limit: Int): List<DictEntry> =
-        core.findKanjiCompounds(kanjiCh, limit)
-    override fun grammarCount(): Int = core.grammarCount()
+        withCore { it.findKanjiCompounds(kanjiCh, limit) }
+    override fun grammarCount(): Int = withCore { it.grammarCount() }
     override fun searchGrammar(query: String, levelFilter: String, limit: Int): List<GrammarEntry> =
-        core.searchGrammar(query, levelFilter, limit)
-    override fun toggleGrammarMastered(grammarId: String): Boolean = core.toggleGrammarMastered(grammarId)
-    override fun listMasteredGrammarIds(): List<String> = core.listMasteredGrammarIds()
+        withCore { it.searchGrammar(query, levelFilter, limit) }
+    override fun toggleGrammarMastered(grammarId: String): Boolean = withCore { it.toggleGrammarMastered(grammarId) }
+    override fun listMasteredGrammarIds(): List<String> = withCore { it.listMasteredGrammarIds() }
     override fun generateGrammarQuiz(jlptLevel: String, count: Int): List<QuizQuestion> =
-        core.generateGrammarQuiz(jlptLevel, count)
+        withCore { it.generateGrammarQuiz(jlptLevel, count) }
     override fun generateGrammarQuizByMode(jlptLevel: String, mode: String, count: Int): List<QuizQuestion> =
-        core.generateGrammarQuizByMode(jlptLevel, mode, count)
-    override fun grammarDueCount(jlptLevel: String): Int = core.grammarDueCount(jlptLevel)
+        withCore { it.generateGrammarQuizByMode(jlptLevel, mode, count) }
+    override fun grammarDueCount(jlptLevel: String): Int = withCore { it.grammarDueCount(jlptLevel) }
     override fun getDueGrammarCards(jlptLevel: String, newLimit: Int, totalLimit: Int): List<GrammarCardEntry> =
-        core.getDueGrammarCards(jlptLevel, newLimit, totalLimit)
+        withCore { it.getDueGrammarCards(jlptLevel, newLimit, totalLimit) }
     override fun previewGrammarSchedule(grammarId: String): SchedulePreview =
-        core.previewGrammarSchedule(grammarId)
+        withCore { it.previewGrammarSchedule(grammarId) }
     override fun submitGrammarReview(grammarId: String, rating: ReviewRating, durationMs: Long): SrsCardRecord =
-        core.submitGrammarReview(grammarId, rating, durationMs)
-    override fun readingCount(): Int = core.readingCount()
+        withCore { it.submitGrammarReview(grammarId, rating, durationMs) }
+    override fun readingCount(): Int = withCore { it.readingCount() }
     override fun listReadingPassages(jlptLevel: String, limit: Int): List<ReadingPassageSummary> =
-        core.listReadingPassages(jlptLevel, limit)
+        withCore { it.listReadingPassages(jlptLevel, limit) }
     override fun getReadingPassage(readingId: String): ReadingPassageDetail? =
-        core.getReadingPassage(readingId)
+        withCore { it.getReadingPassage(readingId) }
     override fun submitReadingResult(readingId: String, score: Int, total: Int) =
-        core.submitReadingResult(readingId, score, total)
+        withCore { it.submitReadingResult(readingId, score, total) }
     override fun generateJlptMockExam(jlptLevel: String, preset: String): ExamSession =
-        core.generateJlptMockExam(jlptLevel, preset)
+        withCore { it.generateJlptMockExam(jlptLevel, preset) }
     override fun evaluateJlptMockExam(
         level: String,
         questions: List<ExamQuestion>,
         selectedIndices: List<Int>
-    ): ExamResult = core.evaluateJlptMockExam(level, questions, selectedIndices)
-    override fun generatePlacementTest(): List<ExamQuestion> = core.generatePlacementTest()
+    ): ExamResult = withCore { it.evaluateJlptMockExam(level, questions, selectedIndices) }
+    override fun generatePlacementTest(): List<ExamQuestion> = withCore { it.generatePlacementTest() }
     override fun evaluatePlacementTest(
         questions: List<ExamQuestion>,
         selectedIndices: List<Int>
-    ): PlacementResult = core.evaluatePlacementTest(questions, selectedIndices)
+    ): PlacementResult = withCore { it.evaluatePlacementTest(questions, selectedIndices) }
     override fun listKanaChart(script: String): List<KanaItem> = coreListKanaChart(script)
     override fun exportAnkiTsv(jlptLevel: String, lessonFilter: Int): String =
-        core.exportAnkiTsv(jlptLevel, lessonFilter)
+        withCore { it.exportAnkiTsv(jlptLevel, lessonFilter) }
 
-    override fun getSearchHistory(limit: Int): List<String> = core.getSearchHistory(limit)
-    override fun recordSearchHistory(query: String) = core.recordSearchHistory(query)
-    override fun clearSearchHistory() = core.clearSearchHistory()
-    override fun customVocabCount(): Int = core.customVocabCount()
-    override fun getReviewForecast(days: Int): List<DailyStat> = core.getReviewForecast(days)
-    override fun getCardMaturityStats(): MaturityStats = core.getCardMaturityStats()
-    override fun exportBackupJson(): String = core.exportBackupJson()
-    override fun importBackupJson(jsonStr: String): BackupImportResult = core.importBackupJson(jsonStr)
+    override fun getSearchHistory(limit: Int): List<String> = withCore { it.getSearchHistory(limit) }
+    override fun recordSearchHistory(query: String) = withCore { it.recordSearchHistory(query) }
+    override fun clearSearchHistory() = withCore { it.clearSearchHistory() }
+    override fun customVocabCount(): Int = withCore { it.customVocabCount() }
+    override fun getReviewForecast(days: Int): List<DailyStat> = withCore { it.getReviewForecast(days) }
+    override fun getCardMaturityStats(): MaturityStats = withCore { it.getCardMaturityStats() }
+    override fun exportBackupJson(): String = withCore { it.exportBackupJson() }
+    override fun importBackupJson(jsonStr: String): BackupImportResult = withCore { it.importBackupJson(jsonStr) }
     override fun mergeCloudBackupAndExport(existingContent: String?, passphrase: String?): CloudSyncOutcome =
-        core.mergeCloudBackupAndExport(existingContent, passphrase)
-    override fun importLegacyProgressJson(jsonStr: String): Int = core.importLegacyProgressJson(jsonStr)
-    override fun getSetting(key: String): String? = core.getSetting(key)
-    override fun setSetting(key: String, value: String) = core.setSetting(key, value)
-    override fun close() = core.close()
+        withCore { it.mergeCloudBackupAndExport(existingContent, passphrase) }
+    override fun importLegacyProgressJson(jsonStr: String): Int = withCore { it.importLegacyProgressJson(jsonStr) }
+    override fun getSetting(key: String): String? = withCore { it.getSetting(key) }
+    override fun setSetting(key: String, value: String) = withCore { it.setSetting(key, value) }
+    override fun close() = lease.close()
 }

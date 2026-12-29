@@ -1,4 +1,3 @@
-import Combine
 import SwiftUI
 
 struct PracticeView: View {
@@ -13,10 +12,16 @@ struct PracticeView: View {
     @State private var examSession: ExamSession?
     @State private var examIndex: Int = 0
     @State private var examAnswers: [Int32] = []
+    @State private var examEndDate: Date?
     @State private var examRemainingSecs: Int = 0
     @State private var examResult: ExamResult?
     @State private var examAddedWrongToSrs: Bool = false
-    private let examTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    @State private var examShowCancelConfirm: Bool = false
+    @State private var examShowSubmitConfirm: Bool = false
+
+    private var isMockExamTimerActive: Bool {
+        vm.practiceMode == .mockExam && examSession != nil && examResult == nil && examEndDate != nil
+    }
 
     private let jlptLevels = ["ALL", "N5", "N4", "N3", "N2", "N1"]
     private let examLevels = ["N5", "N4", "N3", "N2", "N1"]
@@ -47,15 +52,33 @@ struct PracticeView: View {
                 .background(palette.background)
             }
             .navigationTitle("Luyện tập")
-            .onReceive(examTimer) { _ in
-                guard vm.practiceMode == .mockExam,
-                      examSession != nil,
-                      examResult == nil,
-                      examRemainingSecs > 0 else { return }
-                examRemainingSecs -= 1
-                if examRemainingSecs == 0 {
-                    Task { await finishMockExam() }
+            .task(id: isMockExamTimerActive) {
+                guard isMockExamTimerActive else { return }
+                while !Task.isCancelled {
+                    guard let endDate = examEndDate, examSession != nil, examResult == nil else { break }
+                    let remaining = max(0, Int(ceil(endDate.timeIntervalSinceNow)))
+                    examRemainingSecs = remaining
+                    if remaining == 0 {
+                        await finishMockExam()
+                        break
+                    }
+                    try? await Task.sleep(nanoseconds: 500_000_000)
                 }
+            }
+            .alert("Hủy bài thi thử?", isPresented: $examShowCancelConfirm) {
+                Button("Tiếp tục làm", role: .cancel) {}
+                Button("Hủy bài", role: .destructive) { cancelMockExam() }
+            } message: {
+                Text("Tiến độ bài thi hiện tại sẽ không được lưu.")
+            }
+            .alert("Nộp bài sớm?", isPresented: $examShowSubmitConfirm) {
+                Button("Tiếp tục làm", role: .cancel) {}
+                Button("Nộp bài") { Task { await finishMockExam() } }
+            } message: {
+                let unanswered = examAnswers.filter { $0 < 0 }.count
+                Text(unanswered > 0
+                     ? "Bạn còn \(unanswered) câu chưa chọn đáp án. Vẫn nộp bài ngay?"
+                     : "Bạn đã trả lời tất cả câu hỏi. Nộp bài để xem kết quả?")
             }
             .sheet(isPresented: $showLessonPicker) {
                 LessonPickerSheet(
@@ -758,6 +781,7 @@ struct PracticeView: View {
         examSession = session
         examIndex = 0
         examAnswers = Array(repeating: -1, count: session.questions.count)
+        examEndDate = Date().addingTimeInterval(TimeInterval(session.durationSecs))
         examRemainingSecs = Int(session.durationSecs)
         examResult = nil
         examAddedWrongToSrs = false
@@ -767,12 +791,23 @@ struct PracticeView: View {
     }
 
     private func finishMockExam() async {
-        guard let session = examSession else { return }
+        guard let session = examSession, examResult == nil else { return }
+        examEndDate = nil
         examResult = await vm.evaluateMockExam(
             level: session.level,
             questions: session.questions,
             selectedIndices: examAnswers
         )
+    }
+
+    private func cancelMockExam() {
+        examEndDate = nil
+        examSession = nil
+        examIndex = 0
+        examAnswers = []
+        examRemainingSecs = 0
+        examResult = nil
+        examAddedWrongToSrs = false
     }
 
     private static func formatCountdown(_ secs: Int) -> String {
@@ -815,12 +850,13 @@ struct PracticeView: View {
                 let wrongTotal = res.wrongVocabIds.count + res.wrongGrammarIds.count
                 if wrongTotal > 0 {
                     Button {
+                        guard !examAddedWrongToSrs else { return }
+                        examAddedWrongToSrs = true
                         Task {
                             await vm.addWrongExamItemsToSrs(
                                 vocabIds: res.wrongVocabIds,
                                 grammarIds: res.wrongGrammarIds
                             )
-                            examAddedWrongToSrs = true
                         }
                     } label: {
                         Label(
@@ -836,8 +872,7 @@ struct PracticeView: View {
                 }
 
                 Button("Thi đề mới") {
-                    examSession = nil
-                    examResult = nil
+                    cancelMockExam()
                 }
                 .buttonStyle(.borderedProminent)
             }
@@ -855,6 +890,22 @@ struct PracticeView: View {
                 Label(Self.formatCountdown(examRemainingSecs), systemImage: "timer")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(examRemainingSecs < 60 ? palette.again.color : palette.primary)
+            }
+
+            HStack(spacing: 10) {
+                Button("Hủy bài", role: .destructive) {
+                    examShowCancelConfirm = true
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                Spacer()
+
+                Button("Nộp sớm") {
+                    examShowSubmitConfirm = true
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
 
             ProgressView(value: Double(examIndex + 1) / Double(max(1, total)))

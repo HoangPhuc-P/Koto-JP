@@ -8,6 +8,7 @@ final class JapaneseTtsService: NSObject, ObservableObject {
 
     private let synthesizer = AVSpeechSynthesizer()
     private var audioSessionConfigured = false
+    private var activeUtterance: AVSpeechUtterance?
 
     override init() {
         super.init()
@@ -34,15 +35,18 @@ final class JapaneseTtsService: NSObject, ObservableObject {
         utterance.preUtteranceDelay = 0.0
         utterance.postUtteranceDelay = 0.05
 
+        activeUtterance = utterance
         isSpeaking = true
         synthesizer.speak(utterance)
     }
 
     func stop() {
+        activeUtterance = nil
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
         }
         isSpeaking = false
+        deactivateAudioSession()
     }
 
     private func preferredJapaneseVoice() -> AVSpeechSynthesisVoice? {
@@ -56,28 +60,43 @@ final class JapaneseTtsService: NSObject, ObservableObject {
     }
 
     private func configureAudioSessionIfNeeded() {
-        guard !audioSessionConfigured else { return }
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+            if !audioSessionConfigured {
+                try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+                audioSessionConfigured = true
+            }
             try session.setActive(true, options: [])
-            audioSessionConfigured = true
         } catch {
             // Best-effort audio session configuration; AVSpeechSynthesizer still speaks cleanly.
         }
+    }
+
+    private func deactivateAudioSession() {
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
 
 extension JapaneseTtsService: AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         Task { @MainActor in
+            guard self.activeUtterance === utterance else { return }
+            self.activeUtterance = nil
             self.isSpeaking = false
+            if !synthesizer.isSpeaking {
+                self.deactivateAudioSession()
+            }
         }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         Task { @MainActor in
+            guard self.activeUtterance === utterance else { return }
+            self.activeUtterance = nil
             self.isSpeaking = false
+            if !synthesizer.isSpeaking {
+                self.deactivateAudioSession()
+            }
         }
     }
 }

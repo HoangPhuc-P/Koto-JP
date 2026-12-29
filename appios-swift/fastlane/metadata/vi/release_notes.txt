@@ -1,5 +1,5 @@
-KotoJP v4.2.0:
-• 450 mẫu ngữ pháp N5-N1 kèm SRS FSRS v5 & quiz điền chỗ trống.
-• 50 bài Đọc hiểu Dokkai (112 câu MCQ) có Furigana & dịch tiếng Việt.
-• Thi thử JLPT 4 phần tính giờ, Placement Test 2 phút & tập viết KanjiVG chấm điểm.
-• Streak Freeze, đồng bộ 2 chiều iCloud Drive / Tệp (tùy chọn .kotojp.enc), 76,9% ví dụ từ điển & trang Giấy phép/Quyền riêng tư.
+KotoJP v4.3.0:
+- Từ điển ngoại tuyến 23.000 mục đạt 100% nghĩa tiếng Việt và 100% ví dụ JP–VI (clean-room MIT, 0 nguồn giấy phép mập mờ).
+- Thêm PrivacyInfo.xcprivacy (app + widget) và bước xác nhận rõ ràng trước khi đồng bộ qua liên kết kotojp://sync.
+- Nâng cấp sao lưu mã hóa KOTOENC2 (PBKDF2-HMAC-SHA256 600.000 vòng, tương thích đọc KOTOENC1).
+- Sửa tra nhanh trong bài Đọc hiểu, cache nét vẽ Kanji, bộ đếm giờ thi thử JLPT, đồng bộ Cloud chạy nền và giới hạn bộ nhớ LAN sync.
