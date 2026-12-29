@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "app": "KotoJP",
+  "repo": "HoangPhuc-P/Koto-JP",
+  "version": "4.3.0",
+  "tag": "v4.3.0",
+  "published_at": "2026-12-29T14:37:49Z",
+  "release_notes": "### Added\n- **Clean-Room 23,000-Entry Offline Dictionary (`data/cleanroom_vi_overrides.json.gz`, MIT):** Authored 14,176 original clean-room Vietnamese glosses & JP–VI example pairs (14,091 `meaningVi`, 11,050 merged JP–VI examples) raising `data/dict_core.json.gz` (2,741.7 KB) to **100.0% Vietnamese meanings and 100.0% JP–VI examples (23,000/23,000)** with zero EN leaks, zero NFD, and zero duplicate-case glosses. Combined 3-pack size: **4.38 MB**.\n- **Strict SHA-256 Provenance Sidecars:** Added `packSha256` & `entryCount` sidecar verification for `vocab_data.json.gz`, `dict_core.json.gz`, and `kanji_joyo.json.gz` (enforced by default in `scripts/build-dictionary-pack.py --verify`), plus fail-closed `scripts/export-cleanroom-gaps.py`.\n- **Upgraded Encrypted Backup Format (`KOTOENC2:`):** Migrated passphrase-protected cloud backups to pure-Rust **PBKDF2-HMAC-SHA256 (600,000 iterations)** + AES-256-GCM + AAD with volatile key zeroization, preserving full read compatibility with legacy `KOTOENC1:` backups.\n- **iOS App Store Privacy Manifests & Consent:** Added `PrivacyInfo.xcprivacy` (`CA92.1`) to both `KotoJP` and `KotoJPWidget` targets, declared `ITSAppUsesNonExemptEncryption`, and added explicit user confirmation sheet for `kotojp://sync` deep links.\n- **Dependency & License Hygiene:** Added `license = \"MIT\"` across all 3 Rust crates, removed direct dependencies `thiserror`, `hex`, and `semver`, gated `uniffi/cli` behind optional feature `bindgen-cli`, isolated `net.i2p.crypto:eddsa` (and its ProGuard rules) strictly to Android's `sideload` flavor, and excluded `cleanroom_vi_overrides.json.gz` (**-1.05 MB**) from Android APK/AAB runtime assets.\n\n### Changed & Fixed\n- **100% Zero Ambiguous-License Data Sources:** Removed `vanvuvuong/hanviet.json` from `scripts/build-vocab-curriculum.py` (as well as `jdict.zip`, `javidic.zip`, and `hanviet.json` from `scripts/build-dictionary-pack.py`). Rebuilt `vocab_data.json.gz` (812.0 KB, 7,115 entries), `dict_core.json.gz` (2,741.7 KB), and `kanji_joyo.json.gz` (927.8 KB) purely from MIT, CC-BY-SA, CC-BY, and KotoJP-authored sources. Updated `THIRD_PARTY_NOTICES.md` and `third_party_licenses_text()` (using `env!(\"CARGO_PKG_VERSION\")`) to credit `neko_kanji`, `kanjidic_vn`, `kotojp-cleanroom`, and all core crate licenses.\n- **Core Data Safety & Linguistics (`kotojp-core`):** Fixed `toggle_mastered` wiping FSRS state (added `mastered_updated_at` LWW column/sync); rejected empty `{}` / unversioned backup JSONs; paired `(best_score, total_questions)` on reading progress merges; capped same-day FSRS `Good`/`Easy` cram stability inflation; preserved manual `is_mastered` on `Hard`/`Good`/`Easy`; fixed streak-freeze double counting; deleted zeroed ghost rows on `undo_last_review`; added `v5aru` / `vs-s` / `v5r-i` conjugation rules and exact tag matching; fixed mid-phrase `〔...〕` bracket furigana; switched `BulkImportGuard` to `PRAGMA synchronous = NORMAL`; preserved safe structured error codes in `error.rs`.\n- **Desktop Security, Performance & UX (`apppc-rs`, `kotojp-ui`):** Hardened Windows elevated updater against TOCTOU (CSPRNG staging dir, elevated SHA-256 & Authenticode thumbprint re-verify, strict filename allowlist, fail-fast rollback, 15s Authenticode timeout, exact macOS arch matching); fixed LAN sync Slowloris with overall `timeout_at`, post-lockout `spawn_blocking` re-check, and 2 MB/32 MB/16 B bounded reads; reused a single `reqwest::Client` and fixed `O(N²)` cache cap in Windows TTS; reaped macOS `say` children safely; expanded `diagnostics.rs` secret/home-path redaction; moved auto-backup & `tts_cache_stats` off the UI thread; moved Spotlight focus out of `render()`; implemented capped `quiz_audio_loop` replay timer; unified grammar filter limit to 500.\n- **Android Stability & Security (`appandroid-kt`):** Fixed Mock Exam timeout scoring 0/100 (`rememberUpdatedState`) and hoisted `MockExamUiState` across rotations; eliminated close-while-IO-in-flight crash and duplicate SQLite handle via ref-counted `KotoCoreHolder`; moved `passphraseDraft` off `rememberSaveable`; guarded `undoFlashcardReview` & `triggerAutoBackup` against races; hardened `ApkInstaller` (`apkContentsSigners`), `GithubAppUpdater` (asset URL binding + versioned filenames), `UpdateVerifier` (`java.net.URI`), and `LanSyncClient` (TLS 1.2/1.3, `host == ip`, leading-zero IPv4 reject); optimized `KanjiStrokeDiagram` & `QrScannerSheet`.\n- **iOS Stability & Security (`appios-swift`):** Replaced silent `kotojp://sync` auto-POST with explicit user confirmation; fixed nested Dokkai lookup `.sheet` & hid empty Furigana toggle; moved `CloudFolderSyncManager` off `@MainActor` with 32 MB cap and `KOTOENC1:/2:` detection; streamed `LanSyncClient` responses with 16 MB abort cap; guarded `QrScannerView` state with `stateLock` & cleaned up `previewLayer`; cached parsed KanjiVG strokes; switched Mock Exam timer to wall-clock `endDate`; fixed `JapaneseTtsService` utterance race; removed unused `UIFileSharingEnabled`.\n- **CI, Packaging & Repo Cleanup:** Eliminated raw `${{ ... }}` expressions from `run:` blocks in `release.yml`, added `if: always()` signing secret/profile cleanup, pinned tool versions (`cargo-ndk`, `cargo-audit`, `innosetup`, `fastlane`), added `jarsigner` AAB verification, enabled iOS `--regen-bindings` check in `ci.yml`, hardened `KotoJP.iss` (required notices + `HuongDanSuDung.txt`, per-user writable install), synced `README.md` / `docs/*` / Winget manifests, allowed `sign-and-publish` to continue with warnings when `macos-latest` runners cancel on queue timeout, and removed stale `PLAN.md` and `target/cleanroom/`.\n\n---",
+  "windows": {
+    "filename": "KotoJP-windows-x64.zip",
+    "size": 25105020,
+    "sha256": "a6abf20f2f949d61923af4e99a0a07b0a79d05c9dfa06ac53f74595fe7ebbe34",
+    "download_url": "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v4.3.0/KotoJP-windows-x64.zip",
+    "min_os": "Windows 10 x64"
+  },
+  "android": {
+    "filename": "KotoJP-android.apk",
+    "size": 17440030,
+    "sha256": "9913b57c7e479f181d9c645d82ecd8ff77d490657cfe0f38577c0710151108c5",
+    "download_url": "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v4.3.0/KotoJP-android.apk",
+    "version_code": 16,
+    "min_sdk": 26,
+    "supported_abis": [
+      "arm64-v8a",
+      "x86_64"
+    ]
+  },
+  "windows_installer": {
+    "filename": "KotoJP-windows-x64-setup.exe",
+    "size": 20787242,
+    "sha256": "7938e16f4bd62c13b8c2cf3d3315c0dd0c9c50ec115dd1ba903316829d66b887",
+    "download_url": "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v4.3.0/KotoJP-windows-x64-setup.exe",
+    "min_os": "Windows 10 x64",
+    "installer_type": "inno"
+  }
+}
