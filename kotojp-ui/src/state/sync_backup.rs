@@ -461,7 +461,9 @@ mod tests {
         assert!(is_backup_json_payload(r#"{"cards":[]}"#));
         assert!(is_backup_json_payload(r#"{"format_version":2}"#));
         assert!(is_backup_json_payload("KOTOENC2:abc"));
-        assert!(!is_backup_json_payload(r#"{"note":"has word \"cards\" inside string"}"#));
+        assert!(!is_backup_json_payload(
+            r#"{"note":"has word \"cards\" inside string"}"#
+        ));
         assert!(!is_backup_json_payload(r#"[{"id":"vocab_1"}]"#));
         assert!(!is_backup_json_payload("{}"));
     }

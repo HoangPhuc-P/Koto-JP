@@ -438,11 +438,7 @@ impl KotoUiState {
         };
         let mut added = 0_usize;
         for vid in &res.wrong_vocab_ids {
-            if self
-                .core
-                .submit_quiz_answer(vid.clone(), false, 0)
-                .is_ok()
-            {
+            if self.core.submit_quiz_answer(vid.clone(), false, 0).is_ok() {
                 added += 1;
             }
         }

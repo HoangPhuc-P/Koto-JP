@@ -273,7 +273,8 @@ pub fn schedule_review_with_retention(
     }
     next.last_review = now_sec;
     next.due_at = now_sec.saturating_add(due_offset_sec);
-    next.is_mastered = if new_state == CardState::Review && scheduled_days >= MASTERED_INTERVAL_DAYS {
+    next.is_mastered = if new_state == CardState::Review && scheduled_days >= MASTERED_INTERVAL_DAYS
+    {
         true
     } else if rating == ReviewRating::Again && state == CardState::Review {
         false

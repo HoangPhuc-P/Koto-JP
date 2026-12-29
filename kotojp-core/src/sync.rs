@@ -151,11 +151,7 @@ fn derive_passphrase_key_v1(passphrase: &str, salt: &[u8; SALT_LEN]) -> [u8; 32]
 
 /// Pure-Rust PBKDF2-HMAC-SHA256 (RFC 2898 / RFC 7914) producing a 32-byte key.
 /// Precomputes HMAC ipad/opad states once before the 600,000-iteration loop.
-pub(crate) fn pbkdf2_hmac_sha256_32(
-    passphrase: &[u8],
-    salt: &[u8],
-    iterations: u32,
-) -> [u8; 32] {
+pub(crate) fn pbkdf2_hmac_sha256_32(passphrase: &[u8], salt: &[u8], iterations: u32) -> [u8; 32] {
     let mut key_block = [0u8; 64];
     if passphrase.len() > 64 {
         let hashed = Sha256::digest(passphrase);
@@ -293,7 +289,10 @@ pub fn decrypt_backup_with_passphrase(
             BACKUP_ENC_V2_AAD,
         )
     } else {
-        (derive_passphrase_key_v1(passphrase, &salt), BACKUP_ENC_V1_AAD)
+        (
+            derive_passphrase_key_v1(passphrase, &salt),
+            BACKUP_ENC_V1_AAD,
+        )
     };
     let cipher_res = Aes256Gcm::new_from_slice(&key);
     zeroize_bytes(&mut key);

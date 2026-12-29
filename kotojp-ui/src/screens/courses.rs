@@ -1,8 +1,8 @@
 use crate::app::KotoAppView;
 use crate::assets::{FONT_JP_FAMILY, FONT_UI_FAMILY, icons};
 use crate::components::{
-    ButtonVariant, koto_badge, koto_button, koto_card, koto_chip, koto_furigana,
-    koto_progress_bar, koto_soft_card, svg_icon,
+    ButtonVariant, koto_badge, koto_button, koto_card, koto_chip, koto_furigana, koto_progress_bar,
+    koto_soft_card, svg_icon,
 };
 use crate::state::CoursesSubTab;
 use crate::theme::KotoTheme;
@@ -1210,26 +1210,24 @@ fn render_reading_tab(
                             .child(detail.title_vi.clone()),
                     ),
             )
-            .child(
-                koto_soft_card(theme.surface_var, theme.border).child(
-                    if show_furi && detail.passage_furigana.contains('[') {
-                        let mut lines = div().flex().flex_col().gap(px(8.0));
-                        for line in passage_text.split('\n') {
-                            let segs = parse_bracket_furigana(line);
-                            lines = lines.child(koto_furigana(&segs, 16.0, 10.5, theme));
-                        }
-                        lines.into_any_element()
-                    } else {
-                        div()
-                            .font_family(FONT_JP_FAMILY)
-                            .text_size(px(16.0))
-                            .line_height(px(27.0))
-                            .text_color(theme.text_primary)
-                            .child(passage_text)
-                            .into_any_element()
-                    },
-                ),
-            );
+            .child(koto_soft_card(theme.surface_var, theme.border).child(
+                if show_furi && detail.passage_furigana.contains('[') {
+                    let mut lines = div().flex().flex_col().gap(px(8.0));
+                    for line in passage_text.split('\n') {
+                        let segs = parse_bracket_furigana(line);
+                        lines = lines.child(koto_furigana(&segs, 16.0, 10.5, theme));
+                    }
+                    lines.into_any_element()
+                } else {
+                    div()
+                        .font_family(FONT_JP_FAMILY)
+                        .text_size(px(16.0))
+                        .line_height(px(27.0))
+                        .text_color(theme.text_primary)
+                        .child(passage_text)
+                        .into_any_element()
+                },
+            ));
 
         if show_vi && !detail.translation_vi.trim().is_empty() {
             card = card.child(

@@ -2688,13 +2688,18 @@ fn empty_and_arbitrary_backup_json_rejected() {
     // Settings tie-break at identical timestamp is deterministic (lexicographically greater wins)
     let mut a = Database::open(":memory:").unwrap();
     let mut b = Database::open(":memory:").unwrap();
-    let s1 = r#"{"format_version":2,"settings":[{"key":"daily_goal","value":"15","updated_at":1000}]}"#;
-    let s2 = r#"{"format_version":2,"settings":[{"key":"daily_goal","value":"30","updated_at":1000}]}"#;
+    let s1 =
+        r#"{"format_version":2,"settings":[{"key":"daily_goal","value":"15","updated_at":1000}]}"#;
+    let s2 =
+        r#"{"format_version":2,"settings":[{"key":"daily_goal","value":"30","updated_at":1000}]}"#;
     a.import_backup_json(s1).unwrap();
     a.import_backup_json(s2).unwrap();
     b.import_backup_json(s2).unwrap();
     b.import_backup_json(s1).unwrap();
-    assert_eq!(a.get_setting("daily_goal").unwrap(), b.get_setting("daily_goal").unwrap());
+    assert_eq!(
+        a.get_setting("daily_goal").unwrap(),
+        b.get_setting("daily_goal").unwrap()
+    );
     assert_eq!(a.get_setting("daily_goal").unwrap().as_deref(), Some("30"));
 }
 
@@ -2719,7 +2724,12 @@ fn fsrs_same_day_good_cram_spam_capped() {
     };
     let start_s = card.stability;
     for i in 1..=10 {
-        card = fsrs::schedule_review(&card, ReviewRating::Good, now + i * 60, (now + i * 60) * 1000);
+        card = fsrs::schedule_review(
+            &card,
+            ReviewRating::Good,
+            now + i * 60,
+            (now + i * 60) * 1000,
+        );
     }
     assert!(
         card.stability <= start_s,
@@ -2749,27 +2759,45 @@ fn manual_mastered_preserved_on_hard_good_easy() {
     };
     for rating in [ReviewRating::Hard, ReviewRating::Good, ReviewRating::Easy] {
         let next = fsrs::schedule_review(&card, rating, now, now * 1000);
-        assert!(next.is_mastered, "{rating:?} must not clear manual is_mastered");
+        assert!(
+            next.is_mastered,
+            "{rating:?} must not clear manual is_mastered"
+        );
     }
     let lapsed = fsrs::schedule_review(&card, ReviewRating::Again, now, now * 1000);
-    assert!(!lapsed.is_mastered, "Again from Review must clear is_mastered");
+    assert!(
+        !lapsed.is_mastered,
+        "Again from Review must clear is_mastered"
+    );
 }
 
 #[test]
 fn conjugate_v5aru_vs_s_v5r_i_and_exact_tags() {
-    let honorific = kotojp_core::conjugate_word("いらっしゃる".into(), "いらっしゃる".into(), "v5aru".into());
-    assert!(honorific.iter().any(|r| r.form_name == "Lịch sự" && r.japanese == "いらっしゃいます"));
-    assert!(honorific.iter().any(|r| r.form_name == "Thể て" && r.japanese == "いらっしゃって"));
+    let honorific =
+        kotojp_core::conjugate_word("いらっしゃる".into(), "いらっしゃる".into(), "v5aru".into());
+    assert!(honorific
+        .iter()
+        .any(|r| r.form_name == "Lịch sự" && r.japanese == "いらっしゃいます"));
+    assert!(honorific
+        .iter()
+        .any(|r| r.form_name == "Thể て" && r.japanese == "いらっしゃって"));
 
-    let ossharu = kotojp_core::conjugate_word("おっしゃる".into(), "おっしゃる".into(), "v5aru".into());
-    assert!(ossharu.iter().any(|r| r.form_name == "Lịch sự" && r.japanese == "おっしゃいます"));
+    let ossharu =
+        kotojp_core::conjugate_word("おっしゃる".into(), "おっしゃる".into(), "v5aru".into());
+    assert!(ossharu
+        .iter()
+        .any(|r| r.form_name == "Lịch sự" && r.japanese == "おっしゃいます"));
 
     let tassuru = kotojp_core::conjugate_word("達する".into(), "たっする".into(), "vs-s".into());
-    assert!(tassuru.iter().any(|r| r.form_name == "Ý chí" && r.japanese == "達しよう"));
+    assert!(tassuru
+        .iter()
+        .any(|r| r.form_name == "Ý chí" && r.japanese == "達しよう"));
     assert!(!tassuru.iter().any(|r| r.japanese == "達できる"));
 
     let aru = kotojp_core::conjugate_word("ある".into(), "ある".into(), "v5r-i".into());
-    assert!(aru.iter().any(|r| r.form_name == "Bị động" && r.japanese == "あられる"));
+    assert!(aru
+        .iter()
+        .any(|r| r.form_name == "Bị động" && r.japanese == "あられる"));
 
     // Exact tag matching: `vs-c` must NOT be treated as generic `vs`
     let vsc = kotojp_core::conjugate_word("愛す".into(), "あいす".into(), "vs-c".into());
@@ -2791,12 +2819,20 @@ fn furigana_mid_phrase_bracket_annotation() {
 fn reading_progress_paired_merge_and_submit() {
     let dev_a = Database::open(":memory:").unwrap();
     let mut dev_b = Database::open(":memory:").unwrap();
-    dev_a.import_reading_pack_gzip(&sample_reading_pack_gz()).unwrap();
-    dev_b.import_reading_pack_gzip(&sample_reading_pack_gz()).unwrap();
+    dev_a
+        .import_reading_pack_gzip(&sample_reading_pack_gz())
+        .unwrap();
+    dev_b
+        .import_reading_pack_gzip(&sample_reading_pack_gz())
+        .unwrap();
 
     // 2/2 (100%) beats 3/5 (60%) — must keep paired (2, 2), NEVER MAX(2,3)/MAX(2,5) = 3/5 or 2/5!
-    dev_a.submit_reading_result("read_n5_01", 2, 2, Some(1_700_000_000)).unwrap();
-    dev_a.submit_reading_result("read_n5_01", 3, 5, Some(1_700_000_100)).unwrap();
+    dev_a
+        .submit_reading_result("read_n5_01", 2, 2, Some(1_700_000_000))
+        .unwrap();
+    dev_a
+        .submit_reading_result("read_n5_01", 3, 5, Some(1_700_000_100))
+        .unwrap();
     let summary_a = dev_a
         .list_reading_passages("N5", 50)
         .unwrap()
@@ -2806,7 +2842,9 @@ fn reading_progress_paired_merge_and_submit() {
     assert_eq!((summary_a.best_score, summary_a.total_questions), (2, 2));
 
     // Backup merge preserves paired (best_score, total_questions)
-    dev_b.submit_reading_result("read_n5_01", 3, 5, Some(1_700_000_050)).unwrap();
+    dev_b
+        .submit_reading_result("read_n5_01", 3, 5, Some(1_700_000_050))
+        .unwrap();
     let snap_a = dev_a.export_backup_json().unwrap();
     dev_b.import_backup_json(&snap_a).unwrap();
     let summary_b = dev_b
@@ -2824,7 +2862,10 @@ fn undo_last_review_deletes_ghost_srs_row() {
     // Review a card with NO prior srs_cards row (never existed before review)
     db.submit_review("ghost_unseen", ReviewRating::Good, 500, Some(1_700_000_000))
         .unwrap();
-    assert_eq!(db.undo_last_review().unwrap().as_deref(), Some("ghost_unseen"));
+    assert_eq!(
+        db.undo_last_review().unwrap().as_deref(),
+        Some("ghost_unseen")
+    );
     let exported: serde_json::Value =
         serde_json::from_str(&db.export_backup_json().unwrap()).unwrap();
     assert!(
@@ -2836,7 +2877,10 @@ fn undo_last_review_deletes_ghost_srs_row() {
     db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
     db.submit_review("vocab_18_01", ReviewRating::Good, 500, Some(1_700_000_000))
         .unwrap();
-    assert_eq!(db.undo_last_review().unwrap().as_deref(), Some("vocab_18_01"));
+    assert_eq!(
+        db.undo_last_review().unwrap().as_deref(),
+        Some("vocab_18_01")
+    );
     let exported2: serde_json::Value =
         serde_json::from_str(&db.export_backup_json().unwrap()).unwrap();
     assert!(
@@ -2858,16 +2902,29 @@ fn streak_freeze_no_instant_shield_refund_on_gap() {
 
     // Days 0..=12 (13 consecutive days): earn 1 shield at day 6, reach toward_shield=6 at day 12.
     for d in 0..=12 {
-        db.submit_review("vocab_18_01", ReviewRating::Good, 500, Some(day0 + d * day_sec))
-            .unwrap();
+        db.submit_review(
+            "vocab_18_01",
+            ReviewRating::Good,
+            500,
+            Some(day0 + d * day_sec),
+        )
+        .unwrap();
     }
     let st12 = db.get_daily_plan_status(Some(day0 + 12 * day_sec)).unwrap();
     assert_eq!(st12.streak_freezes, 1);
 
     // Skip day 13 (freeze used), review on day 14: shield MUST NOT immediately refund on day 14!
-    db.submit_review("vocab_18_01", ReviewRating::Good, 500, Some(day0 + 14 * day_sec))
-        .unwrap();
+    db.submit_review(
+        "vocab_18_01",
+        ReviewRating::Good,
+        500,
+        Some(day0 + 14 * day_sec),
+    )
+    .unwrap();
     let st14 = db.get_daily_plan_status(Some(day0 + 14 * day_sec)).unwrap();
-    assert_eq!(st14.streak_freezes, 0, "consumed shield must not auto-refund on recovery day");
+    assert_eq!(
+        st14.streak_freezes, 0,
+        "consumed shield must not auto-refund on recovery day"
+    );
     assert!(st14.freeze_used_recently);
 }

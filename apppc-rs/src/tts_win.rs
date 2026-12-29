@@ -721,7 +721,8 @@ fn tts_worker_loop(
                         }
                         let (Some(rt), Some(client)) = (online_rt.as_ref(), online_client.as_ref())
                         else {
-                            fetch_err = Some("Không khởi tạo được kết nối phát âm dự phòng.".into());
+                            fetch_err =
+                                Some("Không khởi tạo được kết nối phát âm dự phòng.".into());
                             break;
                         };
                         if let Err(err) =

@@ -116,8 +116,7 @@ const MAGIC_PREFIX_READ_BYTES: usize = 16;
 pub fn read_file_bounded_utf8(path: &Path, max_bytes: u64) -> Result<String, String> {
     use std::io::Read as _;
 
-    let file = std::fs::File::open(path)
-        .map_err(|e| format!("Không thể mở tệp: {e}"))?;
+    let file = std::fs::File::open(path).map_err(|e| format!("Không thể mở tệp: {e}"))?;
     let meta_len = file.metadata().map(|m| m.len()).unwrap_or(0);
     if meta_len > max_bytes {
         return Err(format!(
@@ -213,7 +212,9 @@ pub fn sync_auto_backup_folder(
     {
         diagnostics::log_event(
             "sync",
-            &format!("warning: failed to remove plaintext backup after encryption migration: {err}"),
+            &format!(
+                "warning: failed to remove plaintext backup after encryption migration: {err}"
+            ),
         );
     }
     diagnostics::log_event(

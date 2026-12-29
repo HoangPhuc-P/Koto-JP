@@ -115,8 +115,7 @@ fn has_kv_secret(lower: &str, key: &str) -> bool {
     let mut from = 0;
     while let Some(rel) = lower[from..].find(key) {
         let idx = from + rel;
-        let boundary_ok = idx == 0
-            || !lower.as_bytes()[idx - 1].is_ascii_alphanumeric();
+        let boundary_ok = idx == 0 || !lower.as_bytes()[idx - 1].is_ascii_alphanumeric();
         if boundary_ok {
             return true;
         }
@@ -278,7 +277,9 @@ mod tests {
             r"failed to open C:\Users\<user>\Documents\kotojp.db"
         );
         assert_eq!(
-            sanitize_entry("failed to open /Users/bob/Library/Application Support/KotoJP/kotojp.db"),
+            sanitize_entry(
+                "failed to open /Users/bob/Library/Application Support/KotoJP/kotojp.db"
+            ),
             "failed to open /Users/<user>/Library/Application Support/KotoJP/kotojp.db"
         );
         assert_eq!(

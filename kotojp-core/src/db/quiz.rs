@@ -692,7 +692,10 @@ pub fn make_fill_blank_sentence(target: &VocabEntry) -> Option<String> {
             if is_suru_stem {
                 if let Some(pos) = sentence.find(kv.as_str()) {
                     let after = &sentence[pos + kv.len()..];
-                    if ["し", "す", "さ", "せ"].iter().any(|p| after.starts_with(p)) {
+                    if ["し", "す", "さ", "せ"]
+                        .iter()
+                        .any(|p| after.starts_with(p))
+                    {
                         return Some(replace_conjugated_span(sentence, pos, kv.len()));
                     }
                 }

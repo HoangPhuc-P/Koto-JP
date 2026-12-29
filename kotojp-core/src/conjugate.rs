@@ -226,11 +226,7 @@ pub fn conjugate_word(surface: &str, reading: &str, pos_tags: &str) -> Vec<Conju
                 format!("{stem_r}らなかった"),
             ),
             row("Thể て", format!("{stem_s}って"), format!("{stem_r}って")),
-            row(
-                "Khả năng",
-                format!("{stem_s}れる"),
-                format!("{stem_r}れる"),
-            ),
+            row("Khả năng", format!("{stem_s}れる"), format!("{stem_r}れる")),
             row(
                 "Bị động",
                 format!("{stem_s}られる"),

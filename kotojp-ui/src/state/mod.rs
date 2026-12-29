@@ -925,12 +925,7 @@ impl KotoUiState {
         self.advanced_srs_expanded = !self.advanced_srs_expanded;
         let _ = self.core.set_setting(
             "advanced_srs_expanded".into(),
-            if self.advanced_srs_expanded {
-                "1"
-            } else {
-                "0"
-            }
-            .into(),
+            if self.advanced_srs_expanded { "1" } else { "0" }.into(),
         );
     }
 

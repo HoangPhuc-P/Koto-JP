@@ -185,8 +185,7 @@ pub(super) async fn read_response_bounded(
 
 pub(super) async fn read_api_text_bounded(resp: reqwest::Response) -> Result<String, String> {
     let bytes = read_response_bounded(resp, MAX_API_RESPONSE_BYTES).await?;
-    String::from_utf8(bytes)
-        .map_err(|_| "Thông tin bản cập nhật không hợp lệ.".to_string())
+    String::from_utf8(bytes).map_err(|_| "Thông tin bản cập nhật không hợp lệ.".to_string())
 }
 
 fn parse_semver_triple(raw: &str) -> Option<[u64; 3]> {
@@ -654,7 +653,10 @@ mod tests {
             "COM1.zip",
             "a..b.exe",
         ] {
-            assert!(verify_filename(bad).is_err(), "expected rejection for {bad:?}");
+            assert!(
+                verify_filename(bad).is_err(),
+                "expected rejection for {bad:?}"
+            );
         }
     }
 

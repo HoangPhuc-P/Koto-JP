@@ -1,9 +1,9 @@
 mod apply;
 pub(crate) mod verify;
 
+pub use apply::cleanup_old_update_artifacts;
 #[cfg(target_os = "macos")]
 use apply::{check_disk_space, create_staging_dir};
-pub use apply::cleanup_old_update_artifacts;
 #[cfg(not(target_os = "macos"))]
 use apply::{
     check_disk_space, create_staging_dir, extract_windows_zip_safe, is_parent_writable,
@@ -109,10 +109,9 @@ pub(super) fn select_platform_asset_for<'a>(
     arch: &str,
 ) -> Result<&'a AssetManifest, String> {
     match (os, arch) {
-        ("macos", "aarch64") => manifest
-            .macos_arm64
-            .as_ref()
-            .ok_or_else(|| "Bản phát hành này chưa có gói cập nhật macOS Apple Silicon (arm64).".to_string()),
+        ("macos", "aarch64") => manifest.macos_arm64.as_ref().ok_or_else(|| {
+            "Bản phát hành này chưa có gói cập nhật macOS Apple Silicon (arm64).".to_string()
+        }),
         ("macos", "x86_64") => manifest
             .macos_dmg
             .as_ref()

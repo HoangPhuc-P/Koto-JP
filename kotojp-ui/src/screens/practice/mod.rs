@@ -54,7 +54,8 @@ pub fn render_practice(
                     && this.state.quiz_mode == "listening"
                     && let Some(q) = this.state.quiz_questions.get(this.state.quiz_index)
                 {
-                    this.platform.speak_japanese(&q.prompt, this.state.quiz_audio_rate);
+                    this.platform
+                        .speak_japanese(&q.prompt, this.state.quiz_audio_rate);
                 }
                 this.sync_quiz_audio_loop(cx);
                 cx.notify();
@@ -208,10 +209,12 @@ pub(super) fn render_lesson_dropdown(
                             selected_lesson == 0,
                             theme,
                         )
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            on_select(this, 0, window, cx);
-                            cx.notify();
-                        })),
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                on_select(this, 0, window, cx);
+                                cx.notify();
+                            },
+                        )),
                     ),
                 ),
         );

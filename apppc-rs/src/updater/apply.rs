@@ -42,7 +42,10 @@ pub(super) fn create_staging_dir() -> Result<PathBuf, String> {
     for _ in 0..8 {
         let mut nonce = [0u8; 16];
         OsRng.fill_bytes(&mut nonce);
-        let dir = tmp_root.join(format!("kotojp-update-{}", super::verify::hex_encode(&nonce)));
+        let dir = tmp_root.join(format!(
+            "kotojp-update-{}",
+            super::verify::hex_encode(&nonce)
+        ));
         match std::fs::create_dir(&dir) {
             Ok(()) => return Ok(dir),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,

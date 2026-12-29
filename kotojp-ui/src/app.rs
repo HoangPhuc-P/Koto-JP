@@ -389,7 +389,11 @@ impl KotoAppView {
             && self.state.practice_mode == PracticeSubMode::Quiz
             && self.state.quiz_mode == "listening"
             && self.state.quiz_chosen_idx.is_none()
-            && self.state.quiz_questions.get(self.state.quiz_index).is_some();
+            && self
+                .state
+                .quiz_questions
+                .get(self.state.quiz_index)
+                .is_some();
         if !should_loop {
             self.quiz_audio_loop_task = None;
             return;
@@ -412,7 +416,8 @@ impl KotoAppView {
                             return false;
                         }
                         if let Some(q) = v.state.quiz_questions.get(v.state.quiz_index) {
-                            v.platform.speak_japanese(&q.prompt, v.state.quiz_audio_rate);
+                            v.platform
+                                .speak_japanese(&q.prompt, v.state.quiz_audio_rate);
                             true
                         } else {
                             false
