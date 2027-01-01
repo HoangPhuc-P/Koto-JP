@@ -72,7 +72,8 @@ private val START_MOVE_RE = Regex("""^[Mm]\s*([+-]?\d*\.?\d+)[,\s]+([+-]?\d*\.?\
 fun KanjiStrokeDiagram(
     strokePaths: String,
     modifier: Modifier = Modifier,
-    sizeDp: Int = 148
+    sizeDp: Int = 148,
+    onPracticeScore: ((Int) -> Unit)? = null
 ) {
     val parsed = remember(strokePaths) {
         strokePaths.lines()
@@ -101,6 +102,8 @@ fun KanjiStrokeDiagram(
     val activePoints = remember(strokePaths) { mutableStateListOf<StrokePoint>() }
     var acceptedCount by remember(strokePaths) { mutableIntStateOf(0) }
     var lastEval by remember(strokePaths) { mutableStateOf<StrokeEvaluation?>(null) }
+    var strokeScoreSum by remember(strokePaths) { mutableIntStateOf(0) }
+    val latestOnPracticeScore by rememberUpdatedState(onPracticeScore)
 
     LaunchedEffect(playing, total, practiceMode) {
         if (!playing || practiceMode) return@LaunchedEffect
@@ -298,9 +301,14 @@ fun KanjiStrokeDiagram(
                                                 }.getOrNull()
                                                 lastEval = eval
                                                 if (eval?.accepted == true) {
-                                                    acceptedCount = (acceptedCount + 1).coerceAtMost(total)
+                                                    val nextAccepted = (acceptedCount + 1).coerceAtMost(total)
+                                                    strokeScoreSum += eval.score
+                                                    acceptedCount = nextAccepted
                                                     practiceIndex = (practiceIndex + 1).coerceAtMost(total)
                                                     activePoints.clear()
+                                                    if (nextAccepted >= total && total > 0) {
+                                                        latestOnPracticeScore?.invoke((strokeScoreSum / total).coerceIn(0, 100))
+                                                    }
                                                 }
                                             }
                                         },
@@ -425,6 +433,7 @@ fun KanjiStrokeDiagram(
                             onClick = {
                                 practiceIndex = 0
                                 acceptedCount = 0
+                                strokeScoreSum = 0
                                 activePoints.clear()
                                 lastEval = null
                             },

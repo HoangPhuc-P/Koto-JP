@@ -134,15 +134,17 @@ enum QuizModeOption: String, CaseIterable, Identifiable {
 
 enum CourseSegment: Int, CaseIterable, Identifiable {
     case vocab = 0
-    case grammar = 1
-    case reading = 2
-    case kana = 3
+    case kanji = 1
+    case grammar = 2
+    case reading = 3
+    case kana = 4
 
     var id: Int { rawValue }
 
     var title: String {
         switch self {
         case .vocab: return "Từ vựng"
+        case .kanji: return "Kanji"
         case .grammar: return "Ngữ pháp"
         case .reading: return "Đọc hiểu"
         case .kana: return "Chữ cái"
@@ -236,4 +238,14 @@ extension ExamQuestion: Identifiable {}
 
 extension ExamSectionScore: Identifiable {
     public var id: String { section }
+}
+
+extension KanjiCardEntry: Identifiable {
+    public var id: String { info.character }
+}
+
+extension ExamHistoryRecord: Identifiable {}
+
+extension LevelProgressSummary: Identifiable {
+    public var id: String { level }
 }

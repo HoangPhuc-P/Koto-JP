@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synchronize or validate KotoJP versions across release.config.json, Rust crates, Android, iOS, and Winget."""
+"""Synchronize or validate KotoJP versions across release.config.json, Rust crates, Android, iOS, Winget, Scoop, and Homebrew."""
 
 from __future__ import annotations
 
@@ -19,6 +19,8 @@ CARGO_TOML = REPO_ROOT / "apppc-rs" / "Cargo.toml"
 ANDROID_GRADLE = REPO_ROOT / "appandroid-kt" / "app" / "build.gradle.kts"
 IOS_PROJECT_YML = REPO_ROOT / "appios-swift" / "project.yml"
 WINGET_DIR = REPO_ROOT / "packaging" / "winget"
+SCOOP_MANIFEST = REPO_ROOT / "packaging" / "scoop" / "kotojp.json"
+HOMEBREW_CASK = REPO_ROOT / "packaging" / "homebrew" / "kotojp.rb"
 WIN_ISS = REPO_ROOT / "packaging" / "windows" / "KotoJP.iss"
 PKG_WIN_ZIP = REPO_ROOT / "scripts" / "package-windows-zip.py"
 PKG_MAC_DMG = REPO_ROOT / "scripts" / "package-macos-dmg.sh"
@@ -81,6 +83,19 @@ def _read_packaging_versions() -> dict[str, str]:
         m = re.search(r'VERSION="\$\{VERSION:-([0-9]+\.[0-9]+\.[0-9]+)\}"', txt)
         if m:
             result["scripts/package-macos-dmg.sh"] = m.group(1)
+    if SCOOP_MANIFEST.is_file():
+        scoop_data = json.loads(SCOOP_MANIFEST.read_text(encoding="utf-8"))
+        scoop_ver = scoop_data.get("version")
+        if scoop_ver:
+            result["packaging/scoop/kotojp.json"] = str(scoop_ver)
+        scoop_url = str(scoop_data.get("architecture", {}).get("64bit", {}).get("url", ""))
+        url_m = re.search(r"/releases/download/v([0-9]+\.[0-9]+\.[0-9]+)/", scoop_url)
+        if url_m:
+            result["packaging/scoop/kotojp.json:url"] = url_m.group(1)
+    if HOMEBREW_CASK.is_file():
+        m = re.search(r'^\s*version\s+"([0-9]+\.[0-9]+\.[0-9]+)"', HOMEBREW_CASK.read_text(encoding="utf-8"), re.MULTILINE)
+        if m:
+            result["packaging/homebrew/kotojp.rb"] = m.group(1)
     return result
 
 
@@ -281,6 +296,39 @@ def _update_packaging_files(new_version: str) -> None:
         )
         if updated != txt:
             PKG_MAC_DMG.write_text(updated, encoding="utf-8", newline="\n")
+    if SCOOP_MANIFEST.is_file():
+        scoop_data = json.loads(SCOOP_MANIFEST.read_text(encoding="utf-8"))
+        changed = False
+        if scoop_data.get("version") != new_version:
+            scoop_data["version"] = new_version
+            changed = True
+        arch64 = scoop_data.get("architecture", {}).get("64bit", {})
+        if isinstance(arch64, dict) and "url" in arch64:
+            new_url = re.sub(
+                r"(/releases/download/v)[0-9]+\.[0-9]+\.[0-9]+(/)",
+                rf"\g<1>{new_version}\g<2>",
+                str(arch64["url"]),
+            )
+            if new_url != arch64["url"]:
+                arch64["url"] = new_url
+                changed = True
+        if changed:
+            SCOOP_MANIFEST.write_text(
+                json.dumps(scoop_data, indent=4, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+    if HOMEBREW_CASK.is_file():
+        txt = HOMEBREW_CASK.read_text(encoding="utf-8")
+        updated = re.sub(
+            r'^(\s*version\s+")[0-9]+\.[0-9]+\.[0-9]+(")',
+            rf'\g<1>{new_version}\g<2>',
+            txt,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        if updated != txt:
+            HOMEBREW_CASK.write_text(updated, encoding="utf-8", newline="\n")
 
 
 def apply_version(new_version: str, new_code: int) -> None:

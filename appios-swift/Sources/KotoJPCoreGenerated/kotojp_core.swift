@@ -580,11 +580,15 @@ public protocol KotoJpCoreProtocol : AnyObject {
     
     func generateQuizByLevel(jlptLevel: String, lessonFilter: Int32, mode: String, count: Int32) throws  -> [QuizQuestion]
     
+    func getAllLevelProgress() throws  -> [LevelProgressSummary]
+    
     func getCardMaturityStats() throws  -> MaturityStats
     
     func getCustomVocabCards(limit: Int32) throws  -> [VocabEntry]
     
     func getDailyPlanStatus() throws  -> DailyPlanStatus
+    
+    func getDailyPlanStatusForLevel(jlptLevel: String) throws  -> DailyPlanStatus
     
     func getDashboardStats() throws  -> DashboardStats
     
@@ -596,11 +600,17 @@ public protocol KotoJpCoreProtocol : AnyObject {
     
     func getDueGrammarCards(jlptLevel: String, newLimit: Int32, totalLimit: Int32) throws  -> [GrammarCardEntry]
     
+    func getDueKanjiCards(jlptLevel: String, newLimit: Int32, totalLimit: Int32) throws  -> [KanjiCardEntry]
+    
+    func getExamHistory(jlptLevel: String, limit: Int32) throws  -> [ExamHistoryRecord]
+    
     func getLeechWords(limit: Int32) throws  -> [VocabEntry]
     
     func getLessonPracticeCards(lesson: Int32, limit: Int32) throws  -> [VocabEntry]
     
     func getLessonSummaries() throws  -> [LessonSummary]
+    
+    func getLevelProgressSummary(jlptLevel: String) throws  -> LevelProgressSummary
     
     func getReadingPassage(readingId: String) throws  -> ReadingPassageDetail?
     
@@ -613,6 +623,8 @@ public protocol KotoJpCoreProtocol : AnyObject {
     func getUserNote(vocabId: String) throws  -> String
     
     func getVocabById(vocabId: String) throws  -> VocabEntry?
+    
+    func gradeJlptMockExam(level: String, preset: String, questions: [ExamQuestion], selectedIndices: [Int32]) throws  -> ExamResult
     
     func grammarCount() throws  -> Int32
     
@@ -635,6 +647,8 @@ public protocol KotoJpCoreProtocol : AnyObject {
     func importVocabJsonGzip(gzBytes: Data) throws  -> Int32
     
     func kanjiCount() throws  -> Int32
+    
+    func listKanjiByLevel(jlptLevel: String, limit: Int32) throws  -> [KanjiCardEntry]
     
     func listMasteredGrammarIds() throws  -> [String]
     
@@ -669,6 +683,8 @@ public protocol KotoJpCoreProtocol : AnyObject {
     func setUserNote(vocabId: String, note: String) throws 
     
     func submitGrammarReview(grammarId: String, rating: ReviewRating, durationMs: Int64) throws  -> SrsCardRecord
+    
+    func submitKanjiReview(kanjiChar: String, rating: ReviewRating, strokeScore: Int32, durationMs: Int64) throws  -> KanjiCardEntry
     
     func submitQuizAnswer(vocabId: String, isCorrect: Bool, durationMs: Int64) throws  -> SrsCardRecord
     
@@ -879,6 +895,13 @@ open func generateQuizByLevel(jlptLevel: String, lessonFilter: Int32, mode: Stri
 })
 }
     
+open func getAllLevelProgress()throws  -> [LevelProgressSummary] {
+    return try  FfiConverterSequenceTypeLevelProgressSummary.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_get_all_level_progress(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
 open func getCardMaturityStats()throws  -> MaturityStats {
     return try  FfiConverterTypeMaturityStats.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
     uniffi_kotojp_core_fn_method_kotojpcore_get_card_maturity_stats(self.uniffiClonePointer(),$0
@@ -897,6 +920,14 @@ open func getCustomVocabCards(limit: Int32)throws  -> [VocabEntry] {
 open func getDailyPlanStatus()throws  -> DailyPlanStatus {
     return try  FfiConverterTypeDailyPlanStatus.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
     uniffi_kotojp_core_fn_method_kotojpcore_get_daily_plan_status(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func getDailyPlanStatusForLevel(jlptLevel: String)throws  -> DailyPlanStatus {
+    return try  FfiConverterTypeDailyPlanStatus.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_get_daily_plan_status_for_level(self.uniffiClonePointer(),
+        FfiConverterString.lower(jlptLevel),$0
     )
 })
 }
@@ -947,6 +978,25 @@ open func getDueGrammarCards(jlptLevel: String, newLimit: Int32, totalLimit: Int
 })
 }
     
+open func getDueKanjiCards(jlptLevel: String, newLimit: Int32, totalLimit: Int32)throws  -> [KanjiCardEntry] {
+    return try  FfiConverterSequenceTypeKanjiCardEntry.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_get_due_kanji_cards(self.uniffiClonePointer(),
+        FfiConverterString.lower(jlptLevel),
+        FfiConverterInt32.lower(newLimit),
+        FfiConverterInt32.lower(totalLimit),$0
+    )
+})
+}
+    
+open func getExamHistory(jlptLevel: String, limit: Int32)throws  -> [ExamHistoryRecord] {
+    return try  FfiConverterSequenceTypeExamHistoryRecord.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_get_exam_history(self.uniffiClonePointer(),
+        FfiConverterString.lower(jlptLevel),
+        FfiConverterInt32.lower(limit),$0
+    )
+})
+}
+    
 open func getLeechWords(limit: Int32)throws  -> [VocabEntry] {
     return try  FfiConverterSequenceTypeVocabEntry.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
     uniffi_kotojp_core_fn_method_kotojpcore_get_leech_words(self.uniffiClonePointer(),
@@ -967,6 +1017,14 @@ open func getLessonPracticeCards(lesson: Int32, limit: Int32)throws  -> [VocabEn
 open func getLessonSummaries()throws  -> [LessonSummary] {
     return try  FfiConverterSequenceTypeLessonSummary.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
     uniffi_kotojp_core_fn_method_kotojpcore_get_lesson_summaries(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func getLevelProgressSummary(jlptLevel: String)throws  -> LevelProgressSummary {
+    return try  FfiConverterTypeLevelProgressSummary.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_get_level_progress_summary(self.uniffiClonePointer(),
+        FfiConverterString.lower(jlptLevel),$0
     )
 })
 }
@@ -1015,6 +1073,17 @@ open func getVocabById(vocabId: String)throws  -> VocabEntry? {
     return try  FfiConverterOptionTypeVocabEntry.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
     uniffi_kotojp_core_fn_method_kotojpcore_get_vocab_by_id(self.uniffiClonePointer(),
         FfiConverterString.lower(vocabId),$0
+    )
+})
+}
+    
+open func gradeJlptMockExam(level: String, preset: String, questions: [ExamQuestion], selectedIndices: [Int32])throws  -> ExamResult {
+    return try  FfiConverterTypeExamResult.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_grade_jlpt_mock_exam(self.uniffiClonePointer(),
+        FfiConverterString.lower(level),
+        FfiConverterString.lower(preset),
+        FfiConverterSequenceTypeExamQuestion.lower(questions),
+        FfiConverterSequenceInt32.lower(selectedIndices),$0
     )
 })
 }
@@ -1101,6 +1170,15 @@ open func importVocabJsonGzip(gzBytes: Data)throws  -> Int32 {
 open func kanjiCount()throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
     uniffi_kotojp_core_fn_method_kotojpcore_kanji_count(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+open func listKanjiByLevel(jlptLevel: String, limit: Int32)throws  -> [KanjiCardEntry] {
+    return try  FfiConverterSequenceTypeKanjiCardEntry.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_list_kanji_by_level(self.uniffiClonePointer(),
+        FfiConverterString.lower(jlptLevel),
+        FfiConverterInt32.lower(limit),$0
     )
 })
 }
@@ -1254,6 +1332,17 @@ open func submitGrammarReview(grammarId: String, rating: ReviewRating, durationM
     uniffi_kotojp_core_fn_method_kotojpcore_submit_grammar_review(self.uniffiClonePointer(),
         FfiConverterString.lower(grammarId),
         FfiConverterTypeReviewRating.lower(rating),
+        FfiConverterInt64.lower(durationMs),$0
+    )
+})
+}
+    
+open func submitKanjiReview(kanjiChar: String, rating: ReviewRating, strokeScore: Int32, durationMs: Int64)throws  -> KanjiCardEntry {
+    return try  FfiConverterTypeKanjiCardEntry.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_submit_kanji_review(self.uniffiClonePointer(),
+        FfiConverterString.lower(kanjiChar),
+        FfiConverterTypeReviewRating.lower(rating),
+        FfiConverterInt32.lower(strokeScore),
         FfiConverterInt64.lower(durationMs),$0
     )
 })
@@ -1810,6 +1899,8 @@ public struct DailyPlanStatus {
     public var dailyGoal: Int32
     public var grammarDue: Int32
     public var grammarReviewedToday: Int32
+    public var kanjiDue: Int32
+    public var kanjiReviewedToday: Int32
     public var readingDoneToday: Int32
     public var streakDays: Int32
     public var streakFreezes: Int32
@@ -1817,11 +1908,13 @@ public struct DailyPlanStatus {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(reviewedToday: Int32, dailyGoal: Int32, grammarDue: Int32, grammarReviewedToday: Int32, readingDoneToday: Int32, streakDays: Int32, streakFreezes: Int32, freezeUsedRecently: Bool) {
+    public init(reviewedToday: Int32, dailyGoal: Int32, grammarDue: Int32, grammarReviewedToday: Int32, kanjiDue: Int32, kanjiReviewedToday: Int32, readingDoneToday: Int32, streakDays: Int32, streakFreezes: Int32, freezeUsedRecently: Bool) {
         self.reviewedToday = reviewedToday
         self.dailyGoal = dailyGoal
         self.grammarDue = grammarDue
         self.grammarReviewedToday = grammarReviewedToday
+        self.kanjiDue = kanjiDue
+        self.kanjiReviewedToday = kanjiReviewedToday
         self.readingDoneToday = readingDoneToday
         self.streakDays = streakDays
         self.streakFreezes = streakFreezes
@@ -1845,6 +1938,12 @@ extension DailyPlanStatus: Equatable, Hashable {
         if lhs.grammarReviewedToday != rhs.grammarReviewedToday {
             return false
         }
+        if lhs.kanjiDue != rhs.kanjiDue {
+            return false
+        }
+        if lhs.kanjiReviewedToday != rhs.kanjiReviewedToday {
+            return false
+        }
         if lhs.readingDoneToday != rhs.readingDoneToday {
             return false
         }
@@ -1865,6 +1964,8 @@ extension DailyPlanStatus: Equatable, Hashable {
         hasher.combine(dailyGoal)
         hasher.combine(grammarDue)
         hasher.combine(grammarReviewedToday)
+        hasher.combine(kanjiDue)
+        hasher.combine(kanjiReviewedToday)
         hasher.combine(readingDoneToday)
         hasher.combine(streakDays)
         hasher.combine(streakFreezes)
@@ -1884,6 +1985,8 @@ public struct FfiConverterTypeDailyPlanStatus: FfiConverterRustBuffer {
                 dailyGoal: FfiConverterInt32.read(from: &buf), 
                 grammarDue: FfiConverterInt32.read(from: &buf), 
                 grammarReviewedToday: FfiConverterInt32.read(from: &buf), 
+                kanjiDue: FfiConverterInt32.read(from: &buf), 
+                kanjiReviewedToday: FfiConverterInt32.read(from: &buf), 
                 readingDoneToday: FfiConverterInt32.read(from: &buf), 
                 streakDays: FfiConverterInt32.read(from: &buf), 
                 streakFreezes: FfiConverterInt32.read(from: &buf), 
@@ -1896,6 +1999,8 @@ public struct FfiConverterTypeDailyPlanStatus: FfiConverterRustBuffer {
         FfiConverterInt32.write(value.dailyGoal, into: &buf)
         FfiConverterInt32.write(value.grammarDue, into: &buf)
         FfiConverterInt32.write(value.grammarReviewedToday, into: &buf)
+        FfiConverterInt32.write(value.kanjiDue, into: &buf)
+        FfiConverterInt32.write(value.kanjiReviewedToday, into: &buf)
         FfiConverterInt32.write(value.readingDoneToday, into: &buf)
         FfiConverterInt32.write(value.streakDays, into: &buf)
         FfiConverterInt32.write(value.streakFreezes, into: &buf)
@@ -2380,6 +2485,112 @@ public func FfiConverterTypeDictEntry_lift(_ buf: RustBuffer) throws -> DictEntr
 #endif
 public func FfiConverterTypeDictEntry_lower(_ value: DictEntry) -> RustBuffer {
     return FfiConverterTypeDictEntry.lower(value)
+}
+
+
+public struct ExamHistoryRecord {
+    public var id: String
+    public var jlptLevel: String
+    public var preset: String
+    public var totalScore: Int32
+    public var passed: Bool
+    public var sectionScores: [ExamSectionScore]
+    public var takenAt: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, jlptLevel: String, preset: String, totalScore: Int32, passed: Bool, sectionScores: [ExamSectionScore], takenAt: Int64) {
+        self.id = id
+        self.jlptLevel = jlptLevel
+        self.preset = preset
+        self.totalScore = totalScore
+        self.passed = passed
+        self.sectionScores = sectionScores
+        self.takenAt = takenAt
+    }
+}
+
+
+
+extension ExamHistoryRecord: Equatable, Hashable {
+    public static func ==(lhs: ExamHistoryRecord, rhs: ExamHistoryRecord) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.jlptLevel != rhs.jlptLevel {
+            return false
+        }
+        if lhs.preset != rhs.preset {
+            return false
+        }
+        if lhs.totalScore != rhs.totalScore {
+            return false
+        }
+        if lhs.passed != rhs.passed {
+            return false
+        }
+        if lhs.sectionScores != rhs.sectionScores {
+            return false
+        }
+        if lhs.takenAt != rhs.takenAt {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(jlptLevel)
+        hasher.combine(preset)
+        hasher.combine(totalScore)
+        hasher.combine(passed)
+        hasher.combine(sectionScores)
+        hasher.combine(takenAt)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeExamHistoryRecord: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ExamHistoryRecord {
+        return
+            try ExamHistoryRecord(
+                id: FfiConverterString.read(from: &buf), 
+                jlptLevel: FfiConverterString.read(from: &buf), 
+                preset: FfiConverterString.read(from: &buf), 
+                totalScore: FfiConverterInt32.read(from: &buf), 
+                passed: FfiConverterBool.read(from: &buf), 
+                sectionScores: FfiConverterSequenceTypeExamSectionScore.read(from: &buf), 
+                takenAt: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ExamHistoryRecord, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.jlptLevel, into: &buf)
+        FfiConverterString.write(value.preset, into: &buf)
+        FfiConverterInt32.write(value.totalScore, into: &buf)
+        FfiConverterBool.write(value.passed, into: &buf)
+        FfiConverterSequenceTypeExamSectionScore.write(value.sectionScores, into: &buf)
+        FfiConverterInt64.write(value.takenAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExamHistoryRecord_lift(_ buf: RustBuffer) throws -> ExamHistoryRecord {
+    return try FfiConverterTypeExamHistoryRecord.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExamHistoryRecord_lower(_ value: ExamHistoryRecord) -> RustBuffer {
+    return FfiConverterTypeExamHistoryRecord.lower(value)
 }
 
 
@@ -3149,6 +3360,128 @@ public func FfiConverterTypeKanaItem_lower(_ value: KanaItem) -> RustBuffer {
 }
 
 
+public struct KanjiCardEntry {
+    public var info: KanjiInfo
+    public var srsState: CardState
+    public var dueAt: Int64
+    public var reps: Int32
+    public var lapses: Int32
+    public var stability: Double
+    public var difficulty: Double
+    public var isMastered: Bool
+    public var bestStrokeScore: Int32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(info: KanjiInfo, srsState: CardState, dueAt: Int64, reps: Int32, lapses: Int32, stability: Double, difficulty: Double, isMastered: Bool, bestStrokeScore: Int32) {
+        self.info = info
+        self.srsState = srsState
+        self.dueAt = dueAt
+        self.reps = reps
+        self.lapses = lapses
+        self.stability = stability
+        self.difficulty = difficulty
+        self.isMastered = isMastered
+        self.bestStrokeScore = bestStrokeScore
+    }
+}
+
+
+
+extension KanjiCardEntry: Equatable, Hashable {
+    public static func ==(lhs: KanjiCardEntry, rhs: KanjiCardEntry) -> Bool {
+        if lhs.info != rhs.info {
+            return false
+        }
+        if lhs.srsState != rhs.srsState {
+            return false
+        }
+        if lhs.dueAt != rhs.dueAt {
+            return false
+        }
+        if lhs.reps != rhs.reps {
+            return false
+        }
+        if lhs.lapses != rhs.lapses {
+            return false
+        }
+        if lhs.stability != rhs.stability {
+            return false
+        }
+        if lhs.difficulty != rhs.difficulty {
+            return false
+        }
+        if lhs.isMastered != rhs.isMastered {
+            return false
+        }
+        if lhs.bestStrokeScore != rhs.bestStrokeScore {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(info)
+        hasher.combine(srsState)
+        hasher.combine(dueAt)
+        hasher.combine(reps)
+        hasher.combine(lapses)
+        hasher.combine(stability)
+        hasher.combine(difficulty)
+        hasher.combine(isMastered)
+        hasher.combine(bestStrokeScore)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKanjiCardEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KanjiCardEntry {
+        return
+            try KanjiCardEntry(
+                info: FfiConverterTypeKanjiInfo.read(from: &buf), 
+                srsState: FfiConverterTypeCardState.read(from: &buf), 
+                dueAt: FfiConverterInt64.read(from: &buf), 
+                reps: FfiConverterInt32.read(from: &buf), 
+                lapses: FfiConverterInt32.read(from: &buf), 
+                stability: FfiConverterDouble.read(from: &buf), 
+                difficulty: FfiConverterDouble.read(from: &buf), 
+                isMastered: FfiConverterBool.read(from: &buf), 
+                bestStrokeScore: FfiConverterInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KanjiCardEntry, into buf: inout [UInt8]) {
+        FfiConverterTypeKanjiInfo.write(value.info, into: &buf)
+        FfiConverterTypeCardState.write(value.srsState, into: &buf)
+        FfiConverterInt64.write(value.dueAt, into: &buf)
+        FfiConverterInt32.write(value.reps, into: &buf)
+        FfiConverterInt32.write(value.lapses, into: &buf)
+        FfiConverterDouble.write(value.stability, into: &buf)
+        FfiConverterDouble.write(value.difficulty, into: &buf)
+        FfiConverterBool.write(value.isMastered, into: &buf)
+        FfiConverterInt32.write(value.bestStrokeScore, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKanjiCardEntry_lift(_ buf: RustBuffer) throws -> KanjiCardEntry {
+    return try FfiConverterTypeKanjiCardEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKanjiCardEntry_lower(_ value: KanjiCardEntry) -> RustBuffer {
+    return FfiConverterTypeKanjiCardEntry.lower(value)
+}
+
+
 public struct KanjiInfo {
     public var character: String
     public var hanviet: String
@@ -3390,6 +3723,168 @@ public func FfiConverterTypeLessonSummary_lift(_ buf: RustBuffer) throws -> Less
 #endif
 public func FfiConverterTypeLessonSummary_lower(_ value: LessonSummary) -> RustBuffer {
     return FfiConverterTypeLessonSummary.lower(value)
+}
+
+
+public struct LevelProgressSummary {
+    public var level: String
+    public var vocabTotal: Int32
+    public var vocabMastered: Int32
+    public var vocabDue: Int32
+    public var kanjiTotal: Int32
+    public var kanjiMastered: Int32
+    public var kanjiDue: Int32
+    public var grammarTotal: Int32
+    public var grammarMastered: Int32
+    public var grammarDue: Int32
+    public var readingTotal: Int32
+    public var readingCompleted: Int32
+    public var bestMockScore: Int32
+    public var mockExamPassedCount: Int32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(level: String, vocabTotal: Int32, vocabMastered: Int32, vocabDue: Int32, kanjiTotal: Int32, kanjiMastered: Int32, kanjiDue: Int32, grammarTotal: Int32, grammarMastered: Int32, grammarDue: Int32, readingTotal: Int32, readingCompleted: Int32, bestMockScore: Int32, mockExamPassedCount: Int32) {
+        self.level = level
+        self.vocabTotal = vocabTotal
+        self.vocabMastered = vocabMastered
+        self.vocabDue = vocabDue
+        self.kanjiTotal = kanjiTotal
+        self.kanjiMastered = kanjiMastered
+        self.kanjiDue = kanjiDue
+        self.grammarTotal = grammarTotal
+        self.grammarMastered = grammarMastered
+        self.grammarDue = grammarDue
+        self.readingTotal = readingTotal
+        self.readingCompleted = readingCompleted
+        self.bestMockScore = bestMockScore
+        self.mockExamPassedCount = mockExamPassedCount
+    }
+}
+
+
+
+extension LevelProgressSummary: Equatable, Hashable {
+    public static func ==(lhs: LevelProgressSummary, rhs: LevelProgressSummary) -> Bool {
+        if lhs.level != rhs.level {
+            return false
+        }
+        if lhs.vocabTotal != rhs.vocabTotal {
+            return false
+        }
+        if lhs.vocabMastered != rhs.vocabMastered {
+            return false
+        }
+        if lhs.vocabDue != rhs.vocabDue {
+            return false
+        }
+        if lhs.kanjiTotal != rhs.kanjiTotal {
+            return false
+        }
+        if lhs.kanjiMastered != rhs.kanjiMastered {
+            return false
+        }
+        if lhs.kanjiDue != rhs.kanjiDue {
+            return false
+        }
+        if lhs.grammarTotal != rhs.grammarTotal {
+            return false
+        }
+        if lhs.grammarMastered != rhs.grammarMastered {
+            return false
+        }
+        if lhs.grammarDue != rhs.grammarDue {
+            return false
+        }
+        if lhs.readingTotal != rhs.readingTotal {
+            return false
+        }
+        if lhs.readingCompleted != rhs.readingCompleted {
+            return false
+        }
+        if lhs.bestMockScore != rhs.bestMockScore {
+            return false
+        }
+        if lhs.mockExamPassedCount != rhs.mockExamPassedCount {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(level)
+        hasher.combine(vocabTotal)
+        hasher.combine(vocabMastered)
+        hasher.combine(vocabDue)
+        hasher.combine(kanjiTotal)
+        hasher.combine(kanjiMastered)
+        hasher.combine(kanjiDue)
+        hasher.combine(grammarTotal)
+        hasher.combine(grammarMastered)
+        hasher.combine(grammarDue)
+        hasher.combine(readingTotal)
+        hasher.combine(readingCompleted)
+        hasher.combine(bestMockScore)
+        hasher.combine(mockExamPassedCount)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLevelProgressSummary: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LevelProgressSummary {
+        return
+            try LevelProgressSummary(
+                level: FfiConverterString.read(from: &buf), 
+                vocabTotal: FfiConverterInt32.read(from: &buf), 
+                vocabMastered: FfiConverterInt32.read(from: &buf), 
+                vocabDue: FfiConverterInt32.read(from: &buf), 
+                kanjiTotal: FfiConverterInt32.read(from: &buf), 
+                kanjiMastered: FfiConverterInt32.read(from: &buf), 
+                kanjiDue: FfiConverterInt32.read(from: &buf), 
+                grammarTotal: FfiConverterInt32.read(from: &buf), 
+                grammarMastered: FfiConverterInt32.read(from: &buf), 
+                grammarDue: FfiConverterInt32.read(from: &buf), 
+                readingTotal: FfiConverterInt32.read(from: &buf), 
+                readingCompleted: FfiConverterInt32.read(from: &buf), 
+                bestMockScore: FfiConverterInt32.read(from: &buf), 
+                mockExamPassedCount: FfiConverterInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LevelProgressSummary, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.level, into: &buf)
+        FfiConverterInt32.write(value.vocabTotal, into: &buf)
+        FfiConverterInt32.write(value.vocabMastered, into: &buf)
+        FfiConverterInt32.write(value.vocabDue, into: &buf)
+        FfiConverterInt32.write(value.kanjiTotal, into: &buf)
+        FfiConverterInt32.write(value.kanjiMastered, into: &buf)
+        FfiConverterInt32.write(value.kanjiDue, into: &buf)
+        FfiConverterInt32.write(value.grammarTotal, into: &buf)
+        FfiConverterInt32.write(value.grammarMastered, into: &buf)
+        FfiConverterInt32.write(value.grammarDue, into: &buf)
+        FfiConverterInt32.write(value.readingTotal, into: &buf)
+        FfiConverterInt32.write(value.readingCompleted, into: &buf)
+        FfiConverterInt32.write(value.bestMockScore, into: &buf)
+        FfiConverterInt32.write(value.mockExamPassedCount, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLevelProgressSummary_lift(_ buf: RustBuffer) throws -> LevelProgressSummary {
+    return try FfiConverterTypeLevelProgressSummary.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLevelProgressSummary_lower(_ value: LevelProgressSummary) -> RustBuffer {
+    return FfiConverterTypeLevelProgressSummary.lower(value)
 }
 
 
@@ -5382,6 +5877,31 @@ fileprivate struct FfiConverterSequenceTypeDictEntry: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeExamHistoryRecord: FfiConverterRustBuffer {
+    typealias SwiftType = [ExamHistoryRecord]
+
+    public static func write(_ value: [ExamHistoryRecord], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeExamHistoryRecord.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ExamHistoryRecord] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ExamHistoryRecord]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeExamHistoryRecord.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeExamQuestion: FfiConverterRustBuffer {
     typealias SwiftType = [ExamQuestion]
 
@@ -5507,6 +6027,31 @@ fileprivate struct FfiConverterSequenceTypeKanaItem: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeKanjiCardEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [KanjiCardEntry]
+
+    public static func write(_ value: [KanjiCardEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKanjiCardEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KanjiCardEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KanjiCardEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKanjiCardEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeKanjiInfo: FfiConverterRustBuffer {
     typealias SwiftType = [KanjiInfo]
 
@@ -5549,6 +6094,31 @@ fileprivate struct FfiConverterSequenceTypeLessonSummary: FfiConverterRustBuffer
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeLessonSummary.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeLevelProgressSummary: FfiConverterRustBuffer {
+    typealias SwiftType = [LevelProgressSummary]
+
+    public static func write(_ value: [LevelProgressSummary], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLevelProgressSummary.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LevelProgressSummary] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LevelProgressSummary]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLevelProgressSummary.read(from: &buf))
         }
         return seq
     }
@@ -5897,6 +6467,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_kotojp_core_checksum_method_kotojpcore_generate_quiz_by_level() != 5527) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_get_all_level_progress() != 34003) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_get_card_maturity_stats() != 37838) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5904,6 +6477,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_get_daily_plan_status() != 45529) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_get_daily_plan_status_for_level() != 18578) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_get_dashboard_stats() != 3236) {
@@ -5921,6 +6497,12 @@ private var initializationResult: InitializationResult = {
     if (uniffi_kotojp_core_checksum_method_kotojpcore_get_due_grammar_cards() != 29888) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_get_due_kanji_cards() != 1349) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_get_exam_history() != 2284) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_get_leech_words() != 9424) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5928,6 +6510,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_get_lesson_summaries() != 8484) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_get_level_progress_summary() != 56591) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_get_reading_passage() != 742) {
@@ -5946,6 +6531,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_get_vocab_by_id() != 15820) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_grade_jlpt_mock_exam() != 47706) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_grammar_count() != 8579) {
@@ -5979,6 +6567,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_kanji_count() != 42644) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_list_kanji_by_level() != 31971) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_list_mastered_grammar_ids() != 17500) {
@@ -6030,6 +6621,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_submit_grammar_review() != 7453) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_submit_kanji_review() != 4545) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_submit_quiz_answer() != 9621) {

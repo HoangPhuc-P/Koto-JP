@@ -1602,15 +1602,15 @@ fn test_v5_consumer_syncable_settings_and_pack_versions() {
     // Dataset pack version constants
     assert_eq!(
         kotojp_core::vocab_dataset_version(),
-        "2026-12-29-v4.3.0-n5-n1-clean-gz"
+        "2027-01-01-v4.4.0-n5-n1-parity-gz"
     );
     assert_eq!(
         kotojp_core::dict_pack_version(),
-        "2026-12-29-cleanroom-vi-23k-kvg-v43"
+        "2027-01-01-cleanroom-vi-23k-kvg-v44"
     );
     assert_eq!(
         kotojp_core::grammar_pack_version(),
-        "2026-12-27-grammar-vi-450-v42"
+        "2027-01-01-grammar-vi-450-v44"
     );
     assert_eq!(
         kotojp_core::reading_pack_version(),
@@ -2464,12 +2464,29 @@ fn legal_and_privacy_texts_complete() {
         "KanjiDictVN",
         "orme-jp",
         "--strict-open-license",
+        "CC-BY-SA 4.0",
+        "rodio",
+        "ring",
+        "ed25519-dalek",
+        "LICENSES/",
     ] {
         assert!(lic.contains(needle), "licenses text missing '{needle}'");
     }
+    assert!(
+        !lic.contains("rodio / symphonia / dwrote — Giấy phép MPL-2.0"),
+        "rodio must not be mislabeled as MPL-2.0"
+    );
 
     let priv_vi = kotojp_core::privacy_policy_vi_text();
-    for needle in ["telemetry", "AES-256-GCM", "TTS", "Cloud", "LAN QR"] {
+    for needle in [
+        "telemetry",
+        "AES-256-GCM",
+        "TTS",
+        "Cloud",
+        "LAN QR",
+        "VOICEVOX",
+        "127.0.0.1",
+    ] {
         assert!(
             priv_vi.contains(needle),
             "privacy policy missing '{needle}'"
@@ -2927,4 +2944,346 @@ fn streak_freeze_no_instant_shield_refund_on_gap() {
         "consumed shield must not auto-refund on recovery day"
     );
     assert!(st14.freeze_used_recently);
+}
+
+#[test]
+fn kanji_srs_fsrs_and_lww_backup_restore() {
+    let mut dev_a = Database::open(":memory:").unwrap();
+    let mut dev_b = Database::open(":memory:").unwrap();
+    dev_a.import_kanji_pack_gzip(KANJI_GZ).unwrap();
+    dev_b.import_kanji_pack_gzip(KANJI_GZ).unwrap();
+
+    // list_kanji_by_level returns strictly requested JLPT level
+    let n5_list = dev_a.list_kanji_by_level("N5", 200).unwrap();
+    assert!(!n5_list.is_empty());
+    assert!(n5_list.iter().all(|k| k.info.jlpt == "N5"));
+    assert!(n5_list.iter().all(|k| k.reps == 0 && !k.is_mastered));
+
+    // get_due_kanji_cards returns new cards when none are due yet
+    let due_init = dev_a
+        .get_due_kanji_cards("N5", 5, 10, Some(1_700_000_000))
+        .unwrap();
+    assert_eq!(due_init.len(), 5);
+    let target_ch = due_init[0].info.character.clone();
+
+    let t0 = 1_700_000_000i64;
+    let r1 = dev_a
+        .submit_kanji_review(&target_ch, ReviewRating::Good, 82, 1200, Some(t0))
+        .unwrap();
+    assert_eq!(r1.info.character, target_ch);
+    assert_eq!(r1.reps, 1);
+    assert_eq!(r1.best_stroke_score, 82);
+    assert!(r1.due_at > t0);
+    assert_eq!(r1.srs_state, kotojp_core::models::CardState::Review);
+
+    // Lower stroke score must not regress best_stroke_score; higher stroke score improves it
+    let t1 = r1.due_at + 3600;
+    let r2 = dev_a
+        .submit_kanji_review(&target_ch, ReviewRating::Easy, 65, 900, Some(t1))
+        .unwrap();
+    assert_eq!(r2.reps, 2);
+    assert_eq!(r2.best_stroke_score, 82);
+
+    let t2 = r2.due_at + 3600;
+    let r3 = dev_a
+        .submit_kanji_review(&target_ch, ReviewRating::Easy, 96, 800, Some(t2))
+        .unwrap();
+    assert_eq!(r3.reps, 3);
+    assert_eq!(r3.best_stroke_score, 96);
+    assert!(
+        r3.is_mastered,
+        "after repeated Easy reviews kanji should become mastered"
+    );
+
+    // Due count reflects overdue kanji at t3 > r3.due_at
+    assert_eq!(dev_a.kanji_due_count("N5", Some(t2)).unwrap(), 0);
+    assert_eq!(
+        dev_a.kanji_due_count("N5", Some(r3.due_at + 10)).unwrap(),
+        1
+    );
+
+    // Device B reviews the same kanji only once with a higher stroke score (99)
+    dev_b
+        .submit_kanji_review(&target_ch, ReviewRating::Good, 99, 1000, Some(t0))
+        .unwrap();
+
+    // 2-way LWW backup/restore via encrypted KOTOENC2 cloud sync
+    let snap_a = dev_a
+        .merge_cloud_backup_and_export(None, Some("koto-secret-v5"))
+        .unwrap();
+    assert!(snap_a.merged_content.starts_with("KOTOENC2:"));
+
+    let sync_b = dev_b
+        .merge_cloud_backup_and_export(Some(&snap_a.merged_content), Some("koto-secret-v5"))
+        .unwrap();
+    assert!(sync_b.had_remote);
+    assert!(sync_b.logs_added >= 3);
+
+    // Device B must have Device A's 3-rep mastered FSRS state AND keep best_stroke_score = 99
+    let b_card = dev_b
+        .list_kanji_by_level("N5", 200)
+        .unwrap()
+        .into_iter()
+        .find(|k| k.info.character == target_ch)
+        .unwrap();
+    assert_eq!(b_card.reps, 3);
+    assert!(b_card.is_mastered);
+    assert_eq!(b_card.best_stroke_score, 99);
+
+    // Backward compatibility: importing an older backup JSON without kanji_srs/kanji_review_logs/exam_history succeeds
+    let legacy_backup = r#"{"format_version":2,"device_id":"old_dev","exported_at":1700000000000,"cards":[],"review_logs":[],"settings":[]}"#;
+    let res = dev_b.import_backup_json(legacy_backup).unwrap();
+    assert_eq!(res.cards_merged, 0);
+}
+
+#[test]
+fn exam_history_persistence_and_lww_sync() {
+    let core = kotojp_core::KotoJpCore::open(":memory:".to_string()).unwrap();
+    core.import_vocab_json_gzip(VOCAB_GZ.to_vec()).unwrap();
+    core.import_grammar_pack_gzip(GRAMMAR_GZ.to_vec()).unwrap();
+    core.import_reading_pack_gzip(READING_GZ.to_vec()).unwrap();
+
+    // 1. Evaluate via existing KotoJpCore::evaluate_jlpt_mock_exam persists into exam_history
+    let quick = core
+        .generate_jlpt_mock_exam("N5".to_string(), "quick".to_string())
+        .unwrap();
+    let all_right: Vec<i32> = quick.questions.iter().map(|q| q.correct_index).collect();
+    let eval_res =
+        core.evaluate_jlpt_mock_exam("N5".to_string(), quick.questions.clone(), all_right);
+    assert!(eval_res.passed);
+    assert_eq!(eval_res.score_100, 100);
+
+    // 2. Grade via explicit grade_jlpt_mock_exam also persists with explicit preset
+    let full = core
+        .generate_jlpt_mock_exam("N4".to_string(), "full".to_string())
+        .unwrap();
+    let all_wrong: Vec<i32> = full
+        .questions
+        .iter()
+        .map(|q| (q.correct_index + 1) % q.options.len() as i32)
+        .collect();
+    let grade_res = core
+        .grade_jlpt_mock_exam(
+            "N4".to_string(),
+            "full".to_string(),
+            full.questions.clone(),
+            all_wrong,
+        )
+        .unwrap();
+    assert!(!grade_res.passed);
+    assert_eq!(grade_res.score_100, 0);
+
+    let n5_hist = core.get_exam_history("N5".to_string(), 10).unwrap();
+    assert_eq!(n5_hist.len(), 1);
+    assert_eq!(n5_hist[0].jlpt_level, "N5");
+    assert_eq!(n5_hist[0].preset, "quick");
+    assert_eq!(n5_hist[0].total_score, 100);
+    assert!(n5_hist[0].passed);
+    assert_eq!(n5_hist[0].section_scores.len(), 4);
+
+    let all_hist = core.get_exam_history("".to_string(), 10).unwrap();
+    assert_eq!(all_hist.len(), 2);
+
+    // 3. Export & import into a fresh device preserves exam_history idempotently
+    let backup_json = core.export_backup_json().unwrap();
+    let mut dev_b = Database::open(":memory:").unwrap();
+    dev_b.import_backup_json(&backup_json).unwrap();
+    let synced_hist = dev_b.get_exam_history("", 10).unwrap();
+    assert_eq!(synced_hist.len(), 2);
+    assert!(synced_hist.iter().any(|h| h.jlpt_level == "N5" && h.passed));
+    assert!(synced_hist
+        .iter()
+        .any(|h| h.jlpt_level == "N4" && !h.passed && h.preset == "full"));
+    // Re-importing the same backup is idempotent
+    dev_b.import_backup_json(&backup_json).unwrap();
+    assert_eq!(dev_b.get_exam_history("", 10).unwrap().len(), 2);
+}
+
+#[test]
+fn level_progress_summary_and_daily_plan_for_level() {
+    let mut db = Database::open(":memory:").unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    db.import_kanji_pack_gzip(KANJI_GZ).unwrap();
+    db.import_grammar_pack_gzip(GRAMMAR_GZ).unwrap();
+    db.import_reading_pack_gzip(READING_GZ).unwrap();
+
+    let t0 = 1_700_100_000i64;
+    // Complete 1 N5 vocab mastery, 1 N5 vocab due review, 1 N5 kanji review, 1 N5 grammar review, 1 N5 reading, 1 N5 passing mock exam
+    let n5_vocab = db.get_due_cards_by_level("N5", -1, 2, 2, Some(t0)).unwrap();
+    let n5_vid_mastered = n5_vocab[0].id.clone();
+    let n5_vid_due = n5_vocab[1].id.clone();
+    db.toggle_mastered(&n5_vid_mastered).unwrap();
+    db.submit_review(&n5_vid_due, ReviewRating::Again, 500, Some(t0))
+        .unwrap();
+
+    let n5_kanji = db.list_kanji_by_level("N5", 1).unwrap()[0]
+        .info
+        .character
+        .clone();
+    let k_after = db
+        .submit_kanji_review(&n5_kanji, ReviewRating::Again, 88, 700, Some(t0))
+        .unwrap();
+    assert!(k_after.due_at > t0);
+
+    let n5_grammar = db.get_due_grammar_cards("N5", 1, 1, Some(t0)).unwrap()[0]
+        .entry
+        .id
+        .clone();
+    db.submit_grammar_review(&n5_grammar, ReviewRating::Again, 600, Some(t0))
+        .unwrap();
+    db.toggle_grammar_mastered(&n5_grammar).unwrap();
+
+    let n5_reading = db.list_reading_passages("N5", 1).unwrap()[0].id.clone();
+    db.submit_reading_result(&n5_reading, 2, 2, Some(t0))
+        .unwrap();
+
+    let n5_exam = db.generate_jlpt_mock_exam("N5", "quick").unwrap();
+    let right_ans: Vec<i32> = n5_exam.questions.iter().map(|q| q.correct_index).collect();
+    db.grade_jlpt_mock_exam("N5", "quick", &n5_exam.questions, &right_ans, Some(t0))
+        .unwrap();
+
+    // Advance 10 minutes so Learning/Again cards are due
+    let t_check = t0 + 600;
+    let all = db.get_all_level_progress(Some(t_check)).unwrap();
+    assert_eq!(all.len(), 5);
+    assert_eq!(
+        all.iter().map(|s| s.level.as_str()).collect::<Vec<_>>(),
+        vec!["N5", "N4", "N3", "N2", "N1"]
+    );
+    for s in &all {
+        assert!(
+            s.vocab_total > 0,
+            "expected vocab_total > 0 for {}",
+            s.level
+        );
+        assert!(
+            s.kanji_total > 0,
+            "expected kanji_total > 0 for {}",
+            s.level
+        );
+        assert!(
+            s.grammar_total > 0,
+            "expected grammar_total > 0 for {}",
+            s.level
+        );
+        assert_eq!(s.reading_total, 10, "expected 10 readings for {}", s.level);
+    }
+
+    let n5 = &all[0];
+    assert_eq!(n5.vocab_mastered, 1);
+    assert_eq!(n5.vocab_due, 1);
+    assert_eq!(n5.kanji_due, 1);
+    assert_eq!(n5.grammar_mastered, 1);
+    assert_eq!(n5.grammar_due, 1);
+    assert_eq!(n5.reading_completed, 1);
+    assert_eq!(n5.best_mock_score, 100);
+    assert_eq!(n5.mock_exam_passed_count, 1);
+
+    let n4 = &all[1];
+    assert_eq!(n4.vocab_due, 0);
+    assert_eq!(n4.kanji_due, 0);
+    assert_eq!(n4.grammar_due, 0);
+    assert_eq!(n4.reading_completed, 0);
+    assert_eq!(n4.best_mock_score, 0);
+    assert_eq!(n4.mock_exam_passed_count, 0);
+
+    // Daily plan scoped to N5 vs N4 vs ALL
+    let plan_n5 = db
+        .get_daily_plan_status_for_level("N5", Some(t_check))
+        .unwrap();
+    assert_eq!(plan_n5.grammar_due, 1);
+    assert_eq!(plan_n5.grammar_reviewed_today, 1);
+    assert_eq!(plan_n5.kanji_due, 1);
+    assert_eq!(plan_n5.kanji_reviewed_today, 1);
+    assert_eq!(plan_n5.reading_done_today, 1);
+    assert!(plan_n5.reviewed_today >= 3);
+
+    let plan_n4 = db
+        .get_daily_plan_status_for_level("N4", Some(t_check))
+        .unwrap();
+    assert_eq!(plan_n4.grammar_due, 0);
+    assert_eq!(plan_n4.grammar_reviewed_today, 0);
+    assert_eq!(plan_n4.kanji_due, 0);
+    assert_eq!(plan_n4.kanji_reviewed_today, 0);
+    assert_eq!(plan_n4.reading_done_today, 0);
+    assert_eq!(plan_n4.reviewed_today, plan_n5.reviewed_today);
+    assert_eq!(plan_n4.streak_days, plan_n5.streak_days);
+}
+
+#[test]
+fn exam_strict_per_level_pools_and_choukai_tts_label() {
+    let db = Database::open(":memory:").unwrap();
+    db.import_vocab_json_gzip(VOCAB_GZ).unwrap();
+    db.import_grammar_pack_gzip(GRAMMAR_GZ).unwrap();
+    db.import_reading_pack_gzip(READING_GZ).unwrap();
+
+    for lvl in ["N5", "N4", "N3", "N2", "N1"] {
+        for (preset, expected_total) in [("quick", 20usize), ("full", 40usize)] {
+            let exam = db.generate_jlpt_mock_exam(lvl, preset).unwrap();
+            assert_eq!(
+                exam.questions.len(),
+                expected_total,
+                "exam {lvl}/{preset} must have {expected_total} Qs"
+            );
+
+            for q in &exam.questions {
+                match q.section.as_str() {
+                    "moji_goi" | "choukai" => {
+                        let v = db
+                            .get_vocab_by_id(&q.source_id)
+                            .unwrap()
+                            .unwrap_or_else(|| {
+                                panic!("missing vocab {} in {lvl}/{preset}", q.source_id)
+                            });
+                        assert_eq!(
+                            v.level, lvl,
+                            "cross-level bleed in {lvl}/{preset} section {}: vocab {} has level {}",
+                            q.section, v.id, v.level
+                        );
+                        if q.section == "choukai" {
+                            assert!(
+                                !q.audio_text.trim().is_empty(),
+                                "choukai audio_text must be non-empty"
+                            );
+                            // Full-sentence example prioritized over single word
+                            assert_eq!(
+                                q.audio_text, v.example_jp,
+                                "choukai must prioritize full-sentence example_jp for {lvl}/{preset}"
+                            );
+                        }
+                    }
+                    "bunpou" => {
+                        let found = db
+                            .search_grammar("", lvl, 200)
+                            .unwrap()
+                            .into_iter()
+                            .any(|g| g.id == q.source_id);
+                        assert!(
+                            found,
+                            "cross-level bleed in {lvl}/{preset} bunpou: grammar {} not in {lvl}",
+                            q.source_id
+                        );
+                    }
+                    "dokkai" => {
+                        let passage = db.get_reading_passage(&q.source_id).unwrap().unwrap();
+                        assert_eq!(
+                            passage.level, lvl,
+                            "cross-level bleed in {lvl}/{preset} dokkai: reading {} has level {}",
+                            passage.id, passage.level
+                        );
+                    }
+                    other => panic!("unexpected section {other}"),
+                }
+            }
+
+            let ans: Vec<i32> = exam.questions.iter().map(|q| q.correct_index).collect();
+            let res = kotojp_core::db::evaluate_jlpt_mock_exam(lvl, &exam.questions, &ans);
+            let choukai = res
+                .sections
+                .iter()
+                .find(|s| s.section == "choukai")
+                .expect("choukai section score must exist");
+            assert_eq!(choukai.label_vi, "Nghe hiểu · TTS (聴解)");
+        }
+    }
 }

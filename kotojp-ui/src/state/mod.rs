@@ -1,4 +1,5 @@
 mod dictionary;
+mod kanji;
 mod practice;
 mod sync_backup;
 pub use sync_backup::{has_encrypted_backup_prefix, is_backup_json_payload};
@@ -8,10 +9,10 @@ use crate::theme::ThemeMode;
 use kotojp_core::KotoJpCore;
 use kotojp_core::models::{
     ConjugationRow, DailyPlanStatus, DailyStat, DashboardStats, DeinflectionMatch, DictEntry,
-    ExamQuestion, ExamResult, ExamSession, GrammarCardEntry, GrammarEntry, KanaItem, KanjiInfo,
-    LessonSummary, MaturityStats, PlacementResult, QuizQuestion, ReadingPassageDetail,
-    ReadingPassageSummary, ReviewRating, RubySegment, SchedulePreview, StrokeEvaluation,
-    StrokePoint, VocabEntry,
+    ExamHistoryRecord, ExamQuestion, ExamResult, ExamSession, GrammarCardEntry, GrammarEntry,
+    KanaItem, KanjiCardEntry, KanjiInfo, LessonSummary, LevelProgressSummary, MaturityStats,
+    PlacementResult, QuizQuestion, ReadingPassageDetail, ReadingPassageSummary, ReviewRating,
+    RubySegment, SchedulePreview, StrokeEvaluation, StrokePoint, VocabEntry,
 };
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -49,6 +50,7 @@ impl AppTab {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CoursesSubTab {
     Vocab,
+    Kanji,
     Grammar,
     Reading,
     Kana,
@@ -151,9 +153,30 @@ pub struct KotoUiState {
 
     pub stats: DashboardStats,
     pub daily_plan: DailyPlanStatus,
+    pub level_progress: Vec<LevelProgressSummary>,
+    pub exam_history: Vec<ExamHistoryRecord>,
     pub lessons: Vec<LessonSummary>,
     pub courses_sub_tab: CoursesSubTab,
     pub courses_level_filter: Option<&'static str>,
+    pub kanji_entries: Vec<KanjiCardEntry>,
+    pub kanji_due_count: i32,
+    pub active_course_kanji: Option<KanjiCardEntry>,
+    pub kanji_srs_active: bool,
+    pub kanji_srs_queue: Vec<KanjiCardEntry>,
+    pub kanji_srs_index: usize,
+    pub kanji_srs_flipped: bool,
+    pub kanji_srs_shown_at: Instant,
+    pub kanji_srs_reviewed: usize,
+    pub kanji_srs_good: usize,
+    pub kanji_course_show_diagram: bool,
+    pub kanji_course_stroke_step: Option<usize>,
+    pub kanji_course_draw_stroke_idx: usize,
+    pub kanji_course_draw_active: bool,
+    pub kanji_course_draw_current_points: Vec<StrokePoint>,
+    pub kanji_course_draw_completed_strokes: Vec<Vec<StrokePoint>>,
+    pub kanji_course_draw_feedback: Option<StrokeEvaluation>,
+    pub kanji_course_draw_show_hint: bool,
+    pub kanji_course_stroke_scores: Vec<i32>,
     pub grammar_entries: Vec<GrammarEntry>,
     pub grammar_search_query: String,
     pub grammar_search_seq: u64,
@@ -428,16 +451,40 @@ impl KotoUiState {
             heatmap_30d: vec![],
         });
 
-        let daily_plan = core.get_daily_plan_status().unwrap_or(DailyPlanStatus {
-            reviewed_today: stats.reviewed_today,
-            daily_goal,
-            grammar_due: 0,
-            grammar_reviewed_today: 0,
-            reading_done_today: 0,
-            streak_days: stats.streak_days,
-            streak_freezes: 0,
-            freeze_used_recently: false,
-        });
+        let scoped_lvl = if matches!(target_jlpt_level.as_str(), "N5" | "N4" | "N3" | "N2" | "N1") {
+            target_jlpt_level.clone()
+        } else {
+            String::new()
+        };
+        let daily_plan =
+            core.get_daily_plan_status_for_level(scoped_lvl)
+                .unwrap_or(DailyPlanStatus {
+                    reviewed_today: stats.reviewed_today,
+                    daily_goal,
+                    grammar_due: 0,
+                    grammar_reviewed_today: 0,
+                    kanji_due: 0,
+                    kanji_reviewed_today: 0,
+                    reading_done_today: 0,
+                    streak_days: stats.streak_days,
+                    streak_freezes: 0,
+                    freeze_used_recently: false,
+                });
+        let level_progress = core.get_all_level_progress().unwrap_or_default();
+        let exam_history = core.get_exam_history(String::new(), 8).unwrap_or_default();
+        let initial_kanji_lvl =
+            if matches!(target_jlpt_level.as_str(), "N5" | "N4" | "N3" | "N2" | "N1") {
+                target_jlpt_level.clone()
+            } else {
+                "N5".to_string()
+            };
+        let kanji_entries = core
+            .list_kanji_by_level(initial_kanji_lvl.clone(), 300)
+            .unwrap_or_default();
+        let kanji_due_count = core
+            .get_level_progress_summary(initial_kanji_lvl)
+            .map(|s| s.kanji_due)
+            .unwrap_or(0);
 
         let lessons = core.get_lesson_summaries().unwrap_or_default();
         let grammar_entries = core
@@ -504,9 +551,30 @@ impl KotoUiState {
             advanced_srs_expanded,
             stats,
             daily_plan,
+            level_progress,
+            exam_history,
             lessons,
             courses_sub_tab: CoursesSubTab::Vocab,
             courses_level_filter: None,
+            kanji_entries,
+            kanji_due_count,
+            active_course_kanji: None,
+            kanji_srs_active: false,
+            kanji_srs_queue: vec![],
+            kanji_srs_index: 0,
+            kanji_srs_flipped: false,
+            kanji_srs_shown_at: Instant::now(),
+            kanji_srs_reviewed: 0,
+            kanji_srs_good: 0,
+            kanji_course_show_diagram: false,
+            kanji_course_stroke_step: None,
+            kanji_course_draw_stroke_idx: 0,
+            kanji_course_draw_active: false,
+            kanji_course_draw_current_points: vec![],
+            kanji_course_draw_completed_strokes: vec![],
+            kanji_course_draw_feedback: None,
+            kanji_course_draw_show_hint: false,
+            kanji_course_stroke_scores: vec![],
             grammar_entries,
             grammar_search_query: String::new(),
             grammar_search_seq: 0,
@@ -680,6 +748,22 @@ impl KotoUiState {
             .set_setting("onboarding_done".into(), "true".into());
     }
 
+    pub fn active_level_code(&self) -> &str {
+        match self.target_jlpt_level.as_str() {
+            "N5" | "N4" | "N3" | "N2" | "N1" => self.target_jlpt_level.as_str(),
+            _ => "",
+        }
+    }
+
+    pub fn active_level_progress(&self) -> Option<&LevelProgressSummary> {
+        let code = self.active_level_code();
+        if code.is_empty() {
+            None
+        } else {
+            self.level_progress.iter().find(|s| s.level == code)
+        }
+    }
+
     pub fn set_target_jlpt_level(&mut self, level: &str) {
         let normalized = match level.trim().to_ascii_uppercase().as_str() {
             "BEGINNER" | "N5" | "N4" | "N3" | "N2" | "N1" | "ALL" => {
@@ -691,12 +775,25 @@ impl KotoUiState {
         let _ = self
             .core
             .set_setting("target_jlpt_level".into(), normalized.clone());
-        self.practice_level_filter =
-            if matches!(normalized.as_str(), "N5" | "N4" | "N3" | "N2" | "N1") {
-                normalized
-            } else {
-                String::new()
+        let is_jlpt = matches!(normalized.as_str(), "N5" | "N4" | "N3" | "N2" | "N1");
+        self.practice_level_filter = if is_jlpt {
+            normalized.clone()
+        } else {
+            String::new()
+        };
+        if is_jlpt {
+            self.exam_level = normalized.clone();
+            self.courses_level_filter = match normalized.as_str() {
+                "N5" => Some("N5"),
+                "N4" => Some("N4"),
+                "N3" => Some("N3"),
+                "N2" => Some("N2"),
+                "N1" => Some("N1"),
+                _ => None,
             };
+        }
+        self.refresh_daily_plan();
+        self.reload_kanji_courses();
     }
 
     pub fn set_audio_online_fallback(&mut self, enabled: bool, platform: &dyn PlatformBridge) {
@@ -1047,7 +1144,8 @@ impl KotoUiState {
     }
 
     pub fn refresh_daily_plan(&mut self) {
-        if let Ok(dp) = self.core.get_daily_plan_status() {
+        let lvl = self.active_level_code().to_string();
+        if let Ok(dp) = self.core.get_daily_plan_status_for_level(lvl) {
             self.daily_plan = dp;
         }
         if let Ok(gd) = self
@@ -1076,6 +1174,12 @@ impl KotoUiState {
         }
         if let Ok(m) = self.core.get_card_maturity_stats() {
             self.maturity = m;
+        }
+        if let Ok(lp) = self.core.get_all_level_progress() {
+            self.level_progress = lp;
+        }
+        if let Ok(hist) = self.core.get_exam_history(String::new(), 8) {
+            self.exam_history = hist;
         }
         self.refresh_daily_plan();
     }

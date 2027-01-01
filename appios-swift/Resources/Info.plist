@@ -24,7 +24,7 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
-	<!-- TODO: Confirm export compliance exemption in App Store Connect (uses HTTPS/standard OS TLS + optional backup AES-256-GCM). -->
+	<!-- Open-source GitHub sideload distribution (AltStore / SideStore / local Xcode build). Uses standard OS TLS and optional AES-256-GCM backup encryption. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSCameraUsageDescription</key>

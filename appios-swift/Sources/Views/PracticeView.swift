@@ -795,6 +795,7 @@ struct PracticeView: View {
         examEndDate = nil
         examResult = await vm.evaluateMockExam(
             level: session.level,
+            preset: session.preset,
             questions: session.questions,
             selectedIndices: examAnswers
         )

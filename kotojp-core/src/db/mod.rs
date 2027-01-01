@@ -2,6 +2,7 @@ mod backup;
 mod dict;
 mod exam;
 mod grammar;
+mod kanji_srs;
 mod quiz;
 mod reading;
 mod srs;
@@ -293,6 +294,8 @@ impl Database {
                 stroke_paths TEXT NOT NULL DEFAULT ''
             );
 
+            CREATE INDEX IF NOT EXISTS idx_kanji_jlpt ON kanji_entries(jlpt);
+
             CREATE TABLE IF NOT EXISTS grammar_entries (
                 id TEXT PRIMARY KEY,
                 level TEXT NOT NULL,
@@ -410,6 +413,46 @@ impl Database {
                 completed_at INTEGER NOT NULL DEFAULT 0,
                 updated_at INTEGER NOT NULL DEFAULT 0
             );
+
+            CREATE TABLE IF NOT EXISTS kanji_srs (
+                kanji_char TEXT PRIMARY KEY,
+                state INTEGER NOT NULL DEFAULT 0,
+                stability REAL NOT NULL DEFAULT 0.0,
+                difficulty REAL NOT NULL DEFAULT 0.0,
+                due_at INTEGER NOT NULL DEFAULT 0,
+                last_review INTEGER NOT NULL DEFAULT 0,
+                reps INTEGER NOT NULL DEFAULT 0,
+                lapses INTEGER NOT NULL DEFAULT 0,
+                is_mastered INTEGER NOT NULL DEFAULT 0,
+                best_stroke_score INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_kanji_srs_due ON kanji_srs(due_at, state);
+
+            CREATE TABLE IF NOT EXISTS kanji_review_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kanji_char TEXT NOT NULL,
+                rating INTEGER NOT NULL,
+                stroke_score INTEGER NOT NULL DEFAULT 0,
+                duration_ms INTEGER NOT NULL DEFAULT 0,
+                reviewed_at INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_kanji_logs_time ON kanji_review_logs(reviewed_at);
+
+            CREATE TABLE IF NOT EXISTS exam_history (
+                id TEXT PRIMARY KEY,
+                jlpt_level TEXT NOT NULL,
+                preset TEXT NOT NULL,
+                total_score INTEGER NOT NULL,
+                passed INTEGER NOT NULL DEFAULT 0,
+                section_scores_json TEXT NOT NULL DEFAULT '[]',
+                taken_at INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_exam_history_level_time
+                ON exam_history(jlpt_level, taken_at DESC);
             ",
         )?;
         Ok(())

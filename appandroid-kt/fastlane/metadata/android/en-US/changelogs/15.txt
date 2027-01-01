@@ -1,6 +1,0 @@
-KotoJP 4.2.0:
-• 450 JLPT N5-N1 grammar patterns with FSRS v5 SRS & contextual fill-blank quizzes.
-• 50 original Dokkai reading passages (112 MCQs) with Furigana & translations.
-• Timed 4-section JLPT mock exams, 2-min Placement Test & interactive KanjiVG stroke grading.
-• Streak Freeze, 2-way Cloud folder sync (optional .kotojp.enc), & 76.9% dict examples.
-• Separate Play/Sideload builds & in-app licenses/privacy policy.

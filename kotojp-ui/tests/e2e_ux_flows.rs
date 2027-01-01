@@ -1003,3 +1003,112 @@ fn flow_two_way_cloud_sync_audio_pack_and_advanced_srs(cx: &mut TestAppContext) 
     });
     vcx.run_until_parked();
 }
+
+#[gpui::test]
+fn flow_n5_n1_parity_kanji_srs_exam_history_and_mastery_map(cx: &mut TestAppContext) {
+    let (view, vcx, _) = mount_app(cx, setup_core());
+
+    view.update(vcx, |v, cx| {
+        // 1. Level-scoped target switching on Home
+        v.state.set_target_jlpt_level("N5");
+        assert_eq!(v.state.target_jlpt_level, "N5");
+        assert_eq!(v.state.active_level_code(), "N5");
+        assert_eq!(v.state.practice_level_filter, "N5");
+        assert_eq!(v.state.exam_level, "N5");
+        assert_eq!(v.state.courses_level_filter, Some("N5"));
+        let n5_lp = v
+            .state
+            .active_level_progress()
+            .expect("N5 level progress")
+            .clone();
+        assert_eq!(n5_lp.level, "N5");
+        assert!(n5_lp.vocab_total > 0 && n5_lp.vocab_total < v.state.stats.total_vocab);
+        assert!(n5_lp.kanji_total > 0);
+        assert_eq!(v.state.level_progress.len(), 5);
+        assert_eq!(v.state.daily_plan.kanji_reviewed_today, 0);
+
+        // Switching to N3 scopes active_level_progress and exam_level cleanly
+        v.state.set_target_jlpt_level("N3");
+        assert_eq!(
+            v.state.active_level_progress().expect("N3 summary").level,
+            "N3"
+        );
+        assert_eq!(v.state.exam_level, "N3");
+
+        // 2. Courses Kanji sub-tab + interactive Kanji review (submit_kanji_review)
+        v.state.set_target_jlpt_level("N5");
+        v.state.active_tab = AppTab::Courses;
+        v.state.courses_sub_tab = kotojp_ui::CoursesSubTab::Kanji;
+        v.state.reload_kanji_courses();
+        assert!(!v.state.kanji_entries.is_empty());
+
+        v.state.start_kanji_srs();
+        assert!(v.state.kanji_srs_active);
+        assert!(!v.state.kanji_srs_queue.is_empty());
+        let reviewed_char = v.state.kanji_srs_queue[0].info.character.clone();
+        v.state.kanji_course_stroke_scores.push(88);
+        v.state.kanji_srs_flipped = true;
+        v.state.submit_kanji_srs_rating(ReviewRating::Good);
+        assert_eq!(v.state.kanji_srs_reviewed, 1);
+        assert_eq!(v.state.kanji_srs_good, 1);
+        assert!(v.state.daily_plan.kanji_reviewed_today >= 1);
+        let updated_k = v
+            .state
+            .kanji_entries
+            .iter()
+            .find(|k| k.info.character == reviewed_char)
+            .expect("updated kanji entry");
+        assert!(updated_k.reps >= 1);
+        assert_eq!(updated_k.best_stroke_score, 88);
+        v.state.close_kanji_srs();
+        assert!(!v.state.kanji_srs_active);
+
+        // 3. Mock exam persists to exam_history with full preset & TTS label
+        v.state.active_tab = AppTab::Practice;
+        v.state.practice_mode = PracticeSubMode::MockExam;
+        v.state.start_mock_exam("N5", "full");
+        let sess = v.state.exam_session.as_ref().expect("full exam session");
+        assert_eq!(sess.preset, "full");
+        assert_eq!(sess.questions.len(), 40);
+        let correct_ans: Vec<usize> = sess
+            .questions
+            .iter()
+            .map(|q| q.correct_index.max(0) as usize)
+            .collect();
+        for (i, ans) in correct_ans.into_iter().enumerate() {
+            v.state.exam_index = i;
+            v.state.answer_mock_exam(ans);
+        }
+        v.state.finish_mock_exam();
+        let res = v.state.exam_result.as_ref().expect("exam result");
+        assert!(res.passed);
+        assert_eq!(res.score_100, 100);
+        assert!(
+            res.sections
+                .iter()
+                .any(|s| s.label_vi == "Nghe hiểu · TTS (聴解)"),
+            "expected choukai TTS label in sections: {:?}",
+            res.sections
+                .iter()
+                .map(|s| s.label_vi.as_str())
+                .collect::<Vec<_>>()
+        );
+
+        // 4. Stats mastery map + exam history reflect persisted exam & kanji review
+        v.state.active_tab = AppTab::Stats;
+        assert_eq!(v.state.exam_history.len(), 1);
+        assert_eq!(v.state.exam_history[0].jlpt_level, "N5");
+        assert_eq!(v.state.exam_history[0].preset, "full");
+        assert!(v.state.exam_history[0].passed);
+        let n5_after = v
+            .state
+            .level_progress
+            .iter()
+            .find(|s| s.level == "N5")
+            .expect("N5 after exam");
+        assert_eq!(n5_after.best_mock_score, 100);
+        assert_eq!(n5_after.mock_exam_passed_count, 1);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+}

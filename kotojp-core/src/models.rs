@@ -202,6 +202,19 @@ pub struct KanjiInfo {
     pub stroke_paths: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct KanjiCardEntry {
+    pub info: KanjiInfo,
+    pub srs_state: CardState,
+    pub due_at: i64,
+    pub reps: i32,
+    pub lapses: i32,
+    pub stability: f64,
+    pub difficulty: f64,
+    pub is_mastered: bool,
+    pub best_stroke_score: i32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct GrammarEntry {
     pub id: String,
@@ -400,11 +413,42 @@ pub struct CloudSyncOutcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct ExamHistoryRecord {
+    pub id: String,
+    pub jlpt_level: String,
+    pub preset: String,
+    pub total_score: i32,
+    pub passed: bool,
+    pub section_scores: Vec<ExamSectionScore>,
+    pub taken_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+pub struct LevelProgressSummary {
+    pub level: String,
+    pub vocab_total: i32,
+    pub vocab_mastered: i32,
+    pub vocab_due: i32,
+    pub kanji_total: i32,
+    pub kanji_mastered: i32,
+    pub kanji_due: i32,
+    pub grammar_total: i32,
+    pub grammar_mastered: i32,
+    pub grammar_due: i32,
+    pub reading_total: i32,
+    pub reading_completed: i32,
+    pub best_mock_score: i32,
+    pub mock_exam_passed_count: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct DailyPlanStatus {
     pub reviewed_today: i32,
     pub daily_goal: i32,
     pub grammar_due: i32,
     pub grammar_reviewed_today: i32,
+    pub kanji_due: i32,
+    pub kanji_reviewed_today: i32,
     pub reading_done_today: i32,
     pub streak_days: i32,
     pub streak_freezes: i32,

@@ -1,12 +1,14 @@
 use super::quiz::build_unique_options;
-use super::{normalize_jlpt_filter, Database};
+use super::{normalize_jlpt_filter, now_unix_ms, now_unix_sec, Database};
 use crate::error::KotoJpError;
 use crate::kana;
 use crate::models::{
-    ExamQuestion, ExamResult, ExamSectionScore, ExamSession, PlacementResult, VocabEntry,
+    ExamHistoryRecord, ExamQuestion, ExamResult, ExamSectionScore, ExamSession, PlacementResult,
+    VocabEntry,
 };
 use rand::seq::SliceRandom;
 use rand::thread_rng;
+use rusqlite::params;
 use std::collections::{HashMap, HashSet};
 
 fn section_label_vi(section: &str) -> &'static str {
@@ -14,7 +16,7 @@ fn section_label_vi(section: &str) -> &'static str {
         "moji_goi" => "Từ vựng & Chữ Hán (文字・語彙)",
         "bunpou" => "Ngữ pháp (文法)",
         "dokkai" => "Đọc hiểu (読解)",
-        "choukai" => "Nghe hiểu (聴解)",
+        "choukai" => "Nghe hiểu · TTS (聴解)",
         "kana" => "Bảng chữ cái Kana",
         _ => "Tổng hợp",
     }
@@ -77,22 +79,22 @@ impl Database {
         let mut out = Vec::new();
         let mut used_ids: HashSet<String> = HashSet::new();
 
-        let reading_cnt = (want / 2).max(1) as i32;
-        let meaning_cnt = (want - reading_cnt as usize).max(1) as i32;
+        let reading_cnt = (want / 2).max(1);
+        let meaning_cnt = (want - reading_cnt).max(1);
 
-        let mut raw = self.generate_quiz_by_level(level, -1, "reading", reading_cnt + 2)?;
-        raw.extend(self.generate_quiz_by_level(level, -1, "meaning", meaning_cnt + 2)?);
-        if raw.len() < want {
-            raw.extend(self.generate_quiz_by_level("", -1, "meaning", (want * 2) as i32)?);
-        }
-        raw.shuffle(rng);
+        // Strictly draw from the requested JLPT level first (with headroom for deduping).
+        let mut reading_raw =
+            self.generate_quiz_by_level(level, -1, "reading", (reading_cnt * 2 + 4) as i32)?;
+        let mut meaning_raw =
+            self.generate_quiz_by_level(level, -1, "meaning", (meaning_cnt * 2 + 4) as i32)?;
+        reading_raw.shuffle(rng);
+        meaning_raw.shuffle(rng);
 
-        for q in raw {
-            if out.len() >= want {
-                break;
-            }
-            if !used_ids.insert(q.vocab_id.clone()) {
-                continue;
+        let push_quiz = |q: crate::models::QuizQuestion,
+                         out: &mut Vec<ExamQuestion>,
+                         used_ids: &mut HashSet<String>| {
+            if out.len() >= want || !used_ids.insert(q.vocab_id.clone()) {
+                return;
             }
             let prompt = if q.mode == "reading" {
                 format!("Chọn cách đọc đúng của「{}」:", q.prompt)
@@ -111,6 +113,38 @@ impl Database {
                 correct_index: q.correct_index,
                 explanation_vi: format!("Đáp án đúng: {} ({})", q.correct_answer, q.hint),
             });
+        };
+
+        for q in reading_raw.iter().take(reading_cnt).cloned() {
+            push_quiz(q, &mut out, &mut used_ids);
+        }
+        for q in meaning_raw.iter().cloned() {
+            if out.len() >= want {
+                break;
+            }
+            push_quiz(q, &mut out, &mut used_ids);
+        }
+        for q in reading_raw.into_iter().skip(reading_cnt) {
+            if out.len() >= want {
+                break;
+            }
+            push_quiz(q, &mut out, &mut used_ids);
+        }
+
+        // Only fall back across levels if this level's pack is genuinely tiny/empty (minimal test DB).
+        if out.len() < want {
+            let mut fallback = self.generate_quiz_by_level("", -1, "meaning", (want * 2) as i32)?;
+            fallback.shuffle(rng);
+            for q in fallback {
+                if out.len() >= want {
+                    break;
+                }
+                push_quiz(q, &mut out, &mut used_ids);
+            }
+        }
+        out.shuffle(rng);
+        for (i, q) in out.iter_mut().enumerate() {
+            q.id = format!("moji_{}", i + 1);
         }
         Ok(out)
     }
@@ -124,21 +158,20 @@ impl Database {
         let mut out = Vec::new();
         let mut used_ids: HashSet<String> = HashSet::new();
 
-        let fb_want = (want * 2 / 3).max(1) as i32;
-        let mut raw = self.generate_grammar_quiz_by_mode(level, "fill_blank", fb_want + 2)?;
-        raw.extend(self.generate_grammar_quiz_by_mode(level, "meaning", want as i32)?);
-        if raw.len() < want {
-            raw.extend(self.generate_grammar_quiz_by_mode("", "fill_blank", want as i32)?);
-            raw.extend(self.generate_grammar_quiz_by_mode("", "meaning", want as i32)?);
-        }
-        raw.shuffle(rng);
+        let fb_want = (want * 2 / 3).max(1);
+        // Strictly pull from the requested JLPT level's grammar pool first.
+        let mut fb_raw =
+            self.generate_grammar_quiz_by_mode(level, "fill_blank", (fb_want * 2 + 4) as i32)?;
+        let mut meaning_raw =
+            self.generate_grammar_quiz_by_mode(level, "meaning", (want * 2 + 4) as i32)?;
+        fb_raw.shuffle(rng);
+        meaning_raw.shuffle(rng);
 
-        for q in raw {
-            if out.len() >= want {
-                break;
-            }
-            if !used_ids.insert(q.vocab_id.clone()) {
-                continue;
+        let push_grammar = |q: crate::models::QuizQuestion,
+                            out: &mut Vec<ExamQuestion>,
+                            used_ids: &mut HashSet<String>| {
+            if out.len() >= want || !used_ids.insert(q.vocab_id.clone()) {
+                return;
             }
             let prompt = if q.mode == "fill_blank" {
                 format!("Điền mẫu ngữ pháp thích hợp:\n{}", q.prompt)
@@ -161,12 +194,28 @@ impl Database {
                 correct_index: q.correct_index,
                 explanation_vi: format!("Đáp án đúng: {} — {}", q.correct_answer, q.hint),
             });
+        };
+
+        for q in fb_raw.iter().take(fb_want).cloned() {
+            push_grammar(q, &mut out, &mut used_ids);
+        }
+        for q in meaning_raw.into_iter() {
+            if out.len() >= want {
+                break;
+            }
+            push_grammar(q, &mut out, &mut used_ids);
+        }
+        for q in fb_raw.into_iter().skip(fb_want) {
+            if out.len() >= want {
+                break;
+            }
+            push_grammar(q, &mut out, &mut used_ids);
         }
 
-        // Graceful fallback if grammar table is sparse in a minimal test DB
+        // Same-level vocab fill_blank fallback before ever touching cross-level pools.
         if out.len() < want {
             let need = (want - out.len()) as i32;
-            let fb = self.generate_quiz_by_level(level, -1, "fill_blank", need + 2)?;
+            let fb = self.generate_quiz_by_level(level, -1, "fill_blank", need + 4)?;
             for q in fb {
                 if out.len() >= want {
                     break;
@@ -185,6 +234,24 @@ impl Database {
                 });
             }
         }
+
+        // Final cross-level fallback only if the level pack itself is sparse/empty (minimal test DB).
+        if out.len() < want {
+            let mut extra = self.generate_grammar_quiz_by_mode("", "fill_blank", want as i32)?;
+            extra.extend(self.generate_grammar_quiz_by_mode("", "meaning", want as i32)?);
+            extra.shuffle(rng);
+            for q in extra {
+                if out.len() >= want {
+                    break;
+                }
+                push_grammar(q, &mut out, &mut used_ids);
+            }
+        }
+
+        out.shuffle(rng);
+        for (i, q) in out.iter_mut().enumerate() {
+            q.id = format!("bunpou_{}", i + 1);
+        }
         Ok(out)
     }
 
@@ -196,16 +263,21 @@ impl Database {
     ) -> Result<Vec<ExamQuestion>, KotoJpError> {
         let mut out = Vec::new();
         let mut passages = self.load_reading_pool(Some(level))?;
-        if passages.is_empty() {
-            passages = self.load_reading_pool(None)?;
-        } else {
-            let total_available: usize = passages.iter().map(|p| p.questions.len()).sum();
-            if total_available < want {
-                let mut more = self.load_reading_pool(None)?;
-                let existing: HashSet<String> = passages.iter().map(|p| p.id.clone()).collect();
-                more.retain(|p| !existing.contains(&p.id));
-                passages.extend(more);
-            }
+        let valid_count: usize = passages
+            .iter()
+            .flat_map(|p| p.questions.iter())
+            .filter(|q| {
+                q.options.len() >= 2
+                    && q.correct_index >= 0
+                    && (q.correct_index as usize) < q.options.len()
+            })
+            .count();
+
+        if valid_count < want {
+            let mut more = self.load_reading_pool(None)?;
+            let existing: HashSet<String> = passages.iter().map(|p| p.id.clone()).collect();
+            more.retain(|p| !existing.contains(&p.id));
+            passages.extend(more);
         }
 
         for passage in passages {
@@ -242,13 +314,32 @@ impl Database {
             }
         }
 
-        // Graceful fallback if no reading pack is loaded yet: contextual sentence fill-blank
+        // Graceful fallback if no reading pack is loaded yet: same-level contextual sentence fill-blank first.
         if out.len() < want {
             let need = (want - out.len()) as i32;
             let mut fb = self.generate_quiz_by_level(level, -1, "fill_blank", need + 4)?;
-            if fb.len() < need as usize {
-                fb.extend(self.generate_quiz_by_level("", -1, "fill_blank", need + 4)?);
+            fb.shuffle(rng);
+            for q in fb {
+                if out.len() >= want {
+                    break;
+                }
+                let idx = out.len() + 1;
+                out.push(ExamQuestion {
+                    id: format!("dokkai_{idx}"),
+                    section: "dokkai".to_string(),
+                    source_id: q.vocab_id,
+                    prompt: "Đọc câu văn và chọn từ thích hợp nhất:".to_string(),
+                    passage_context: q.prompt,
+                    audio_text: String::new(),
+                    options: q.options,
+                    correct_index: q.correct_index,
+                    explanation_vi: format!("{} — {}", q.correct_answer, q.sub_prompt),
+                });
             }
+        }
+        if out.len() < want {
+            let need = (want - out.len()) as i32;
+            let mut fb = self.generate_quiz_by_level("", -1, "fill_blank", need + 4)?;
             fb.shuffle(rng);
             for q in fb {
                 if out.len() >= want {
@@ -279,90 +370,220 @@ impl Database {
         rng: &mut impl rand::Rng,
     ) -> Result<Vec<ExamQuestion>, KotoJpError> {
         let mut out = Vec::new();
-        let sample_size = (want * 5).max(80) as i32;
-        let mut pool = self.load_quiz_pool(Some(level), -1, sample_size)?;
-        if pool.len() < 4 {
-            pool = self.load_quiz_pool(None, -1, sample_size)?;
-        }
-        if pool.len() < 4 {
-            return Ok(out);
-        }
-
-        let mut candidates = pool.clone();
-        candidates.shuffle(rng);
         let mut used_ids: HashSet<String> = HashSet::new();
+        let sample_size = (want * 8).max(120) as i32;
 
-        for target in candidates {
-            if out.len() >= want {
-                break;
+        // Helper to draw Choukai questions strictly from a given pool, prioritizing full sentences.
+        let fill_from_pool = |pool: &[VocabEntry],
+                              out: &mut Vec<ExamQuestion>,
+                              used_ids: &mut HashSet<String>,
+                              rng: &mut rand::rngs::ThreadRng| {
+            if pool.len() < 4 {
+                return;
             }
-            if !used_ids.insert(target.id.clone()) {
-                continue;
-            }
-            let use_sentence = !target.example_jp.trim().is_empty()
-                && !target.example_vi.trim().is_empty()
-                && pool
-                    .iter()
-                    .filter(|v| v.id != target.id && !v.example_vi.trim().is_empty())
-                    .count()
-                    >= 3;
+            let (mut with_sentence, mut word_only): (Vec<&VocabEntry>, Vec<&VocabEntry>) = pool
+                .iter()
+                .partition(|v| !v.example_jp.trim().is_empty() && !v.example_vi.trim().is_empty());
+            with_sentence.shuffle(rng);
+            word_only.shuffle(rng);
+            let sentence_count = with_sentence.len();
 
-            let mut distractors: Vec<&VocabEntry> =
-                pool.iter().filter(|v| v.id != target.id).collect();
-            distractors.shuffle(rng);
+            for target in with_sentence.into_iter().chain(word_only) {
+                if out.len() >= want {
+                    break;
+                }
+                if !used_ids.insert(target.id.clone()) {
+                    continue;
+                }
+                let use_sentence = !target.example_jp.trim().is_empty()
+                    && !target.example_vi.trim().is_empty()
+                    && sentence_count >= 4;
 
-            let (audio_text, prompt, opts_opt, explanation_vi) = if use_sentence {
-                let opts = build_unique_options(
-                    &target.example_vi,
-                    distractors.iter().map(|d| d.example_vi.as_str()),
-                    rng,
-                );
-                (
-                    target.example_jp.clone(),
-                    "Nghe câu tiếng Nhật và chọn nghĩa tiếng Việt đúng:".to_string(),
-                    opts,
-                    format!(
-                        "{} ({}) — {}",
-                        target.example_jp, target.kanji, target.example_vi
-                    ),
-                )
-            } else {
-                let audio = if !target.hiragana.trim().is_empty() {
-                    target.hiragana.clone()
+                let mut distractors: Vec<&VocabEntry> =
+                    pool.iter().filter(|v| v.id != target.id).collect();
+                distractors.shuffle(rng);
+
+                let (audio_text, prompt, opts_opt, explanation_vi) = if use_sentence {
+                    let opts = build_unique_options(
+                        &target.example_vi,
+                        distractors.iter().map(|d| d.example_vi.as_str()),
+                        rng,
+                    );
+                    (
+                        target.example_jp.clone(),
+                        "Nghe câu tiếng Nhật và chọn nghĩa tiếng Việt đúng:".to_string(),
+                        opts,
+                        format!(
+                            "{} ({}) — {}",
+                            target.example_jp, target.kanji, target.example_vi
+                        ),
+                    )
                 } else {
-                    target.kanji.clone()
+                    let audio = if !target.hiragana.trim().is_empty() {
+                        target.hiragana.clone()
+                    } else {
+                        target.kanji.clone()
+                    };
+                    let opts = build_unique_options(
+                        &target.meaning,
+                        distractors.iter().map(|d| d.meaning.as_str()),
+                        rng,
+                    );
+                    (
+                        audio,
+                        "Nghe phát âm và chọn nghĩa đúng:".to_string(),
+                        opts,
+                        format!(
+                            "{} ({}) — {}",
+                            target.kanji, target.hiragana, target.meaning
+                        ),
+                    )
                 };
-                let opts = build_unique_options(
-                    &target.meaning,
-                    distractors.iter().map(|d| d.meaning.as_str()),
-                    rng,
-                );
-                (
-                    audio,
-                    "Nghe phát âm và chọn nghĩa đúng:".to_string(),
-                    opts,
-                    format!(
-                        "{} ({}) — {}",
-                        target.kanji, target.hiragana, target.meaning
-                    ),
-                )
-            };
 
-            let Some((options, correct_index)) = opts_opt else {
-                continue;
-            };
-            let idx = out.len() + 1;
-            out.push(ExamQuestion {
-                id: format!("choukai_{idx}"),
-                section: "choukai".to_string(),
-                source_id: target.id,
-                prompt,
-                passage_context: String::new(),
-                audio_text,
-                options,
-                correct_index,
-                explanation_vi,
-            });
+                let Some((options, correct_index)) = opts_opt else {
+                    continue;
+                };
+                let idx = out.len() + 1;
+                out.push(ExamQuestion {
+                    id: format!("choukai_{idx}"),
+                    section: "choukai".to_string(),
+                    source_id: target.id.clone(),
+                    prompt,
+                    passage_context: String::new(),
+                    audio_text,
+                    options,
+                    correct_index,
+                    explanation_vi,
+                });
+            }
+        };
+
+        // 1. Strict per-level pool first.
+        let level_pool = self.load_quiz_pool(Some(level), -1, sample_size)?;
+        let mut local_rng = thread_rng();
+        fill_from_pool(&level_pool, &mut out, &mut used_ids, &mut local_rng);
+
+        // 2. Only fall back across levels if this level's pack is tiny/empty in unit tests.
+        if out.len() < want {
+            let fallback_pool = self.load_quiz_pool(None, -1, sample_size)?;
+            fill_from_pool(&fallback_pool, &mut out, &mut used_ids, &mut local_rng);
+        }
+
+        let _ = rng;
+        Ok(out)
+    }
+
+    pub fn record_exam_history(
+        &self,
+        result: &ExamResult,
+        preset: &str,
+        taken_at: Option<i64>,
+    ) -> Result<ExamHistoryRecord, KotoJpError> {
+        let level = normalize_jlpt_filter(&result.level)
+            .unwrap_or("N5")
+            .to_string();
+        let norm_preset = if preset.trim().eq_ignore_ascii_case("full") {
+            "full"
+        } else {
+            "quick"
+        }
+        .to_string();
+        let ts = taken_at.unwrap_or_else(now_unix_sec).max(0);
+        let now_m = now_unix_ms();
+        let device_id = self.get_device_id()?;
+        let id = format!("exam_{}_{}_{:x}", device_id, now_m, rand::random::<u32>());
+        let section_scores_json = serde_json::to_string(&result.sections)?;
+        let total_score = result.score_100.clamp(0, 100);
+
+        self.conn.execute(
+            "INSERT INTO exam_history
+             (id, jlpt_level, preset, total_score, passed, section_scores_json, taken_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                id,
+                level,
+                norm_preset,
+                total_score,
+                if result.passed { 1 } else { 0 },
+                section_scores_json,
+                ts,
+            ],
+        )?;
+
+        Ok(ExamHistoryRecord {
+            id,
+            jlpt_level: level,
+            preset: norm_preset,
+            total_score,
+            passed: result.passed,
+            section_scores: result.sections.clone(),
+            taken_at: ts,
+        })
+    }
+
+    /// Evaluate a JLPT mock exam and persist the graded attempt into `exam_history`.
+    pub fn grade_jlpt_mock_exam(
+        &self,
+        level: &str,
+        preset: &str,
+        questions: &[ExamQuestion],
+        selected_indices: &[i32],
+        taken_at: Option<i64>,
+    ) -> Result<ExamResult, KotoJpError> {
+        let res = evaluate_jlpt_mock_exam(level, questions, selected_indices);
+        if !questions.is_empty() {
+            self.record_exam_history(&res, preset, taken_at)?;
+        }
+        Ok(res)
+    }
+
+    pub fn get_exam_history(
+        &self,
+        jlpt_level: &str,
+        limit: i32,
+    ) -> Result<Vec<ExamHistoryRecord>, KotoJpError> {
+        let safe_limit = limit.clamp(1, 200);
+        let level_opt = normalize_jlpt_filter(jlpt_level);
+
+        let map_row = |r: &rusqlite::Row<'_>| -> rusqlite::Result<ExamHistoryRecord> {
+            let sec_json: String = r.get(5)?;
+            let section_scores =
+                serde_json::from_str::<Vec<ExamSectionScore>>(&sec_json).unwrap_or_default();
+            Ok(ExamHistoryRecord {
+                id: r.get(0)?,
+                jlpt_level: r.get(1)?,
+                preset: r.get(2)?,
+                total_score: r.get(3)?,
+                passed: r.get::<_, i32>(4)? != 0,
+                section_scores,
+                taken_at: r.get(6)?,
+            })
+        };
+
+        let mut out = Vec::new();
+        if let Some(lvl) = level_opt {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, jlpt_level, preset, total_score, passed, section_scores_json, taken_at
+                 FROM exam_history
+                 WHERE jlpt_level = ?1
+                 ORDER BY taken_at DESC, id DESC
+                 LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![lvl, safe_limit], map_row)?;
+            for r in rows {
+                out.push(r?);
+            }
+        } else {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, jlpt_level, preset, total_score, passed, section_scores_json, taken_at
+                 FROM exam_history
+                 ORDER BY taken_at DESC, id DESC
+                 LIMIT ?1",
+            )?;
+            let rows = stmt.query_map(params![safe_limit], map_row)?;
+            for r in rows {
+                out.push(r?);
+            }
         }
         Ok(out)
     }

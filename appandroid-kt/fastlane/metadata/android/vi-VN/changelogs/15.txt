@@ -1,6 +1,0 @@
-KotoJP 4.2.0:
-• 450 mẫu ngữ pháp N5-N1 kèm SRS FSRS v5 & quiz điền chỗ trống.
-• 50 bài Đọc hiểu Dokkai (112 câu MCQ) có Furigana & dịch tiếng Việt.
-• Thi thử JLPT 4 phần tính giờ, Placement Test 2 phút & tập viết KanjiVG chấm điểm.
-• Streak Freeze, đồng bộ Cloud 2 chiều (tùy chọn mã hóa .kotojp.enc), 76,9% ví dụ từ điển.
-• Tách bản Play/Sideload sạch quyền & trang Giấy phép/Quyền riêng tư trong app.

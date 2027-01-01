@@ -12,10 +12,10 @@ use gpui::{
 
 fn section_label_vi(section: &str) -> &'static str {
     match section {
-        "vocab" | "kanji" | "vocab_kanji" => "Từ vựng & Kanji",
-        "grammar" => "Ngữ pháp",
-        "reading" => "Đọc hiểu",
-        "choukai" | "listening" => "Nghe hiểu",
+        "moji_goi" | "vocab" | "kanji" | "vocab_kanji" => "Từ vựng & Chữ Hán (文字・語彙)",
+        "bunpou" | "grammar" => "Ngữ pháp (文法)",
+        "dokkai" | "reading" => "Đọc hiểu (読解)",
+        "choukai" | "listening" => "Nghe hiểu · TTS (聴解)",
         _ => "Tổng hợp",
     }
 }
@@ -586,12 +586,12 @@ pub(super) fn render_mock_exam(
                             koto_chip(
                                 "exam-preset-standard",
                                 Some(icons::TARGET),
-                                "Chuẩn 35 phút",
-                                sel_preset == "standard",
+                                "Đầy đủ 35 phút (40 câu)",
+                                matches!(sel_preset.as_str(), "full" | "standard"),
                                 theme,
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.state.exam_preset = "standard".into();
+                                this.state.exam_preset = "full".into();
                                 cx.notify();
                             })),
                         ),

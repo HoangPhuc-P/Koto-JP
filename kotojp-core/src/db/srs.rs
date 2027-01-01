@@ -5,8 +5,8 @@ use super::{
 use crate::error::KotoJpError;
 use crate::fsrs;
 use crate::models::{
-    DailyPlanStatus, DailyStat, DashboardStats, MaturityStats, ReviewRating, SchedulePreview,
-    SrsCardRecord, VocabEntry,
+    DailyPlanStatus, DailyStat, DashboardStats, LevelProgressSummary, MaturityStats, ReviewRating,
+    SchedulePreview, SrsCardRecord, VocabEntry,
 };
 use rusqlite::types::Value;
 use rusqlite::{params, params_from_iter, OptionalExtension};
@@ -486,6 +486,11 @@ impl Database {
                     FROM grammar_review_logs
                     WHERE reviewed_at > 0
                     GROUP BY d
+                    UNION ALL
+                    SELECT date(reviewed_at, 'unixepoch', 'localtime') AS d, COUNT(*) AS c
+                    FROM kanji_review_logs
+                    WHERE reviewed_at > 0
+                    GROUP BY d
                  )
                  WHERE d IS NOT NULL
                  GROUP BY d",
@@ -534,9 +539,12 @@ impl Database {
 
         let (total_logs, pass_logs): (i64, i64) = self.conn.query_row(
             "SELECT
-                (SELECT COUNT(*) FROM review_logs) + (SELECT COUNT(*) FROM grammar_review_logs),
+                (SELECT COUNT(*) FROM review_logs)
+                + (SELECT COUNT(*) FROM grammar_review_logs)
+                + (SELECT COUNT(*) FROM kanji_review_logs),
                 COALESCE((SELECT SUM(CASE WHEN rating >= 2 THEN 1 ELSE 0 END) FROM review_logs), 0)
-                + COALESCE((SELECT SUM(CASE WHEN rating >= 2 THEN 1 ELSE 0 END) FROM grammar_review_logs), 0)",
+                + COALESCE((SELECT SUM(CASE WHEN rating >= 2 THEN 1 ELSE 0 END) FROM grammar_review_logs), 0)
+                + COALESCE((SELECT SUM(CASE WHEN rating >= 2 THEN 1 ELSE 0 END) FROM kanji_review_logs), 0)",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
@@ -565,7 +573,16 @@ impl Database {
         &self,
         now_sec: Option<i64>,
     ) -> Result<DailyPlanStatus, KotoJpError> {
+        self.get_daily_plan_status_for_level("", now_sec)
+    }
+
+    pub fn get_daily_plan_status_for_level(
+        &self,
+        jlpt_level: &str,
+        now_sec: Option<i64>,
+    ) -> Result<DailyPlanStatus, KotoJpError> {
         let now = now_sec.unwrap_or_else(now_unix_sec);
+        let level_opt = normalize_jlpt_filter(jlpt_level);
         let today_str: String = self.conn.query_row(
             "SELECT date(?1, 'unixepoch', 'localtime')",
             params![now],
@@ -591,6 +608,11 @@ impl Database {
                     FROM grammar_review_logs
                     WHERE reviewed_at > 0
                     GROUP BY d
+                    UNION ALL
+                    SELECT date(reviewed_at, 'unixepoch', 'localtime') AS d, COUNT(*) AS c
+                    FROM kanji_review_logs
+                    WHERE reviewed_at > 0
+                    GROUP BY d
                  )
                  WHERE d IS NOT NULL
                  GROUP BY d",
@@ -607,19 +629,61 @@ impl Database {
         }
 
         let reviewed_today = *day_counts.get(&today_str).unwrap_or(&0);
-        let grammar_reviewed_today: i32 = self.conn.query_row(
-            "SELECT COUNT(*) FROM grammar_review_logs
-             WHERE reviewed_at > 0 AND date(reviewed_at, 'unixepoch', 'localtime') = ?1",
-            params![today_str],
-            |r| r.get(0),
-        )?;
-        let grammar_due = self.grammar_due_count("", Some(now))?;
-        let reading_done_today: i32 = self.conn.query_row(
-            "SELECT COUNT(*) FROM reading_progress
-             WHERE completed_at > 0 AND date(completed_at, 'unixepoch', 'localtime') = ?1",
-            params![today_str],
-            |r| r.get(0),
-        )?;
+        let (grammar_reviewed_today, kanji_reviewed_today, reading_done_today): (i32, i32, i32) =
+            if let Some(lvl) = level_opt {
+                let g_rev: i32 = self.conn.query_row(
+                    "SELECT COUNT(*) FROM grammar_review_logs l
+                     JOIN grammar_entries g ON g.id = l.grammar_id
+                     WHERE l.reviewed_at > 0
+                       AND date(l.reviewed_at, 'unixepoch', 'localtime') = ?1
+                       AND g.level = ?2",
+                    params![today_str, lvl],
+                    |r| r.get(0),
+                )?;
+                let k_rev: i32 = self.conn.query_row(
+                    "SELECT COUNT(*) FROM kanji_review_logs l
+                     JOIN kanji_entries k ON k.ch = l.kanji_char
+                     WHERE l.reviewed_at > 0
+                       AND date(l.reviewed_at, 'unixepoch', 'localtime') = ?1
+                       AND k.jlpt = ?2",
+                    params![today_str, lvl],
+                    |r| r.get(0),
+                )?;
+                let r_done: i32 = self.conn.query_row(
+                    "SELECT COUNT(*) FROM reading_progress rp
+                     JOIN reading_entries r ON r.id = rp.reading_id
+                     WHERE rp.completed_at > 0
+                       AND date(rp.completed_at, 'unixepoch', 'localtime') = ?1
+                       AND r.level = ?2",
+                    params![today_str, lvl],
+                    |r| r.get(0),
+                )?;
+                (g_rev, k_rev, r_done)
+            } else {
+                let g_rev: i32 = self.conn.query_row(
+                    "SELECT COUNT(*) FROM grammar_review_logs
+                     WHERE reviewed_at > 0 AND date(reviewed_at, 'unixepoch', 'localtime') = ?1",
+                    params![today_str],
+                    |r| r.get(0),
+                )?;
+                let k_rev: i32 = self.conn.query_row(
+                    "SELECT COUNT(*) FROM kanji_review_logs
+                     WHERE reviewed_at > 0 AND date(reviewed_at, 'unixepoch', 'localtime') = ?1",
+                    params![today_str],
+                    |r| r.get(0),
+                )?;
+                let r_done: i32 = self.conn.query_row(
+                    "SELECT COUNT(*) FROM reading_progress
+                     WHERE completed_at > 0 AND date(completed_at, 'unixepoch', 'localtime') = ?1",
+                    params![today_str],
+                    |r| r.get(0),
+                )?;
+                (g_rev, k_rev, r_done)
+            };
+
+        let lvl_filter = level_opt.unwrap_or("");
+        let grammar_due = self.grammar_due_count(lvl_filter, Some(now))?;
+        let kanji_due = self.kanji_due_count(lvl_filter, Some(now))?;
 
         let (streak_days, streak_freezes, freeze_used_recently) =
             compute_streak_with_freezes(&day_counts, &today_str);
@@ -629,11 +693,123 @@ impl Database {
             daily_goal,
             grammar_due,
             grammar_reviewed_today,
+            kanji_due,
+            kanji_reviewed_today,
             reading_done_today,
             streak_days,
             streak_freezes,
             freeze_used_recently,
         })
+    }
+
+    pub fn get_level_progress_summary(
+        &self,
+        jlpt_level: &str,
+        now_sec: Option<i64>,
+    ) -> Result<LevelProgressSummary, KotoJpError> {
+        let level = normalize_jlpt_filter(jlpt_level).unwrap_or("N5");
+        let now = now_sec.unwrap_or_else(now_unix_sec);
+
+        let vocab_total: i32 = self.conn.query_row(
+            "SELECT COUNT(*) FROM vocab WHERE level = ?1",
+            params![level],
+            |r| r.get(0),
+        )?;
+        let vocab_mastered: i32 = self.conn.query_row(
+            "SELECT COUNT(*) FROM vocab v
+             JOIN srs_cards s ON v.id = s.vocab_id
+             WHERE v.level = ?1 AND s.is_mastered = 1",
+            params![level],
+            |r| r.get(0),
+        )?;
+        let vocab_due: i32 = self.conn.query_row(
+            "SELECT COUNT(*) FROM vocab v
+             JOIN srs_cards s ON v.id = s.vocab_id
+             WHERE v.level = ?1 AND s.state != 0 AND s.due_at <= ?2",
+            params![level, now],
+            |r| r.get(0),
+        )?;
+
+        let kanji_total: i32 = self.conn.query_row(
+            "SELECT COUNT(*) FROM kanji_entries WHERE jlpt = ?1",
+            params![level],
+            |r| r.get(0),
+        )?;
+        let kanji_mastered: i32 = self.conn.query_row(
+            "SELECT COUNT(*) FROM kanji_entries k
+             JOIN kanji_srs ks ON k.ch = ks.kanji_char
+             WHERE k.jlpt = ?1 AND ks.is_mastered = 1",
+            params![level],
+            |r| r.get(0),
+        )?;
+        let kanji_due = self.kanji_due_count(level, Some(now))?;
+
+        let grammar_total: i32 = self.conn.query_row(
+            "SELECT COUNT(*) FROM grammar_entries WHERE level = ?1",
+            params![level],
+            |r| r.get(0),
+        )?;
+        let grammar_mastered: i32 = self.conn.query_row(
+            "SELECT COUNT(*) FROM grammar_entries g
+             JOIN grammar_progress gp ON g.id = gp.grammar_id
+             WHERE g.level = ?1 AND gp.is_mastered = 1",
+            params![level],
+            |r| r.get(0),
+        )?;
+        let grammar_due = self.grammar_due_count(level, Some(now))?;
+
+        let reading_total: i32 = self.conn.query_row(
+            "SELECT COUNT(*) FROM reading_entries WHERE level = ?1",
+            params![level],
+            |r| r.get(0),
+        )?;
+        let reading_completed: i32 = self.conn.query_row(
+            "SELECT COUNT(*) FROM reading_entries r
+             JOIN reading_progress rp ON r.id = rp.reading_id
+             WHERE r.level = ?1 AND (rp.completed_at > 0 OR rp.attempts > 0)",
+            params![level],
+            |r| r.get(0),
+        )?;
+
+        let best_mock_score: i32 = self.conn.query_row(
+            "SELECT COALESCE(MAX(total_score), 0) FROM exam_history WHERE jlpt_level = ?1",
+            params![level],
+            |r| r.get(0),
+        )?;
+        let mock_exam_passed_count: i32 = self.conn.query_row(
+            "SELECT COUNT(*) FROM exam_history WHERE jlpt_level = ?1 AND passed = 1",
+            params![level],
+            |r| r.get(0),
+        )?;
+
+        Ok(LevelProgressSummary {
+            level: level.to_string(),
+            vocab_total,
+            vocab_mastered,
+            vocab_due,
+            kanji_total,
+            kanji_mastered,
+            kanji_due,
+            grammar_total,
+            grammar_mastered,
+            grammar_due,
+            reading_total,
+            reading_completed,
+            best_mock_score,
+            mock_exam_passed_count,
+        })
+    }
+
+    pub fn get_all_level_progress(
+        &self,
+        now_sec: Option<i64>,
+    ) -> Result<Vec<LevelProgressSummary>, KotoJpError> {
+        let now = now_sec.unwrap_or_else(now_unix_sec);
+        let mut out = Vec::with_capacity(5);
+        for lvl in ["N5", "N4", "N3", "N2", "N1"] {
+            out.push(self.get_level_progress_summary(lvl, Some(now))?);
+        }
+        Ok(out)
     }
 
     pub fn get_review_forecast(&self, days: i32) -> Result<Vec<DailyStat>, KotoJpError> {

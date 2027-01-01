@@ -53,7 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import vn.kotojp.app.ui.screens.CoursesScreen
+import vn.kotojp.app.ui.screens.courses.CoursesScreen
 import vn.kotojp.app.ui.screens.DictionaryScreen
 import vn.kotojp.app.ui.screens.HomeScreen
 import vn.kotojp.app.ui.screens.practice.PracticeScreen
@@ -307,17 +307,22 @@ class MainActivity : ComponentActivity() {
                                             onSetDailyGoal = { goal -> vm.setDailyGoal(goal) },
                                             onSetTargetLevel = { lvl -> vm.setTargetJlptLevel(lvl) },
                                             onOpenKanaChart = {
-                                                coursesInitialSubTab = 3
+                                                coursesInitialSubTab = 4
                                                 coursesNavNonce += 1
                                                 currentTab = 3
                                             },
-                                            onOpenGrammarTab = {
+                                            onOpenKanjiTab = {
                                                 coursesInitialSubTab = 1
                                                 coursesNavNonce += 1
                                                 currentTab = 3
                                             },
-                                            onOpenReadingTab = {
+                                            onOpenGrammarTab = {
                                                 coursesInitialSubTab = 2
+                                                coursesNavNonce += 1
+                                                currentTab = 3
+                                            },
+                                            onOpenReadingTab = {
+                                                coursesInitialSubTab = 3
                                                 coursesNavNonce += 1
                                                 currentTab = 3
                                             },
@@ -373,6 +378,8 @@ class MainActivity : ComponentActivity() {
                                             },
                                             initialSubTab = coursesInitialSubTab,
                                             navNonce = coursesNavNonce,
+                                            onLoadKanjiByLevel = { lvl -> vm.loadKanjiByLevel(lvl) },
+                                            onSubmitKanjiReview = { ch, rating, score, dur -> vm.submitKanjiReview(ch, rating, score, dur) },
                                             onSearchGrammar = { q, lvl -> vm.searchGrammar(q, lvl) },
                                             onToggleGrammarMastered = { id -> vm.toggleGrammarMastered(id) },
                                             onGenerateGrammarQuiz = { lvl, count, mode -> vm.generateGrammarQuiz(lvl, count, mode) },

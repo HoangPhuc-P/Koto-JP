@@ -1,5 +1,0 @@
-KotoJP v4.3.0:
-- 23,000-word offline dictionary with 100% Vietnamese meanings and 100% JP-VI examples (clean-room MIT, zero ambiguous-license sources).
-- Added PrivacyInfo.xcprivacy privacy manifests (app + widget) and explicit confirmation sheet for kotojp://sync deep links.
-- Upgraded KOTOENC2 encrypted backup (PBKDF2-HMAC-SHA256 600k iterations, compatible with KOTOENC1).
-- Fixed Dokkai quick-lookup sheet, Kanji stroke caching, Mock Exam wall-clock timer, CloudFolderSync off-main-actor, and LAN sync streaming caps.

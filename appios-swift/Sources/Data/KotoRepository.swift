@@ -100,6 +100,18 @@ actor KotoRepository {
         try core.getDailyPlanStatus()
     }
 
+    func getDailyPlanStatusForLevel(jlptLevel: String) throws -> DailyPlanStatus {
+        try core.getDailyPlanStatusForLevel(jlptLevel: jlptLevel)
+    }
+
+    func getLevelProgressSummary(jlptLevel: String) throws -> LevelProgressSummary {
+        try core.getLevelProgressSummary(jlptLevel: jlptLevel)
+    }
+
+    func getAllLevelProgress() throws -> [LevelProgressSummary] {
+        try core.getAllLevelProgress()
+    }
+
     func getLessonSummaries() throws -> [LessonSummary] {
         try core.getLessonSummaries()
     }
@@ -275,6 +287,23 @@ actor KotoRepository {
         try core.findKanjiCompounds(kanjiCh: kanjiCh, limit: limit)
     }
 
+    func getDueKanjiCards(jlptLevel: String, newLimit: Int32 = 10, totalLimit: Int32 = 30) throws -> [KanjiCardEntry] {
+        try core.getDueKanjiCards(jlptLevel: jlptLevel, newLimit: newLimit, totalLimit: totalLimit)
+    }
+
+    func listKanjiByLevel(jlptLevel: String, limit: Int32 = 500) throws -> [KanjiCardEntry] {
+        try core.listKanjiByLevel(jlptLevel: jlptLevel, limit: limit)
+    }
+
+    func submitKanjiReview(kanjiChar: String, rating: ReviewRating, strokeScore: Int32, durationMs: Int64) throws -> KanjiCardEntry {
+        try core.submitKanjiReview(
+            kanjiChar: kanjiChar,
+            rating: rating,
+            strokeScore: strokeScore,
+            durationMs: durationMs
+        )
+    }
+
     func mineDictEntryToSrs(dictId: String) throws -> VocabEntry {
         try core.mineDictEntryToSrs(dictId: dictId)
     }
@@ -367,6 +396,14 @@ actor KotoRepository {
 
     func evaluateJlptMockExam(level: String, questions: [ExamQuestion], selectedIndices: [Int32]) -> ExamResult {
         core.evaluateJlptMockExam(level: level, questions: questions, selectedIndices: selectedIndices)
+    }
+
+    func gradeJlptMockExam(level: String, preset: String, questions: [ExamQuestion], selectedIndices: [Int32]) throws -> ExamResult {
+        try core.gradeJlptMockExam(level: level, preset: preset, questions: questions, selectedIndices: selectedIndices)
+    }
+
+    func getExamHistory(jlptLevel: String = "", limit: Int32 = 20) throws -> [ExamHistoryRecord] {
+        try core.getExamHistory(jlptLevel: jlptLevel, limit: limit)
     }
 
     func generatePlacementTest() throws -> [ExamQuestion] {

@@ -216,6 +216,7 @@ enum KanjiSvgParser {
 struct KanjiStrokeView: View {
     let strokePaths: String
     var diagramSize: CGFloat = 152
+    var onStrokeEvaluated: ((Int32) -> Void)? = nil
 
     private enum StrokeMode: Int {
         case watch = 0
@@ -530,6 +531,7 @@ struct KanjiStrokeView: View {
                             userPoints: activeStrokePoints
                         )
                         lastEvaluation = eval
+                        onStrokeEvaluated?(eval.score)
                         if eval.accepted {
                             completedUserStrokes.append(activeStrokePoints)
                             targetStrokeIndex += 1

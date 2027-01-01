@@ -352,8 +352,8 @@ impl KotoUiState {
             "N5" | "N4" | "N3" | "N2" | "N1" => level.to_ascii_uppercase(),
             _ => "N5".to_string(),
         };
-        let pre = if preset == "standard" {
-            "standard".to_string()
+        let pre = if matches!(preset, "full" | "standard") {
+            "full".to_string()
         } else {
             "quick".to_string()
         };
@@ -412,12 +412,21 @@ impl KotoUiState {
         if self.exam_result.is_some() {
             return;
         }
-        let res = self.core.evaluate_jlpt_mock_exam(
+        let res = match self.core.grade_jlpt_mock_exam(
             sess.level.clone(),
+            sess.preset.clone(),
             sess.questions.clone(),
             self.exam_answers.clone(),
-        );
+        ) {
+            Ok(r) => r,
+            Err(_) => self.core.evaluate_jlpt_mock_exam(
+                sess.level.clone(),
+                sess.questions.clone(),
+                self.exam_answers.clone(),
+            ),
+        };
         self.exam_result = Some(res);
+        self.refresh_stats();
     }
 
     pub fn reset_mock_exam(&mut self) {

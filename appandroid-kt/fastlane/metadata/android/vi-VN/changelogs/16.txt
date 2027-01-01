@@ -1,5 +1,0 @@
-KotoJP 4.3.0:
-- Từ điển ngoại tuyến 23.000 mục đạt 100% nghĩa tiếng Việt và 100% ví dụ JP–VI (clean-room MIT, loại bỏ hoàn toàn nguồn giấy phép không rõ).
-- APK/AAB gọn hơn (~1,05 MB), tách riêng thư viện cập nhật cho bản sideload.
-- Nâng cấp sao lưu mã hóa KOTOENC2 (PBKDF2-HMAC-SHA256 600.000 vòng, tương thích đọc KOTOENC1).
-- Sửa lỗi hết giờ thi thử JLPT, race condition khi đóng app, giữ nguyên tiến độ SRS khi bỏ đánh dấu đã thuộc, tăng cường bảo mật TLS/URL.

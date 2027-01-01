@@ -10,11 +10,14 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 
-const MAX_ONLINE_TTS_CHARS: usize = 120;
+const MAX_TTS_CHUNK_CHARS: usize = 120;
 const MAX_TTS_CHUNKS: usize = 8;
 const MAX_TTS_CACHE_BYTES: u64 = 100 * 1024 * 1024;
-const MAX_TTS_CLIP_BYTES: usize = 2 * 1024 * 1024;
-const ONLINE_TTS_TIMEOUT_SECS: u64 = 5;
+const MAX_TTS_CLIP_BYTES: usize = 4 * 1024 * 1024;
+const VOICEVOX_BASE_URL: &str = "http://127.0.0.1:50021";
+const VOICEVOX_DEFAULT_SPEAKER: u32 = 2;
+const VOICEVOX_CONNECT_TIMEOUT_SECS: u64 = 2;
+const VOICEVOX_REQUEST_TIMEOUT_SECS: u64 = 8;
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 #[derive(Debug, Clone)]
@@ -28,6 +31,8 @@ pub struct NativeTtsHandle {
     tx: Arc<Mutex<Option<mpsc::Sender<TtsRequest>>>>,
     worker: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
     shutting_down: Arc<AtomicBool>,
+    /// When enabled, prefers local VOICEVOX Engine (`http://127.0.0.1:50021`) before OneCore/SAPI.
+    /// Field name kept for API compatibility with the existing `audio_online_fallback` setting key.
     online_fallback: Arc<AtomicBool>,
     data_dir: Arc<Mutex<Option<PathBuf>>>,
     active_sink: Arc<Mutex<Option<Sink>>>,
@@ -147,9 +152,9 @@ impl NativeTtsHandle {
         let mut unique: Vec<(String, PathBuf)> = Vec::new();
         for raw in texts {
             for chunk in chunk_tts_text(&raw) {
-                let digest = crate::updater::verify::hex_encode(&Sha256::digest(chunk.as_bytes()));
-                if seen.insert(digest.clone()) {
-                    unique.push((chunk, cache_dir.join(format!("{digest}.mp3"))));
+                let path = tts_cache_path(&cache_dir, &chunk);
+                if seen.insert(path.clone()) {
+                    unique.push((chunk, path));
                 }
             }
         }
@@ -160,14 +165,14 @@ impl NativeTtsHandle {
                 done: 0,
                 total: 0,
                 finished: true,
-                message: "Không có mục từ mới cần tải âm thanh.".into(),
+                message: "Không có mục từ mới cần tạo âm thanh.".into(),
             });
             let _ = sig_tx_c.try_send(());
             return;
         }
 
         if std::thread::Builder::new()
-            .name("kotojp-tts-prefetch".into())
+            .name("kotojp-voicevox-prefetch".into())
             .spawn(move || {
                 let Ok(rt) = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -177,22 +182,33 @@ impl NativeTtsHandle {
                         done: 0,
                         total,
                         finished: true,
-                        message: "Không thể khởi tạo runtime tải âm thanh.".into(),
+                        message: "Không thể khởi tạo runtime tạo âm thanh nội bộ.".into(),
                     });
                     let _ = sig_tx_c.try_send(());
                     return;
                 };
 
-                let Ok(client) = build_online_tts_client() else {
+                let Ok(client) = build_voicevox_client() else {
                     let _ = ev_tx_c.send(PlatformEvent::AudioPrefetchProgress {
                         done: 0,
                         total,
                         finished: true,
-                        message: "Không thể khởi tạo HTTP client cho tải âm thanh.".into(),
+                        message: "Không thể khởi tạo kết nối nội bộ tới VOICEVOX.".into(),
                     });
                     let _ = sig_tx_c.try_send(());
                     return;
                 };
+
+                if !ping_voicevox(&rt, &client) {
+                    let _ = ev_tx_c.send(PlatformEvent::AudioPrefetchProgress {
+                        done: 0,
+                        total,
+                        finished: true,
+                        message: "Không tìm thấy VOICEVOX Engine tại 127.0.0.1:50021. Hãy mở VOICEVOX trên máy trước khi tạo bộ đệm.".into(),
+                    });
+                    let _ = sig_tx_c.try_send(());
+                    return;
+                }
 
                 let mut done = 0usize;
                 let mut failed = 0usize;
@@ -208,13 +224,13 @@ impl NativeTtsHandle {
                             done,
                             total,
                             finished: true,
-                            message: format!("Đã hủy tải trước âm thanh ({done}/{total})."),
+                            message: format!("Đã hủy tạo bộ đệm VOICEVOX ({done}/{total})."),
                         });
                         let _ = sig_tx_c.try_send(());
                         return;
                     }
                     if !cache_path.is_file() {
-                        match fetch_online_tts_mp3_with_client(
+                        match fetch_voicevox_wav_with_client(
                             &rt,
                             &client,
                             &text,
@@ -229,12 +245,16 @@ impl NativeTtsHandle {
                     if done == total || done.is_multiple_of(5) {
                         let msg = if done == total {
                             if failed > 0 {
-                                format!("Đã đệm {done}/{total} âm thanh ({failed} lỗi mạng).")
+                                format!(
+                                    "Đã tạo {done}/{total} âm thanh VOICEVOX ({failed} lỗi)."
+                                )
                             } else {
-                                format!("Đã đệm xong {done}/{total} âm thanh ngoại tuyến.")
+                                format!(
+                                    "Đã tạo xong {done}/{total} âm thanh VOICEVOX nội bộ."
+                                )
                             }
                         } else {
-                            format!("Đang đệm âm thanh ngoại tuyến ({done}/{total})...")
+                            format!("Đang tạo bộ đệm VOICEVOX ({done}/{total})...")
                         };
                         let _ = ev_tx_c.send(PlatformEvent::AudioPrefetchProgress {
                             done,
@@ -250,7 +270,7 @@ impl NativeTtsHandle {
                 }
                 diagnostics::log_event(
                     "tts",
-                    &format!("prefetch finished: total={total}, failed={failed}"),
+                    &format!("voicevox prefetch finished: total={total}, failed={failed}"),
                 );
             })
             .is_err()
@@ -259,7 +279,7 @@ impl NativeTtsHandle {
                 done: 0,
                 total,
                 finished: true,
-                message: "Không thể tạo luồng tải trước âm thanh.".into(),
+                message: "Không thể tạo luồng đệm âm thanh VOICEVOX.".into(),
             });
             let _ = sig_tx.try_send(());
         }
@@ -314,7 +334,7 @@ fn stop_active_sink(slot: &Arc<Mutex<Option<Sink>>>) {
     }
 }
 
-/// Split long Japanese/mixed text into safe chunks (<= `MAX_ONLINE_TTS_CHARS` chars each)
+/// Split long Japanese/mixed text into safe chunks (<= `MAX_TTS_CHUNK_CHARS` chars each)
 /// preferring sentence/clause boundaries so nothing is silently truncated.
 fn chunk_tts_text(text: &str) -> Vec<String> {
     let trimmed = text.trim();
@@ -322,7 +342,7 @@ fn chunk_tts_text(text: &str) -> Vec<String> {
         return Vec::new();
     }
     let chars: Vec<char> = trimmed.chars().collect();
-    if chars.len() <= MAX_ONLINE_TTS_CHARS {
+    if chars.len() <= MAX_TTS_CHUNK_CHARS {
         return vec![trimmed.to_string()];
     }
 
@@ -330,7 +350,7 @@ fn chunk_tts_text(text: &str) -> Vec<String> {
     let mut start = 0usize;
     while start < chars.len() && chunks.len() < MAX_TTS_CHUNKS {
         let remaining = chars.len() - start;
-        if remaining <= MAX_ONLINE_TTS_CHARS {
+        if remaining <= MAX_TTS_CHUNK_CHARS {
             let s: String = chars[start..].iter().collect();
             let s = s.trim();
             if !s.is_empty() {
@@ -338,8 +358,8 @@ fn chunk_tts_text(text: &str) -> Vec<String> {
             }
             break;
         }
-        let hard_end = start + MAX_ONLINE_TTS_CHARS;
-        let min_break = start + MAX_ONLINE_TTS_CHARS / 2;
+        let hard_end = start + MAX_TTS_CHUNK_CHARS;
+        let min_break = start + MAX_TTS_CHUNK_CHARS / 2;
         let mut split_at = None;
         for i in (min_break..hard_end).rev() {
             if matches!(
@@ -389,7 +409,13 @@ fn percent_encode_utf8(input: &str) -> String {
 
 fn tts_cache_path(cache_dir: &Path, text: &str) -> PathBuf {
     let digest = crate::updater::verify::hex_encode(&Sha256::digest(text.as_bytes()));
-    cache_dir.join(format!("{digest}.mp3"))
+    cache_dir.join(format!("vv_{digest}.wav"))
+}
+
+fn is_cache_audio_ext(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("wav") || e.eq_ignore_ascii_case("mp3"))
 }
 
 pub fn tts_cache_stats_in_dir(cache_dir: &Path) -> (u64, usize) {
@@ -400,10 +426,7 @@ pub fn tts_cache_stats_in_dir(cache_dir: &Path) -> (u64, usize) {
     let mut count: usize = 0;
     for entry in entries.flatten() {
         let path = entry.path();
-        if path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("mp3"))
+        if is_cache_audio_ext(&path)
             && let Ok(meta) = entry.metadata()
             && meta.is_file()
         {
@@ -426,7 +449,12 @@ pub fn clear_tts_cache_in_dir(cache_dir: &Path) -> Result<(), String> {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default();
-        if (name.ends_with(".mp3") || name.contains(".mp3.tmp")) && path.is_file() {
+        if (name.ends_with(".wav")
+            || name.contains(".wav.tmp")
+            || name.ends_with(".mp3")
+            || name.contains(".mp3.tmp"))
+            && path.is_file()
+        {
             std::fs::remove_file(&path)
                 .map_err(|e| format!("Không thể xóa tệp bộ nhớ đệm âm thanh: {e}"))?;
         }
@@ -443,10 +471,7 @@ fn enforce_cache_cap(cache_dir: &Path, max_bytes: u64) {
 
     for entry in entries.flatten() {
         let path = entry.path();
-        if path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("mp3"))
+        if is_cache_audio_ext(&path)
             && let Ok(meta) = entry.metadata()
             && meta.is_file()
         {
@@ -472,18 +497,37 @@ fn enforce_cache_cap(cache_dir: &Path, max_bytes: u64) {
     }
 }
 
-fn build_online_tts_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .use_rustls_tls()
-        .https_only(true)
-        .connect_timeout(Duration::from_secs(ONLINE_TTS_TIMEOUT_SECS))
-        .timeout(Duration::from_secs(ONLINE_TTS_TIMEOUT_SECS))
-        .user_agent("Mozilla/5.0")
-        .build()
-        .map_err(|e| format!("Không khởi tạo được HTTP client cho TTS: {e}"))
+fn is_loopback_voicevox_url(url: &str) -> bool {
+    url.starts_with(&format!("{VOICEVOX_BASE_URL}/"))
 }
 
-fn fetch_online_tts_mp3_with_client(
+fn build_voicevox_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(VOICEVOX_CONNECT_TIMEOUT_SECS))
+        .timeout(Duration::from_secs(VOICEVOX_REQUEST_TIMEOUT_SECS))
+        .build()
+        .map_err(|e| format!("Không khởi tạo được HTTP client nội bộ cho VOICEVOX: {e}"))
+}
+
+fn ping_voicevox(rt: &tokio::runtime::Runtime, client: &reqwest::Client) -> bool {
+    let url = format!("{VOICEVOX_BASE_URL}/version");
+    if !is_loopback_voicevox_url(&url) {
+        return false;
+    }
+    rt.block_on(async {
+        matches!(
+            client
+                .get(url)
+                .timeout(Duration::from_secs(VOICEVOX_CONNECT_TIMEOUT_SECS))
+                .send()
+                .await,
+            Ok(resp) if resp.status().is_success()
+        )
+    })
+}
+
+fn fetch_voicevox_wav_with_client(
     rt: &tokio::runtime::Runtime,
     client: &reqwest::Client,
     text: &str,
@@ -500,41 +544,59 @@ fn fetch_online_tts_mp3_with_client(
         .map_err(|e| format!("Không tạo được thư mục tts_cache: {e}"))?;
 
     let encoded = percent_encode_utf8(text);
-    let url = format!(
-        "https://translate.google.com/translate_tts?ie=UTF-8&tl=ja&client=tw-ob&q={encoded}"
+    let query_url = format!(
+        "{VOICEVOX_BASE_URL}/audio_query?text={encoded}&speaker={VOICEVOX_DEFAULT_SPEAKER}"
     );
+    let synth_url = format!("{VOICEVOX_BASE_URL}/synthesis?speaker={VOICEVOX_DEFAULT_SPEAKER}");
+    if !is_loopback_voicevox_url(&query_url) || !is_loopback_voicevox_url(&synth_url) {
+        return Err("Địa chỉ VOICEVOX không hợp lệ (chỉ cho phép 127.0.0.1:50021).".into());
+    }
 
     let bytes = rt.block_on(async {
-        let resp = client
-            .get(url)
+        let q_resp =
+            client.post(query_url).send().await.map_err(|_| {
+                "Không kết nối được VOICEVOX nội bộ tại 127.0.0.1:50021.".to_string()
+            })?;
+        if !q_resp.status().is_success() {
+            return Err("VOICEVOX nội bộ không phản hồi bước audio_query.".into());
+        }
+        let query_json = q_resp
+            .text()
+            .await
+            .map_err(|_| "Lỗi đọc JSON truy vấn từ VOICEVOX.".to_string())?;
+
+        let s_resp = client
+            .post(synth_url)
+            .header("Content-Type", "application/json")
+            .body(query_json)
             .send()
             .await
-            .map_err(|_| "Không thể kết nối dịch vụ phát âm dự phòng.".to_string())?;
-        if !resp.status().is_success() {
-            return Err("Dịch vụ phát âm dự phòng tạm thời không phản hồi.".into());
+            .map_err(|_| "Không tổng hợp được giọng đọc từ VOICEVOX nội bộ.".to_string())?;
+        if !s_resp.status().is_success() {
+            return Err("VOICEVOX nội bộ trả lỗi ở bước synthesis.".into());
         }
-        if let Some(len) = resp.content_length()
+        if let Some(len) = s_resp.content_length()
             && len > MAX_TTS_CLIP_BYTES as u64
         {
-            return Err("Tệp âm thanh dự phòng vượt quá giới hạn kích thước.".into());
+            return Err("Tệp WAV VOICEVOX vượt quá giới hạn kích thước.".into());
         }
-        let body = resp
+        let body = s_resp
             .bytes()
             .await
-            .map_err(|_| "Lỗi đọc dữ liệu âm thanh dự phòng.".to_string())?;
-        if body.is_empty() || body.len() > MAX_TTS_CLIP_BYTES {
-            return Err("Dữ liệu âm thanh dự phòng không hợp lệ.".into());
+            .map_err(|_| "Lỗi đọc dữ liệu WAV từ VOICEVOX.".to_string())?;
+        if body.len() < 12 || body.len() > MAX_TTS_CLIP_BYTES || !body.starts_with(b"RIFF") {
+            return Err("Dữ liệu WAV từ VOICEVOX không hợp lệ.".into());
         }
         Ok::<Vec<u8>, String>(body.to_vec())
     })?;
 
     static TTS_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let seq = TTS_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp_path = cache_path.with_extension(format!("mp3.tmp.{}.{seq}", std::process::id()));
+    let tmp_path = cache_path.with_extension(format!("wav.tmp.{}.{seq}", std::process::id()));
     std::fs::write(&tmp_path, &bytes).map_err(|e| format!("Không ghi được cache TTS: {e}"))?;
     if std::fs::rename(&tmp_path, cache_path).is_err() {
         let _ = std::fs::remove_file(&tmp_path);
-        return Err("Không lưu được tệp âm thanh vào bộ nhớ đệm.".into());
+        return Err("Không lưu được tệp WAV vào bộ nhớ đệm.".into());
     }
     if enforce_cap {
         enforce_cache_cap(cache_dir, MAX_TTS_CACHE_BYTES);
@@ -542,13 +604,13 @@ fn fetch_online_tts_mp3_with_client(
     Ok(())
 }
 
-fn play_mp3s_in_process(
+fn play_wavs_in_process(
     stream_slot: &mut Option<(OutputStream, OutputStreamHandle)>,
-    mp3_paths: &[PathBuf],
+    wav_paths: &[PathBuf],
     rate: f32,
     active_sink: &Arc<Mutex<Option<Sink>>>,
 ) -> Result<(), String> {
-    if mp3_paths.is_empty() {
+    if wav_paths.is_empty() {
         return Ok(());
     }
     stop_active_sink(active_sink);
@@ -570,11 +632,11 @@ fn play_mp3s_in_process(
     let sink = Sink::try_new(handle)
         .map_err(|e| format!("Không thể tạo luồng phát âm thanh rodio: {e}"))?;
     sink.set_speed(rate.clamp(0.65, 1.25));
-    for mp3_path in mp3_paths {
-        let bytes = std::fs::read(mp3_path)
+    for wav_path in wav_paths {
+        let bytes = std::fs::read(wav_path)
             .map_err(|e| format!("Không thể đọc tệp âm thanh trong bộ nhớ đệm: {e}"))?;
-        let source = Decoder::new_mp3(Cursor::new(bytes))
-            .map_err(|e| format!("Không thể giải mã âm thanh MP3: {e}"))?;
+        let source = Decoder::new_wav(Cursor::new(bytes))
+            .map_err(|e| format!("Không thể giải mã âm thanh WAV: {e}"))?;
         sink.append(source);
     }
     sink.play();
@@ -644,7 +706,7 @@ fn find_japanese_voice_tokens() -> Vec<windows::Win32::Media::Speech::ISpObjectT
 fn tts_worker_loop(
     rx: mpsc::Receiver<TtsRequest>,
     shutting_down: Arc<AtomicBool>,
-    online_fallback: Arc<AtomicBool>,
+    voicevox_enabled: Arc<AtomicBool>,
     data_dir: Arc<Mutex<Option<PathBuf>>>,
     active_sink: Arc<Mutex<Option<Sink>>>,
     ev_tx: mpsc::Sender<PlatformEvent>,
@@ -668,9 +730,9 @@ fn tts_worker_loop(
 
     let mut voice_ready = false;
     let mut no_ja_until: Option<Instant> = None;
-    let mut online_err_until: Option<Instant> = None;
-    let mut online_rt: Option<tokio::runtime::Runtime> = None;
-    let mut online_client: Option<reqwest::Client> = None;
+    let mut vv_err_until: Option<Instant> = None;
+    let mut vv_rt: Option<tokio::runtime::Runtime> = None;
+    let mut vv_client: Option<reqwest::Client> = None;
     let mut audio_stream: Option<(OutputStream, OutputStreamHandle)> = None;
 
     while let Ok(mut req) = rx.recv() {
@@ -691,12 +753,9 @@ fn tts_worker_loop(
             }
         }
 
-        if !voice_ready {
-            if online_fallback.load(Ordering::Acquire) {
-                let chunks = chunk_tts_text(&req.text);
-                if chunks.is_empty() {
-                    continue;
-                }
+        if voicevox_enabled.load(Ordering::Acquire) {
+            let chunks = chunk_tts_text(&req.text);
+            if !chunks.is_empty() {
                 let base_dir = data_dir
                     .lock()
                     .ok()
@@ -710,23 +769,22 @@ fn tts_worker_loop(
                 for chunk in &chunks {
                     let cache_path = tts_cache_path(&cache_dir, chunk);
                     if !cache_path.is_file() {
-                        if online_rt.is_none() {
-                            online_rt = tokio::runtime::Builder::new_current_thread()
+                        if vv_rt.is_none() {
+                            vv_rt = tokio::runtime::Builder::new_current_thread()
                                 .enable_all()
                                 .build()
                                 .ok();
                         }
-                        if online_client.is_none() {
-                            online_client = build_online_tts_client().ok();
+                        if vv_client.is_none() {
+                            vv_client = build_voicevox_client().ok();
                         }
-                        let (Some(rt), Some(client)) = (online_rt.as_ref(), online_client.as_ref())
-                        else {
+                        let (Some(rt), Some(client)) = (vv_rt.as_ref(), vv_client.as_ref()) else {
                             fetch_err =
-                                Some("Không khởi tạo được kết nối phát âm dự phòng.".into());
+                                Some("Không khởi tạo được kết nối nội bộ tới VOICEVOX.".into());
                             break;
                         };
                         if let Err(err) =
-                            fetch_online_tts_mp3_with_client(rt, client, chunk, &cache_path, false)
+                            fetch_voicevox_wav_with_client(rt, client, chunk, &cache_path, false)
                         {
                             fetch_err = Some(err);
                             break;
@@ -738,35 +796,56 @@ fn tts_worker_loop(
                 if wrote_any {
                     enforce_cache_cap(&cache_dir, MAX_TTS_CACHE_BYTES);
                 }
+
+                if fetch_err.is_none() {
+                    vv_err_until = None;
+                    if let Some(ref v) = voice {
+                        unsafe {
+                            let _ = v.Speak(
+                                PCWSTR::null(),
+                                (SPF_ASYNC.0 | SPF_PURGEBEFORESPEAK.0) as u32,
+                                None,
+                            );
+                        }
+                    }
+                    match play_wavs_in_process(
+                        &mut audio_stream,
+                        &cache_paths,
+                        req.rate,
+                        &active_sink,
+                    ) {
+                        Ok(()) => continue,
+                        Err(err) => fetch_err = Some(err),
+                    }
+                }
+
                 if let Some(err) = fetch_err {
-                    let should_notify = online_err_until.is_none_or(|t| Instant::now() >= t);
+                    let should_notify = vv_err_until.is_none_or(|t| Instant::now() >= t);
                     if should_notify {
-                        online_err_until = Some(Instant::now() + Duration::from_secs(60));
-                        let _ = ev_tx.send(PlatformEvent::TtsNotice(err));
+                        vv_err_until = Some(Instant::now() + Duration::from_secs(60));
+                        let msg = if voice_ready {
+                            format!("{err} Đang tạm dùng giọng Windows OneCore/SAPI.")
+                        } else {
+                            err
+                        };
+                        let _ = ev_tx.send(PlatformEvent::TtsNotice(msg));
                         let _ = sig_tx.try_send(());
                     }
+                }
+                if !voice_ready {
                     continue;
                 }
-                online_err_until = None;
-
-                if let Err(err) =
-                    play_mp3s_in_process(&mut audio_stream, &cache_paths, req.rate, &active_sink)
-                {
-                    let should_notify = online_err_until.is_none_or(|t| Instant::now() >= t);
-                    if should_notify {
-                        online_err_until = Some(Instant::now() + Duration::from_secs(60));
-                        let _ = ev_tx.send(PlatformEvent::TtsNotice(err));
-                        let _ = sig_tx.try_send(());
-                    }
-                }
+            } else {
                 continue;
             }
+        }
 
+        if !voice_ready {
             let should_notify = no_ja_until.is_none_or(|t| Instant::now() >= t);
             if should_notify {
                 no_ja_until = Some(Instant::now() + Duration::from_secs(60));
                 let _ = ev_tx.send(PlatformEvent::TtsNotice(
-                    "Máy tính chưa cài gói giọng đọc tiếng Nhật. Hãy bấm \"Mở cài đặt giọng đọc\" để thêm tiếng Nhật, hoặc bật phát âm dự phòng qua mạng trong Thống kê.".into(),
+                    "Máy tính chưa cài gói giọng đọc tiếng Nhật. Hãy bấm \"Mở cài đặt giọng đọc\" để thêm tiếng Nhật, hoặc bật giọng đọc VOICEVOX nội bộ (127.0.0.1:50021) trong Thống kê.".into(),
                 ));
                 let _ = sig_tx.try_send(());
             }
@@ -807,7 +886,7 @@ mod tests {
         let long: String = "あ".repeat(150);
         let chunks = chunk_tts_text(&long);
         assert_eq!(chunks.len(), 2);
-        assert_eq!(chunks[0].chars().count(), MAX_ONLINE_TTS_CHARS);
+        assert_eq!(chunks[0].chars().count(), MAX_TTS_CHUNK_CHARS);
         assert_eq!(chunks[1].chars().count(), 30);
         assert_eq!(chunks.concat(), long);
 
@@ -822,14 +901,26 @@ mod tests {
     }
 
     #[test]
+    fn test_loopback_voicevox_url_guard() {
+        assert!(is_loopback_voicevox_url("http://127.0.0.1:50021/version"));
+        assert!(is_loopback_voicevox_url(
+            "http://127.0.0.1:50021/audio_query?text=hi&speaker=2"
+        ));
+        assert!(!is_loopback_voicevox_url("https://example.com/audio_query"));
+        assert!(!is_loopback_voicevox_url(
+            "http://127.0.0.1:50021.evil.com/version"
+        ));
+    }
+
+    #[test]
     fn test_cache_cap_evicts_oldest() {
         let dir = std::env::temp_dir().join(format!("kotojp_tts_cap_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 
-        let p1 = dir.join("old.mp3");
+        let p1 = dir.join("old.wav");
         let p2 = dir.join("mid.mp3");
-        let p3 = dir.join("new.mp3");
+        let p3 = dir.join("new.wav");
         std::fs::write(&p1, vec![0u8; 40]).unwrap();
         std::thread::sleep(Duration::from_millis(20));
         std::fs::write(&p2, vec![0u8; 40]).unwrap();
@@ -851,15 +942,15 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
 
         assert_eq!(tts_cache_stats_in_dir(&dir), (0, 0));
-        std::fs::write(dir.join("a.mp3"), vec![1u8; 128]).unwrap();
+        std::fs::write(dir.join("a.wav"), vec![1u8; 128]).unwrap();
         std::fs::write(dir.join("b.mp3"), vec![2u8; 256]).unwrap();
-        std::fs::write(dir.join("b.mp3.tmp.1"), vec![3u8; 16]).unwrap();
+        std::fs::write(dir.join("b.wav.tmp.1"), vec![3u8; 16]).unwrap();
         std::fs::write(dir.join("keep.txt"), b"hello").unwrap();
 
         assert_eq!(tts_cache_stats_in_dir(&dir), (384, 2));
         clear_tts_cache_in_dir(&dir).unwrap();
         assert_eq!(tts_cache_stats_in_dir(&dir), (0, 0));
-        assert!(!dir.join("b.mp3.tmp.1").exists());
+        assert!(!dir.join("b.wav.tmp.1").exists());
         assert!(dir.join("keep.txt").exists());
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -881,6 +972,21 @@ mod tests {
         assert!(
             !src.to_ascii_lowercase().contains(&needle),
             "tts_win.rs must not invoke PowerShell for audio playback"
+        );
+    }
+
+    #[test]
+    fn test_no_google_speech_endpoint_in_tts_win() {
+        let src = include_str!("tts_win.rs").to_ascii_lowercase();
+        let host_needle = ["translate.", "google.com"].concat();
+        let path_needle = ["translate_", "tts"].concat();
+        assert!(
+            !src.contains(&host_needle),
+            "tts_win.rs must not reference Google Translate TTS host"
+        );
+        assert!(
+            !src.contains(&path_needle),
+            "tts_win.rs must not reference unofficial external TTS endpoint"
         );
     }
 }

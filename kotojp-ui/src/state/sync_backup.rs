@@ -214,7 +214,7 @@ impl KotoUiState {
         self.audio_prefetch_done = 0;
         self.audio_prefetch_total = total;
         self.audio_prefetch_message = if total > 0 {
-            format!("Đang tải trước {total} âm thanh {level}...")
+            format!("Đang tạo bộ đệm VOICEVOX cho {total} mục {level}...")
         } else {
             format!("Không có từ vựng để đệm cho {level}.")
         };

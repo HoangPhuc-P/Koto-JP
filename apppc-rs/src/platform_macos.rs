@@ -65,13 +65,21 @@ pub struct MacOsPlatformBridge {
 
 impl MacOsPlatformBridge {
     pub fn new(ev_tx: mpsc::Sender<PlatformEvent>, ev_rx: mpsc::Receiver<PlatformEvent>) -> Self {
+        Self::with_data_dir(ev_tx, ev_rx, resolve_data_dir())
+    }
+
+    pub fn with_data_dir(
+        ev_tx: mpsc::Sender<PlatformEvent>,
+        ev_rx: mpsc::Receiver<PlatformEvent>,
+        data_dir: PathBuf,
+    ) -> Self {
         let (sig_tx, sig_rx) = async_channel::bounded(1);
         let lan_sync = Arc::new(LanSyncHandle::default());
         Self {
             rt: OnceLock::new(),
             updater: Arc::new(UpdaterState::default()),
             shutdown: MacOsShutdownHandle {
-                tts: MacOsTtsHandle::default(),
+                tts: MacOsTtsHandle::with_data_dir(data_dir),
                 lan_sync,
             },
             ev_tx,

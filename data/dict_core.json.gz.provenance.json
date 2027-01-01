@@ -1,6 +1,6 @@
 {
   "strictOpenLicense": true,
-  "packSha256": "d44c0453671a78e36b0389d144d8ea73ae204136fb711b0a88e168ca8abb3cf1",
+  "packSha256": "7362717d442d1b106e9e62ca7ae98d7e3f489bd216482aa6c0fd14a328e7b542",
   "entryCount": 23000,
   "overlayProvenance": "kotojp-cleanroom",
   "meaningVi": {
@@ -9,11 +9,10 @@
     "vocab_data": 7230
   },
   "exampleJpVi": {
-    "grammar_n5_n1": 204,
-    "kotojp-cleanroom": 11050,
-    "meiiie/Tatoeba": 4168,
-    "reading_n5_n1": 152,
-    "vocab_data": 7426
+    "grammar_n5_n1": 1,
+    "kotojp-cleanroom": 14176,
+    "meiiie/Tatoeba": 1705,
+    "vocab_data": 7118
   },
   "hanviet": {
     "hanviet_overrides": 164,

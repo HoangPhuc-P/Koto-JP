@@ -21,6 +21,8 @@ struct StatsView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     heatmapCard(palette: palette)
+                    jlptMasteryMapCard(palette: palette)
+                    examHistoryCard(palette: palette)
                     forecastCard(palette: palette)
                     maturityCard(palette: palette)
                     leechListCard(palette: palette)
@@ -141,6 +143,143 @@ struct StatsView: View {
             Heatmap30DaysView(days: vm.stats.heatmap30d)
         }
         .kotoCard(palette)
+    }
+
+    // MARK: - JLPT N5 -> N1 Mastery Map
+
+    @ViewBuilder
+    private func jlptMasteryMapCard(palette: KotoPalette) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Bản đồ làm chủ JLPT N5 → N1")
+                    .font(.headline)
+                    .foregroundStyle(palette.textPrimary)
+                Spacer()
+                Text("5 cấp độ")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.textMuted)
+            }
+
+            if vm.allLevelProgress.isEmpty {
+                Text("Đang tổng hợp tiến độ các cấp độ JLPT...")
+                    .font(.footnote)
+                    .foregroundStyle(palette.textMuted)
+            } else {
+                ForEach(vm.allLevelProgress) { p in
+                    let totalItems = max(1, Int(p.vocabTotal + p.kanjiTotal + p.grammarTotal + p.readingTotal))
+                    let masteredItems = Int(p.vocabMastered + p.kanjiMastered + p.grammarMastered + p.readingCompleted)
+                    let overallPct = min(1.0, Double(masteredItems) / Double(totalItems))
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            JlptBadge(level: p.level)
+                            Text("\(Int((overallPct * 100).rounded()))% tổng thể")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(palette.textPrimary)
+                            Spacer()
+                            if p.mockExamPassedCount > 0 {
+                                Label("Đạt \(p.mockExamPassedCount) lần", systemImage: "checkmark.seal.fill")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(palette.good.color)
+                            } else if p.bestMockScore > 0 {
+                                Text("Cao nhất \(p.bestMockScore)đ")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(palette.primary)
+                            }
+                        }
+
+                        ProgressView(value: overallPct)
+                            .tint(overallPct >= 0.8 ? palette.good.color : palette.primary)
+
+                        HStack(spacing: 10) {
+                            Text("Từ: \(p.vocabMastered)/\(p.vocabTotal)")
+                            Text("Kanji: \(p.kanjiMastered)/\(p.kanjiTotal)")
+                            Text("NP: \(p.grammarMastered)/\(p.grammarTotal)")
+                            Text("Đọc: \(p.readingCompleted)/\(p.readingTotal)")
+                        }
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(palette.textMuted)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    }
+                    .padding(10)
+                    .background(palette.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+            }
+        }
+        .kotoCard(palette)
+    }
+
+    // MARK: - Recent Mock Exam History
+
+    @ViewBuilder
+    private func examHistoryCard(palette: KotoPalette) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Lịch sử Thi thử")
+                    .font(.headline)
+                    .foregroundStyle(palette.textPrimary)
+                Spacer()
+                Text("\(vm.examHistory.count) bài")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(palette.primary)
+            }
+
+            if vm.examHistory.isEmpty {
+                Text("Chưa có bài thi thử nào. Vào tab Luyện tập → Thi thử JLPT để kiểm tra trình độ!")
+                    .font(.footnote)
+                    .foregroundStyle(palette.textMuted)
+            } else {
+                ForEach(vm.examHistory.prefix(6)) { record in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            JlptBadge(level: record.jlptLevel)
+                            Text(record.preset == "full" ? "Đề đầy đủ" : "Thi nhanh")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(palette.textSecondary)
+                            Spacer()
+                            Text("\(record.totalScore)/100")
+                                .font(.subheadline.bold())
+                                .foregroundStyle(record.passed ? palette.good.color : palette.again.color)
+                            Text(record.passed ? "ĐẠT" : "CHƯA ĐẠT")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(record.passed ? palette.good.onContainer : palette.again.onContainer)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(record.passed ? palette.good.container : palette.again.container, in: Capsule())
+                        }
+
+                        if !record.sectionScores.isEmpty {
+                            WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 4) {
+                                ForEach(record.sectionScores) { sec in
+                                    Text("\(sec.labelVi): \(sec.correct)/\(sec.total)")
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundStyle(palette.textMuted)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(palette.surfaceVariant, in: Capsule())
+                                }
+                            }
+                        }
+
+                        Text(Self.formatExamTimestamp(record.takenAt))
+                            .font(.caption2)
+                            .foregroundStyle(palette.textMuted)
+                    }
+                    .padding(10)
+                    .background(palette.background, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+            }
+        }
+        .kotoCard(palette)
+    }
+
+    private static func formatExamTimestamp(_ epoch: Int64) -> String {
+        let secs = epoch > 1_000_000_000_000 ? Double(epoch) / 1000.0 : Double(epoch)
+        let date = Date(timeIntervalSince1970: secs)
+        let f = DateFormatter()
+        f.dateFormat = "dd/MM/yyyy HH:mm"
+        return f.string(from: date)
     }
 
     // MARK: - 14-Day Forecast

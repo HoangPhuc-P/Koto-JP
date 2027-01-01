@@ -5,7 +5,7 @@
 ;   KotoJP-windows-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
 
 #ifndef AppVersion
-  #define AppVersion "4.3.0"
+  #define AppVersion "4.4.0"
 #endif
 #ifndef SourceExe
   #define SourceExe "..\..\dist\KotoJP.exe"
@@ -75,6 +75,7 @@ Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "{#AppExeName}"; Flags: igno
 Source: "{#GuideFile}"; DestDir: "{app}"; DestName: "HuongDanSuDung.txt"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; DestName: "THIRD_PARTY_NOTICES.txt"; Flags: ignoreversion
+Source: "..\..\LICENSES\*"; DestDir: "{app}\LICENSES"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"

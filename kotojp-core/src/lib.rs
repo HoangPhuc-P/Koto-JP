@@ -14,21 +14,22 @@ use crate::db::Database;
 use crate::error::KotoJpError;
 use crate::models::{
     BackupImportResult, CloudSyncOutcome, ConjugationRow, DailyPlanStatus, DailyStat,
-    DashboardStats, DictEntry, ExamQuestion, ExamResult, ExamSession, GrammarCardEntry,
-    GrammarEntry, KanaItem, KanjiInfo, LessonSummary, MaturityStats, PlacementResult,
-    QuickLookupResult, QuizQuestion, ReadingPassageDetail, ReadingPassageSummary, ReviewRating,
-    RubySegment, SchedulePreview, SrsCardRecord, StrokeEvaluation, StrokePoint, VocabEntry,
+    DashboardStats, DictEntry, ExamHistoryRecord, ExamQuestion, ExamResult, ExamSession,
+    GrammarCardEntry, GrammarEntry, KanaItem, KanjiCardEntry, KanjiInfo, LessonSummary,
+    LevelProgressSummary, MaturityStats, PlacementResult, QuickLookupResult, QuizQuestion,
+    ReadingPassageDetail, ReadingPassageSummary, ReviewRating, RubySegment, SchedulePreview,
+    SrsCardRecord, StrokeEvaluation, StrokePoint, VocabEntry,
 };
 use std::sync::{Arc, Mutex};
 
 uniffi::setup_scaffolding!();
 
 /// Single canonical dataset version shared by Windows, macOS, Android, and iOS.
-pub const VOCAB_DATASET_VERSION: &str = "2026-12-29-v4.3.0-n5-n1-clean-gz";
+pub const VOCAB_DATASET_VERSION: &str = "2027-01-01-v4.4.0-n5-n1-parity-gz";
 /// Offline extended Vietnamese dictionary + Jōyō KanjiVG pack version.
-pub const DICT_PACK_VERSION: &str = "2026-12-29-cleanroom-vi-23k-kvg-v43";
+pub const DICT_PACK_VERSION: &str = "2027-01-01-cleanroom-vi-23k-kvg-v44";
 /// Offline Vietnamese JLPT N5–N1 grammar pack version.
-pub const GRAMMAR_PACK_VERSION: &str = "2026-12-27-grammar-vi-450-v42";
+pub const GRAMMAR_PACK_VERSION: &str = "2027-01-01-grammar-vi-450-v44";
 /// Offline Vietnamese JLPT N5–N1 reading comprehension (Dokkai) pack version.
 pub const READING_PACK_VERSION: &str = "2026-12-27-reading-vi-50-v42";
 
@@ -57,16 +58,25 @@ pub fn third_party_licenses_text() -> String {
     format!(
         r#"KotoJP v{version} — Ghi nhận bản quyền & Giấy phép nguồn mở (Third-Party Licenses)
 
+Phạm vi giấy phép:
+- Mã nguồn KotoJP: Giấy phép MIT (`LICENSE`).
+- Các gói dữ liệu ngoại tuyến (`data/*.json.gz`): Giấy phép CC-BY-SA 4.0 (`LICENSES/CC-BY-SA-4.0.txt`).
+- Toàn văn các giấy phép bắt buộc được đính kèm trong thư mục `LICENSES/` (CC-BY-SA-4.0, OFL-1.1, Apache-2.0, MPL-2.0, BSD-3-Clause).
+
 1. Thuật toán, Giao diện & Thư viện nền tảng
 - FSRS v5 (Free Spaced Repetition Scheduler) — Giấy phép MIT.
 - Be Vietnam Pro & Noto Sans JP — Giấy phép SIL Open Font License 1.1 (OFL-1.1).
 - Lucide Icons — Giấy phép ISC.
-- uniffi — Giấy phép MPL-2.0.
-- gpui — Giấy phép Apache-2.0.
-- rodio / symphonia / dwrote — Giấy phép MPL-2.0.
+- gpui & gpui-component — Giấy phép Apache-2.0.
+- uniffi & dwrote — Giấy phép MPL-2.0.
+- rodio — Giấy phép MIT OR Apache-2.0; hound (giải mã WAV) — Giấy phép Apache-2.0.
+- rusqlite / SQLite3 FTS5 — Giấy phép MIT / Public Domain.
+- ring — Giấy phép Apache-2.0 AND ISC; rustls & tokio — Giấy phép MIT OR Apache-2.0.
+- ed25519-dalek — Giấy phép BSD-3-Clause.
+- AndroidX CameraX & ZXing Core — Giấy phép Apache-2.0; net.i2p.crypto:eddsa — CC0.
 - jna — Giấy phép LGPL-2.1 OR Apache-2.0.
 
-2. Dữ liệu tiếng Nhật & Từ điển nguồn mở
+2. Dữ liệu tiếng Nhật & Từ điển nguồn mở (CC-BY-SA 4.0 / 3.0 / CC BY 2.0 FR / MIT)
 - JMdict & KANJIDIC2 (EDRDG — Electronic Dictionary Research and Development Group) — Giấy phép CC-BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
 - KanjiVG (Ulrich Apel — Dữ liệu nét vẽ SVG chuẩn 109×109) — Giấy phép CC-BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/).
 - Kanjium (Dữ liệu trọng âm Pitch Accent) — Giấy phép CC-BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
@@ -76,8 +86,9 @@ pub fn third_party_licenses_text() -> String {
 - meiiie/hoc-tieng-nhat (`neko_kanji`) — Giấy phép MIT.
 - trungnt2910/KanjiDictVN (`kanjidic_vn`) — Giấy phép MIT.
 
-3. Nội dung biên soạn gốc bởi KotoJP & Chế độ thuần nguồn mở (MIT)
-- Gói nghĩa & câu ví dụ tiếng Việt `kotojp-cleanroom` (`data/cleanroom_vi_overrides.json.gz`, 14.176 mục từ), 450 mẫu ngữ pháp và 50 bài đọc hiểu Dokkai (N5–N1) là nội dung do KotoJP biên soạn gốc theo giấy phép MIT.
+3. Nội dung biên soạn gốc bởi KotoJP & Chỉnh sửa phái sinh (CC-BY-SA 4.0)
+- Gói nghĩa & câu ví dụ tiếng Việt `kotojp-cleanroom` (`data/cleanroom_vi_overrides.json.gz`, 14.176 mục từ), 450 mẫu ngữ pháp và 50 bài đọc hiểu Dokkai (N5–N1) cùng toàn bộ gói tổng hợp `data/*.json.gz` được phát hành theo giấy phép CC-BY-SA 4.0 để tương thích ShareAlike với dữ liệu gốc.
+- Các chỉnh sửa thực hiện (theo CC-BY-SA 4.0 §3(a)(1)(C)): lọc 23.000 mục từ phổ biến N5–N1, chuẩn hóa Unicode NFC, khử trùng lặp hoa/thường, ghép nghĩa tiếng Việt/ví dụ JP–VI/Hán Việt/Pitch Accent và nén gzip kèm sidecar SHA-256.
 - Gói từ điển mặc định (23.000 mục từ) đạt độ phủ 100% nghĩa tiếng Việt và 100% câu ví dụ JP–VI hoàn toàn từ các nguồn giấy phép rõ ràng (chế độ `--strict-open-license` hiện là mặc định; không còn nguồn có điều khoản không rõ ràng)."#,
         version = env!("CARGO_PKG_VERSION")
     )
@@ -94,8 +105,8 @@ pub fn privacy_policy_vi_text() -> String {
 - Toàn bộ từ vựng, tiến độ ôn tập FSRS (từ vựng & ngữ pháp), bài đọc hiểu, ghi chú cá nhân và lịch sử tra cứu chỉ được lưu trong cơ sở dữ liệu SQLite ngay trên thiết bị của bạn.
 
 3. Phát âm giọng nói (TTS)
-- KotoJP ưu tiên sử dụng bộ tổng hợp giọng nói (TTS) ngoại tuyến có sẵn trên hệ điều hành.
-- Tùy chọn giọng đọc trực tuyến dự phòng luôn TẮT mặc định và chỉ hoạt động khi bạn chủ động bật trong Cài đặt.
+- KotoJP sử dụng bộ tổng hợp giọng nói (TTS) ngoại tuyến có sẵn trên hệ điều hành (Windows OneCore/SAPI, macOS `say`, Android/iOS TTS).
+- Trên máy tính, tùy chọn giọng đọc neural VOICEVOX chỉ kết nối nội bộ tới máy chủ cục bộ `http://127.0.0.1:50021` chạy ngay trên máy của bạn — KHÔNG BAO GIỜ gửi văn bản học tập tới Google hay máy chủ bên ngoài.
 
 4. Đồng bộ LAN QR nội bộ
 - Khi bạn chủ động quét mã QR để đồng bộ giữa hai thiết bị trong cùng mạng Wi-Fi/LAN, dữ liệu được truyền trực tiếp qua kết nối mã hóa TLS kết hợp AES-256-GCM mà không đi qua máy chủ bên thứ ba.
@@ -290,7 +301,27 @@ impl KotoJpCore {
     }
 
     pub fn get_daily_plan_status(&self) -> Result<DailyPlanStatus, KotoJpError> {
-        self.read_lock()?.get_daily_plan_status(None)
+        self.read_lock()?.get_daily_plan_status_for_level("", None)
+    }
+
+    pub fn get_daily_plan_status_for_level(
+        &self,
+        jlpt_level: String,
+    ) -> Result<DailyPlanStatus, KotoJpError> {
+        self.read_lock()?
+            .get_daily_plan_status_for_level(&jlpt_level, None)
+    }
+
+    pub fn get_level_progress_summary(
+        &self,
+        jlpt_level: String,
+    ) -> Result<LevelProgressSummary, KotoJpError> {
+        self.read_lock()?
+            .get_level_progress_summary(&jlpt_level, None)
+    }
+
+    pub fn get_all_level_progress(&self) -> Result<Vec<LevelProgressSummary>, KotoJpError> {
+        self.read_lock()?.get_all_level_progress(None)
     }
 
     pub fn generate_quiz(
@@ -470,7 +501,66 @@ impl KotoJpCore {
         questions: Vec<ExamQuestion>,
         selected_indices: Vec<i32>,
     ) -> ExamResult {
-        db::evaluate_jlpt_mock_exam(&level, &questions, &selected_indices)
+        let res = db::evaluate_jlpt_mock_exam(&level, &questions, &selected_indices);
+        if !questions.is_empty() {
+            let preset = if questions.len() >= 30 {
+                "full"
+            } else {
+                "quick"
+            };
+            if let Ok(db) = self.db_lock() {
+                let _ = db.record_exam_history(&res, preset, None);
+            }
+        }
+        res
+    }
+
+    pub fn grade_jlpt_mock_exam(
+        &self,
+        level: String,
+        preset: String,
+        questions: Vec<ExamQuestion>,
+        selected_indices: Vec<i32>,
+    ) -> Result<ExamResult, KotoJpError> {
+        self.db_lock()?
+            .grade_jlpt_mock_exam(&level, &preset, &questions, &selected_indices, None)
+    }
+
+    pub fn get_exam_history(
+        &self,
+        jlpt_level: String,
+        limit: i32,
+    ) -> Result<Vec<ExamHistoryRecord>, KotoJpError> {
+        self.read_lock()?.get_exam_history(&jlpt_level, limit)
+    }
+
+    pub fn get_due_kanji_cards(
+        &self,
+        jlpt_level: String,
+        new_limit: i32,
+        total_limit: i32,
+    ) -> Result<Vec<KanjiCardEntry>, KotoJpError> {
+        self.read_lock()?
+            .get_due_kanji_cards(&jlpt_level, new_limit, total_limit, None)
+    }
+
+    pub fn submit_kanji_review(
+        &self,
+        kanji_char: String,
+        rating: ReviewRating,
+        stroke_score: i32,
+        duration_ms: i64,
+    ) -> Result<KanjiCardEntry, KotoJpError> {
+        self.db_lock()?
+            .submit_kanji_review(&kanji_char, rating, stroke_score, duration_ms, None)
+    }
+
+    pub fn list_kanji_by_level(
+        &self,
+        jlpt_level: String,
+        limit: i32,
+    ) -> Result<Vec<KanjiCardEntry>, KotoJpError> {
+        self.read_lock()?.list_kanji_by_level(&jlpt_level, limit)
     }
 
     pub fn generate_placement_test(&self) -> Result<Vec<ExamQuestion>, KotoJpError> {

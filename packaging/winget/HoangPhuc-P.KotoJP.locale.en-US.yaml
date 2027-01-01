@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
 
 PackageIdentifier: HoangPhuc-P.KotoJP
-PackageVersion: 4.3.0
+PackageVersion: 4.4.0
 PackageLocale: en-US
 Publisher: KotoJP Contributors
 PublisherUrl: https://github.com/HoangPhuc-P/Koto-JP
@@ -30,6 +30,6 @@ Tags:
   - kanji
   - offline
   - vietnamese
-ReleaseNotesUrl: https://github.com/HoangPhuc-P/Koto-JP/releases/tag/v4.3.0
+ReleaseNotesUrl: https://github.com/HoangPhuc-P/Koto-JP/releases/tag/v4.4.0
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0

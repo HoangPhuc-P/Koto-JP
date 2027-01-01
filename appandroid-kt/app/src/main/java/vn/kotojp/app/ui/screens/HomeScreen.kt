@@ -128,6 +128,7 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     onSetTargetLevel: (String) -> Unit = {},
     onOpenKanaChart: () -> Unit = {},
+    onOpenKanjiTab: () -> Unit = {},
     onOpenGrammarTab: () -> Unit = {},
     onOpenReadingTab: () -> Unit = {},
     onGeneratePlacementTest: suspend () -> List<ExamQuestion> = { emptyList() },
@@ -388,30 +389,127 @@ fun HomeScreen(
             )
         }
 
-        // 3-Step Daily Checklist + Placement Test button
+        // Level-scoped target progress card + quick N5-N1 switcher
+        val quickLevels = listOf("N5", "N4", "N3", "N2", "N1")
+        val lp = state.levelProgress
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = kotoCardBorder(),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (lp != null) "Mục tiêu ${lp.level}: ${lp.vocabMastered} / ${lp.vocabTotal} từ"
+                        else "Chuyển nhanh cấp độ JLPT",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.5.sp,
+                        color = kotoColors.accentText
+                    )
+                    if (lp != null && lp.vocabTotal > 0) {
+                        val pct = ((lp.vocabMastered.toFloat() / lp.vocabTotal.toFloat()) * 100f).toInt()
+                        Text("$pct%", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = kotoColors.accentText)
+                    }
+                }
+                if (lp != null) {
+                    val vPct = if (lp.vocabTotal > 0) lp.vocabMastered.toFloat() / lp.vocabTotal.toFloat() else 0f
+                    LinearProgressIndicator(
+                        progress = { vPct.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "Kanji ${lp.kanjiMastered}/${lp.kanjiTotal}",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "Ngữ pháp ${lp.grammarMastered}/${lp.grammarTotal}",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "Đọc ${lp.readingCompleted}/${lp.readingTotal}",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    quickLevels.forEach { lvl ->
+                        val active = state.targetJlptLevel == lvl ||
+                            (state.targetJlptLevel !in quickLevels && lvl == (lp?.level ?: "N5"))
+                        FilterChip(
+                            selected = active,
+                            onClick = { onSetTargetLevel(lvl) },
+                            label = {
+                                Text(
+                                    lvl,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Level-scoped Daily Checklist (Kana step shown only for BEGINNER)
         state.dailyPlan?.let { plan ->
             val vocabDone = plan.reviewedToday >= plan.dailyGoal.coerceAtLeast(1)
+            val kanjiDone = plan.kanjiReviewedToday > 0 || plan.kanjiDue == 0
             val grammarDone = plan.grammarReviewedToday > 0 || plan.grammarDue == 0
             val readingDone = plan.readingDoneToday > 0
+            val isBeginner = state.targetJlptLevel == "BEGINNER"
+            val scopeLabel = state.targetJlptLevel.takeIf { it in quickLevels } ?: ""
+            val steps = buildList {
+                if (isBeginner) add(Triple("Bảng chữ cái Kana (Hiragana & Katakana)", false, onOpenKanaChart))
+                add(Triple("Từ vựng SRS (${plan.reviewedToday}/${plan.dailyGoal})", vocabDone, onStartQuickReview))
+                add(Triple("Kanji SRS (đã ôn: ${plan.kanjiReviewedToday} · đến hạn: ${plan.kanjiDue})", kanjiDone, onOpenKanjiTab))
+                add(Triple("Ngữ pháp SRS (đến hạn: ${plan.grammarDue})", grammarDone, onOpenGrammarTab))
+                add(Triple("Đọc hiểu Dokkai (hôm nay: ${plan.readingDoneToday})", readingDone, onOpenReadingTab))
+            }
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = kotoCardBorder(),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Lộ trình 3 bước hôm nay", fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
-                        val stepsDone = listOf(vocabDone, grammarDone, readingDone).count { it }
-                        Text("$stepsDone/3", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = kotoColors.accentText)
+                        Text(
+                            if (scopeLabel.isNotEmpty()) "Lộ trình hôm nay · $scopeLabel" else "Lộ trình hôm nay",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp
+                        )
+                        val stepsDone = steps.count { it.second }
+                        Text("$stepsDone/${steps.size}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = kotoColors.accentText)
                     }
-                    ChecklistRow("1. Từ vựng SRS (${plan.reviewedToday}/${plan.dailyGoal})", vocabDone, onStartQuickReview)
-                    ChecklistRow("2. Ngữ pháp SRS (đến hạn: ${plan.grammarDue})", grammarDone, onOpenGrammarTab)
-                    ChecklistRow("3. Đọc hiểu Dokkai (hôm nay: ${plan.readingDoneToday})", readingDone, onOpenReadingTab)
+                    steps.forEachIndexed { idx, (label, done, action) ->
+                        ChecklistRow("${idx + 1}. $label", done, action)
+                    }
                 }
             }
         }

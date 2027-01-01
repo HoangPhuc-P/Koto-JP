@@ -30,9 +30,11 @@ final class KotoViewModel: ObservableObject {
     )
     @Published var dailyPlan = DailyPlanStatus(
         reviewedToday: 0, dailyGoal: 20, grammarDue: 0,
-        grammarReviewedToday: 0, readingDoneToday: 0,
-        streakDays: 0, streakFreezes: 0, freezeUsedRecently: false
+        grammarReviewedToday: 0, kanjiDue: 0, kanjiReviewedToday: 0,
+        readingDoneToday: 0, streakDays: 0, streakFreezes: 0, freezeUsedRecently: false
     )
+    @Published var allLevelProgress: [LevelProgressSummary] = []
+    @Published var examHistory: [ExamHistoryRecord] = []
     @Published var lessons: [LessonSummary] = []
     @Published var customVocabCount: Int32 = 0
     @Published var leechWords: [VocabEntry] = []
@@ -84,6 +86,9 @@ final class KotoViewModel: ObservableObject {
     // MARK: - Courses State
     @Published var courseSegment: CourseSegment = .vocab
     @Published var courseVocabLevel: String = "N5"
+    @Published var kanjiLevelFilter: String = "N5"
+    @Published var kanjiEntries: [KanjiCardEntry] = []
+    @Published var isLoadingKanji: Bool = false
     @Published var grammarQuery: String = ""
     @Published var grammarLevelFilter: String = "ALL"
     @Published var grammarEntries: [GrammarEntry] = []
@@ -112,6 +117,7 @@ final class KotoViewModel: ObservableObject {
     private var isSubmittingFlashcard = false
     private var dictSearchGen: Int = 0
     private var grammarSearchGen: Int = 0
+    private var kanjiLoadGen: Int = 0
     private var flashcardLoadGen: Int = 0
     private var quizLoadGen: Int = 0
     private var typingLoadGen: Int = 0
@@ -135,6 +141,18 @@ final class KotoViewModel: ObservableObject {
     var currentTypingCard: VocabEntry? {
         guard typingIndex >= 0 && typingIndex < typingCards.count else { return nil }
         return typingCards[typingIndex]
+    }
+
+    var activeTargetLevelOption: TargetJlptOption {
+        TargetJlptOption(rawValue: settings.targetJlptLevel.uppercased()) ?? .n5
+    }
+
+    var activeLevelProgress: LevelProgressSummary? {
+        let key = activeTargetLevelOption.coreLevelFilter
+        if !key.isEmpty, let match = allLevelProgress.first(where: { $0.level.uppercased() == key }) {
+            return match
+        }
+        return allLevelProgress.first(where: { $0.level.uppercased() == "N5" }) ?? allLevelProgress.first
     }
 
     var suggestedLessons: [LessonSummary] {
@@ -171,6 +189,7 @@ final class KotoViewModel: ObservableObject {
             await refreshAllData()
             loadKanaChart(script: kanaScript)
             await loadFlashcardDeck()
+            await loadKanjiByLevel()
             await searchGrammarNow()
             await loadReadingPassages()
             await performDictSearch(recordHistory: false)
@@ -195,8 +214,11 @@ final class KotoViewModel: ObservableObject {
         guard let repo = repository else { return }
         do {
             let loadedSettings = try await repo.loadSettings()
+            let levelFilter = (TargetJlptOption(rawValue: loadedSettings.targetJlptLevel.uppercased()) ?? .n5).coreLevelFilter
             let loadedStats = try await repo.getDashboardStats()
-            let loadedPlan = try await repo.getDailyPlanStatus()
+            let loadedPlan = try await repo.getDailyPlanStatusForLevel(jlptLevel: levelFilter)
+            let loadedAllProgress = try await repo.getAllLevelProgress()
+            let loadedExamHistory = try await repo.getExamHistory(jlptLevel: "", limit: 20)
             let loadedLessons = try await repo.getLessonSummaries()
             let loadedCustomCount = try await repo.customVocabCount()
             let loadedLeeches = try await repo.getLeechWords(limit: 20)
@@ -205,13 +227,15 @@ final class KotoViewModel: ObservableObject {
             let loadedHistory = try await repo.getSearchHistory(limit: 12)
             let loadedMasteredGrammar = try await repo.listMasteredGrammarIds()
             let loadedGrammarCount = try await repo.grammarCount()
-            let loadedGrammarDue = try await repo.grammarDueCount(jlptLevel: "")
+            let loadedGrammarDue = try await repo.grammarDueCount(jlptLevel: levelFilter)
             let loadedReadingCount = try await repo.readingCount()
             let undoable = await repo.canUndoReview()
 
             self.settings = loadedSettings
             self.stats = loadedStats
             self.dailyPlan = loadedPlan
+            self.allLevelProgress = loadedAllProgress
+            self.examHistory = loadedExamHistory
             self.lessons = loadedLessons
             self.customVocabCount = loadedCustomCount
             self.leechWords = loadedLeeches
@@ -225,7 +249,9 @@ final class KotoViewModel: ObservableObject {
             self.canUndoReview = undoable
 
             if ["N5", "N4", "N3", "N2", "N1"].contains(loadedSettings.targetJlptLevel.uppercased()) {
-                self.courseVocabLevel = loadedSettings.targetJlptLevel.uppercased()
+                let targetLvl = loadedSettings.targetJlptLevel.uppercased()
+                self.courseVocabLevel = targetLvl
+                self.kanjiLevelFilter = targetLvl
             }
 
             await repo.persistWidgetSnapshot(stats: loadedStats, settings: loadedSettings)
@@ -298,6 +324,40 @@ final class KotoViewModel: ObservableObject {
     func openKanaChart() {
         courseSegment = .kana
         selectedTab = .courses
+    }
+
+    func openKanjiCourse(level: String? = nil) async {
+        if let level, ["N5", "N4", "N3", "N2", "N1"].contains(level.uppercased()) {
+            kanjiLevelFilter = level.uppercased()
+        }
+        courseSegment = .kanji
+        selectedTab = .courses
+        await loadKanjiByLevel()
+    }
+
+    func switchTargetLevel(_ option: TargetJlptOption) async {
+        guard let repo = repository else { return }
+        do {
+            try await repo.setSetting(key: "target_jlpt_level", value: option.rawValue)
+            settings = try await repo.loadSettings()
+            let levelFilter = option.coreLevelFilter
+            practiceJlptFilter = levelFilter.isEmpty ? "ALL" : levelFilter
+            if ["N5", "N4", "N3", "N2", "N1"].contains(option.rawValue) {
+                courseVocabLevel = option.rawValue
+                kanjiLevelFilter = option.rawValue
+            }
+            if let plan = try? await repo.getDailyPlanStatusForLevel(jlptLevel: levelFilter) {
+                dailyPlan = plan
+                grammarDueCount = plan.grammarDue
+            }
+            if let progress = try? await repo.getAllLevelProgress() {
+                allLevelProgress = progress
+            }
+            await repo.persistWidgetSnapshot(stats: stats, settings: settings)
+            await loadKanjiByLevel()
+        } catch {
+            showToast("Không thể đổi trình độ mục tiêu.")
+        }
     }
 
     // MARK: - Dictionary
@@ -554,13 +614,17 @@ final class KotoViewModel: ObservableObject {
 
     private func refreshStatsLight() async {
         guard let repo = repository else { return }
+        let levelFilter = activeTargetLevelOption.coreLevelFilter
         if let newStats = try? await repo.getDashboardStats() {
             self.stats = newStats
             await repo.persistWidgetSnapshot(stats: newStats, settings: settings)
         }
-        if let newPlan = try? await repo.getDailyPlanStatus() {
+        if let newPlan = try? await repo.getDailyPlanStatusForLevel(jlptLevel: levelFilter) {
             self.dailyPlan = newPlan
             self.grammarDueCount = newPlan.grammarDue
+        }
+        if let newProgress = try? await repo.getAllLevelProgress() {
+            self.allLevelProgress = newProgress
         }
         if let newLessons = try? await repo.getLessonSummaries() {
             self.lessons = newLessons
@@ -678,6 +742,55 @@ final class KotoViewModel: ObservableObject {
         typingInput = ""
         typingSubmitted = false
         typingWasCorrect = false
+    }
+
+    // MARK: - Courses: Kanji FSRS (N5–N1)
+
+    func loadKanjiByLevel() async {
+        guard let repo = repository else { return }
+        kanjiLoadGen &+= 1
+        let gen = kanjiLoadGen
+        let level = kanjiLevelFilter.uppercased()
+        isLoadingKanji = true
+        defer {
+            if gen == kanjiLoadGen {
+                isLoadingKanji = false
+            }
+        }
+        let items = (try? await repo.listKanjiByLevel(jlptLevel: level, limit: 1500)) ?? []
+        guard gen == kanjiLoadGen && !Task.isCancelled else { return }
+        self.kanjiEntries = items
+    }
+
+    func loadDueKanjiCards(level: String) async -> [KanjiCardEntry] {
+        guard let repo = repository else { return [] }
+        let filter = level == "ALL" ? "" : level.uppercased()
+        return (try? await repo.getDueKanjiCards(jlptLevel: filter, newLimit: 15, totalLimit: 40)) ?? []
+    }
+
+    func submitKanjiReview(
+        kanjiChar: String,
+        rating: ReviewRating,
+        strokeScore: Int32,
+        durationMs: Int64
+    ) async -> KanjiCardEntry? {
+        guard let repo = repository else { return nil }
+        do {
+            let updated = try await repo.submitKanjiReview(
+                kanjiChar: kanjiChar,
+                rating: rating,
+                strokeScore: strokeScore,
+                durationMs: durationMs
+            )
+            if let idx = kanjiEntries.firstIndex(where: { $0.info.character == kanjiChar }) {
+                kanjiEntries[idx] = updated
+            }
+            await refreshStatsLight()
+            return updated
+        } catch {
+            showToast("Không thể lưu kết quả ôn Kanji.")
+            return nil
+        }
     }
 
     // MARK: - Courses: Vocab, Grammar, Kana
@@ -807,9 +920,26 @@ final class KotoViewModel: ObservableObject {
         }
     }
 
-    func evaluateMockExam(level: String, questions: [ExamQuestion], selectedIndices: [Int32]) async -> ExamResult? {
+    func evaluateMockExam(level: String, preset: String = "quick", questions: [ExamQuestion], selectedIndices: [Int32]) async -> ExamResult? {
         guard let repo = repository else { return nil }
-        return await repo.evaluateJlptMockExam(level: level, questions: questions, selectedIndices: selectedIndices)
+        do {
+            let result = try await repo.gradeJlptMockExam(
+                level: level,
+                preset: preset,
+                questions: questions,
+                selectedIndices: selectedIndices
+            )
+            if let hist = try? await repo.getExamHistory(jlptLevel: "", limit: 20) {
+                self.examHistory = hist
+            }
+            if let progress = try? await repo.getAllLevelProgress() {
+                self.allLevelProgress = progress
+            }
+            return result
+        } catch {
+            showToast("Không thể chấm và lưu kết quả thi thử: \(error.localizedDescription)")
+            return await repo.evaluateJlptMockExam(level: level, questions: questions, selectedIndices: selectedIndices)
+        }
     }
 
     func generatePlacementTestQuestions() async -> [ExamQuestion] {

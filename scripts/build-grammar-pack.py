@@ -1886,6 +1886,71 @@ def derive_blank_prompt(pattern: str, example_jp: str) -> str:
     return ""
 
 
+# Explicit contextual cloze prompts for the 55 patterns that derive_blank_prompt cannot split cleanly.
+BLANK_PROMPT_OVERRIDES: dict[str, str] = {
+    # N5 (15)
+    "gr_n5_010": "机の上に本やペン（＿＿＿）があります。",
+    "gr_n5_011": "会議は九時（＿＿＿）十一時までです。",
+    "gr_n5_026": "バス（＿＿＿）電車のほうが早いです。",
+    "gr_n5_027": "果物（＿＿＿）いちごが一番好きです。",
+    "gr_n5_029": "日曜日は掃除し（＿＿＿）洗濯したりします。",
+    "gr_n5_034": "だんだん暖かく（＿＿＿）ました。",
+    "gr_n5_039": "この漢字の読み（＿＿＿）を教えてください。",
+    "gr_n5_162": "象は鼻（＿＿＿）長いです。",
+    "gr_n5_169": "財布に千円（＿＿＿）ありません。",
+    "gr_n5_170": "お茶（＿＿＿）コーヒーをください。",
+    "gr_n5_177": "テレビの音を小さく（＿＿＿）ください。",
+    "gr_n5_181": "もう一度説明し（＿＿＿）。",
+    "gr_n5_185": "まだ昼ご飯を食べ（＿＿＿）。",
+    "gr_n5_186": "宿題は（＿＿＿）終わりました。",
+    "gr_n5_189": "鍵は机の上に（＿＿＿）。",
+    # N4 (12)
+    "gr_n4_047": "この店は安い（＿＿＿）美味しいし人気です。",
+    "gr_n4_049": "毎日薬を飲ま（＿＿＿）。",
+    "gr_n4_063": "明日は遅れる（＿＿＿）。",
+    "gr_n4_070": "部長は私に資料を作（＿＿＿）ました。",
+    "gr_n4_071": "電車の中で足を踏（＿＿＿）ました。",
+    "gr_n4_074": "最近少しずつ涼しくなっ（＿＿＿）ました。",
+    "gr_n4_198": "資料を机に置い（＿＿＿）ね。",
+    "gr_n4_213": "毎日練習して泳げる（＿＿＿）ました。",
+    "gr_n4_218": "今夜は雪が降る（＿＿＿）。",
+    "gr_n4_226": "この本を一日で読ん（＿＿＿）。",
+    "gr_n4_230": "最近、急に寒くなっ（＿＿＿）ました。",
+    "gr_n4_238": "今日は暑かっ（＿＿＿）寒かったりします。",
+    # N3 (11)
+    "gr_n3_087": "嫌いな（＿＿＿）ありません。",
+    "gr_n3_091": "最後まで走り（＿＿＿）ました。",
+    "gr_n3_097": "（＿＿＿）失敗しても諦めません。",
+    "gr_n3_098": "（＿＿＿）説明しても分かってもらえない。",
+    "gr_n3_265": "部長（＿＿＿）私が出席します。",
+    "gr_n3_269": "日本語は勉強すればする（＿＿＿）面白い。",
+    "gr_n3_270": "場所（＿＿＿）静かならどこでも勉強できる。",
+    "gr_n3_277": "三日で長い小説を読み（＿＿＿）。",
+    "gr_n3_279": "最後まで走り（＿＿＿）。",
+    "gr_n3_300": "もう試験前だから遊ん（＿＿＿）。",
+    "gr_n3_302": "暇で（＿＿＿）。",
+    # N2 (5)
+    "gr_n2_129": "長い議論（＿＿＿）計画が承認された。",
+    "gr_n2_325": "彼の実力なら驚く（＿＿＿）。",
+    "gr_n2_347": "ベルが鳴るか鳴らないか（＿＿＿）教室を出た。",
+    "gr_n2_388": "経験（＿＿＿）、早めの準備が大切だ。",
+    "gr_n2_390": "不慣れな（＿＿＿）失礼をお許しください。",
+    # N1 (12)
+    "gr_n1_134": "長年のご支援に感謝（＿＿＿）。",
+    "gr_n1_138": "皆さんのご成功を願っ（＿＿＿）。",
+    "gr_n1_394": "倒産寸前（＿＿＿）ようやく危機感を持った。",
+    "gr_n1_396": "彼が来ようが来（＿＿＿）会議は始める。",
+    "gr_n1_397": "（＿＿＿）吹いていた強風で看板が落ちた。",
+    "gr_n1_403": "賛成（＿＿＿）反対にせよ意見を述べてほしい。",
+    "gr_n1_404": "借金を重ねて家まで売る（＿＿＿）。",
+    "gr_n1_409": "波に押され（＿＿＿）戻されつしながら漂った。",
+    "gr_n1_427": "彼の研究は長期の検証（＿＿＿）内容だ。",
+    "gr_n1_429": "嬉しい（＿＿＿）悲しいにつけ日記をつける。",
+    "gr_n1_431": "わざわざご返事（＿＿＿）。",
+    "gr_n1_438": "少しずつ春（＿＿＿）きた。",
+}
+
+
 def build_entries() -> list[dict]:
     entries = []
     seen_ids: set[str] = set()
@@ -1907,7 +1972,7 @@ def build_entries() -> list[dict]:
             "example2Jp": ex2_jp,
             "example2Vi": ex2_vi,
         }
-        blank = derive_blank_prompt(pattern, ex1_jp)
+        blank = derive_blank_prompt(pattern, ex1_jp) or BLANK_PROMPT_OVERRIDES.get(gid, "")
         if blank:
             item["blankPromptJp"] = blank
         entries.append(item)
@@ -1954,6 +2019,7 @@ def verify_pack() -> int:
     seen_ids: set[str] = set()
     seen_patterns: set[tuple[str, str]] = set()
     blank_count = 0
+    blank_by_level: dict[str, int] = {lvl: 0 for lvl in EXPECTED_LEVEL_COUNTS}
     for g in data:
         gid = g.get("id", "")
         assert gid and gid not in seen_ids, f"Invalid/duplicate grammar id: {gid}"
@@ -1968,10 +2034,13 @@ def verify_pack() -> int:
         seen_patterns.add(key)
         for field in ("pattern", "romaji", "meaningVi", "formation", "explanationVi", "exampleJp", "exampleVi", "example2Jp", "example2Vi"):
             assert (g.get(field) or "").strip(), f"Empty {field} for {gid}"
-        if "（＿＿＿）" in (g.get("blankPromptJp") or ""):
-            blank_count += 1
+        blank_prompt = (g.get("blankPromptJp") or "").strip()
+        assert blank_prompt.count("（＿＿＿）") == 1, f"Expected exactly 1 （＿＿＿） blank in blankPromptJp for {gid}, got: {blank_prompt!r}"
+        blank_count += 1
+        blank_by_level[lvl] += 1
     assert len(data) == 450, f"Expected exactly 450 grammar entries, got {len(data)}"
     assert counts == EXPECTED_LEVEL_COUNTS, f"Level count mismatch: got {counts}, expected {EXPECTED_LEVEL_COUNTS}"
+    assert blank_by_level == EXPECTED_LEVEL_COUNTS, f"blankPromptJp must be 100% per level: got {blank_by_level}, expected {EXPECTED_LEVEL_COUNTS}"
     assert size_kb <= 250.0, f"Grammar pack too big: {size_kb:.1f} KB"
     # Verify exact first 150 IDs match legacy format gr_{level}_{001..150}
     first_150_ids = [g["id"] for g in data[:150]]
@@ -1979,7 +2048,7 @@ def verify_pack() -> int:
         f"Legacy 150 IDs shifted: first={first_150_ids[0]}, last={first_150_ids[149]}"
     )
     blank_pct = 100.0 * blank_count / len(data)
-    print(f"[VERIFY] grammar_n5_n1.json.gz: {len(data)} entries ({size_kb:.1f} KB) -> {counts}, blankPromptJp={blank_count}/{len(data)} ({blank_pct:.1f}%)")
+    print(f"[VERIFY] grammar_n5_n1.json.gz: {len(data)} entries ({size_kb:.1f} KB) -> {counts}, blankPromptJp={blank_count}/{len(data)} ({blank_pct:.1f}%) {blank_by_level}")
     print("[OK] Offline Vietnamese JLPT N5-N1 grammar pack verified!")
     return 0
 

@@ -1,4 +1,4 @@
-# Pin GitHub Actions to full commit SHAs via Dependabot before production signing.
+# All GitHub Actions are pinned to full 40-char commit SHAs (update via Dependabot).
 name: CI
 
 on:
@@ -22,8 +22,8 @@ jobs:
     name: Repo Hygiene & Version Sync
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
       - name: Check version synchronization
@@ -44,8 +44,8 @@ jobs:
     name: Python Scripts, Shell & Manifest Signing Self-Test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
       - name: Install Python dev dependencies
@@ -57,13 +57,20 @@ jobs:
           if [ -f appios-swift/scripts/build-xcframework.sh ]; then
             bash -n appios-swift/scripts/build-xcframework.sh
           fi
-      - name: Validate workflow and Winget YAML syntax
+      - name: Validate workflow, Winget YAML & Scoop JSON syntax
         run: |
           python - << 'EOF'
-          import pathlib, yaml
+          import json, pathlib, yaml
           for path in sorted(list(pathlib.Path(".github/workflows").glob("*.yml")) + list(pathlib.Path("packaging/winget").glob("*.yaml"))):
               yaml.safe_load(path.read_text(encoding="utf-8"))
               print(f"[OK] {path}")
+          for path in sorted(pathlib.Path("packaging/scoop").glob("*.json")):
+              json.loads(path.read_text(encoding="utf-8"))
+              print(f"[OK] {path}")
+          cask = pathlib.Path("packaging/homebrew/kotojp.rb")
+          if not cask.is_file() or cask.stat().st_size == 0:
+              raise SystemExit(f"ERROR: Missing or empty {cask}")
+          print(f"[OK] {cask}")
           EOF
       - name: Run pack verification, manifest signing & packaging self-tests
         run: |
@@ -78,11 +85,11 @@ jobs:
     name: Rust Core (fmt, clippy, test)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo fmt --all --check
       - run: cargo clippy -p kotojp-core --all-targets -- -D warnings
       - run: cargo test -p kotojp-core
@@ -92,11 +99,11 @@ jobs:
     name: Windows Desktop (clippy, test, release self-test)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo build -p kotojp-desktop --release
@@ -110,13 +117,15 @@ jobs:
 
   desktop-macos:
     name: macOS Desktop (clippy, test, release self-test)
-    runs-on: macos-latest
+    # macOS 15 arm64 runner (fallback: macos-14 if macos-15 queue is unavailable).
+    runs-on: macos-15
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: cargo build -p kotojp-desktop --release
@@ -137,16 +146,16 @@ jobs:
     name: Android App (Rust NDK, Unit tests, Lint & Debug APK)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: aarch64-linux-android,x86_64-linux-android
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-java@v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "21"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - name: Install cargo-ndk & build libkotojp_core.so
         run: |
           cargo install cargo-ndk --version 4.1.2 --locked
@@ -154,31 +163,22 @@ jobs:
       - name: Make gradlew executable
         working-directory: appandroid-kt
         run: chmod +x gradlew
-      - name: Run unit tests, lint, and assemble play/sideload debug APKs
+      - name: Run unit tests, lint, and assemble debug APK
         working-directory: appandroid-kt
-        run: ./gradlew testPlayDebugUnitTest testSideloadDebugUnitTest lintPlayDebug assemblePlayDebug assembleSideloadDebug --no-daemon
-      - name: Verify flavor manifest separation (REQUEST_INSTALL_PACKAGES)
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
+      - name: Verify debug manifest includes REQUEST_INSTALL_PACKAGES
         run: |
-          PLAY_MANIFEST="appandroid-kt/app/build/intermediates/merged_manifests/playDebug/processPlayDebugManifest/AndroidManifest.xml"
-          SIDELOAD_MANIFEST="appandroid-kt/app/build/intermediates/merged_manifests/sideloadDebug/processSideloadDebugManifest/AndroidManifest.xml"
-          if [ ! -f "$PLAY_MANIFEST" ]; then
-            PLAY_MANIFEST=$(find appandroid-kt/app/build/intermediates/merged_manifests/playDebug -name AndroidManifest.xml | head -n 1)
+          DEBUG_MANIFEST="appandroid-kt/app/build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml"
+          if [ ! -f "$DEBUG_MANIFEST" ]; then
+            DEBUG_MANIFEST=$(find appandroid-kt/app/build/intermediates/merged_manifests/debug -name AndroidManifest.xml | head -n 1)
           fi
-          if [ ! -f "$SIDELOAD_MANIFEST" ]; then
-            SIDELOAD_MANIFEST=$(find appandroid-kt/app/build/intermediates/merged_manifests/sideloadDebug -name AndroidManifest.xml | head -n 1)
-          fi
-          test -f "$PLAY_MANIFEST" || (echo "ERROR: playDebug merged manifest not found" && exit 1)
-          test -f "$SIDELOAD_MANIFEST" || (echo "ERROR: sideloadDebug merged manifest not found" && exit 1)
-          if grep -q "REQUEST_INSTALL_PACKAGES" "$PLAY_MANIFEST"; then
-            echo "ERROR: playDebug manifest MUST NOT contain REQUEST_INSTALL_PACKAGES!"
+          test -f "$DEBUG_MANIFEST" || (echo "ERROR: debug merged manifest not found" && exit 1)
+          if ! grep -q "REQUEST_INSTALL_PACKAGES" "$DEBUG_MANIFEST"; then
+            echo "ERROR: debug manifest MUST contain REQUEST_INSTALL_PACKAGES for GitHub self-updater!"
             exit 1
           fi
-          if ! grep -q "REQUEST_INSTALL_PACKAGES" "$SIDELOAD_MANIFEST"; then
-            echo "ERROR: sideloadDebug manifest MUST contain REQUEST_INSTALL_PACKAGES!"
-            exit 1
-          fi
-          echo "[OK] playDebug excludes REQUEST_INSTALL_PACKAGES; sideloadDebug includes it."
-      - name: Verify raw gzip data packs are preserved inside APKs
+          echo "[OK] debug manifest includes REQUEST_INSTALL_PACKAGES."
+      - name: Verify raw gzip data packs are preserved inside debug APK
         run: |
           python3 - << 'EOF'
           import zipfile, pathlib, sys
@@ -189,34 +189,33 @@ jobs:
               "assets/grammar_n5_n1.json.gzbin",
               "assets/reading_n5_n1.json.gzbin",
           }
-          for apk in [
-              pathlib.Path("appandroid-kt/app/build/outputs/apk/play/debug/app-play-debug.apk"),
-              pathlib.Path("appandroid-kt/app/build/outputs/apk/sideload/debug/app-sideload-debug.apk"),
-          ]:
-              with zipfile.ZipFile(apk) as zf:
-                  names = set(zf.namelist())
-                  missing = expected - names
-                  stripped = {n for n in names if n.startswith("assets/") and n.endswith(".json")}
-                  if missing or stripped:
-                      print(f"ERROR in {apk}: missing={sorted(missing)}, stripped={sorted(stripped)}")
+          apk = pathlib.Path("appandroid-kt/app/build/outputs/apk/debug/app-debug.apk")
+          with zipfile.ZipFile(apk) as zf:
+              names = set(zf.namelist())
+              missing = expected - names
+              stripped = {n for n in names if n.startswith("assets/") and n.endswith(".json")}
+              if missing or stripped:
+                  print(f"ERROR in {apk}: missing={sorted(missing)}, stripped={sorted(stripped)}")
+                  sys.exit(1)
+              for name in sorted(expected):
+                  data = zf.read(name)
+                  if data[:2] != b"\x1f\x8b":
+                      print(f"ERROR in {apk}: {name} is not valid gzip")
                       sys.exit(1)
-                  for name in sorted(expected):
-                      data = zf.read(name)
-                      if data[:2] != b"\x1f\x8b":
-                          print(f"ERROR in {apk}: {name} is not valid gzip")
-                          sys.exit(1)
-                  print(f"[OK] {apk.name}: all 5 raw .json.gzbin packs verified")
+              print(f"[OK] {apk.name}: all 5 raw .json.gzbin packs verified")
           EOF
 
   ios-swift:
     name: iOS App (XCFramework, XcodeGen & Simulator Tests)
-    runs-on: macos-latest
+    # macOS 15 arm64 runner (fallback: macos-14 if macos-15 queue is unavailable).
+    runs-on: macos-15
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Build KotoJPCore.xcframework & verify Swift bindings are current

@@ -22,6 +22,7 @@ import uniffi.kotojp_core.DailyPlanStatus
 import uniffi.kotojp_core.DailyStat
 import uniffi.kotojp_core.DashboardStats
 import uniffi.kotojp_core.DictEntry
+import uniffi.kotojp_core.ExamHistoryRecord
 import uniffi.kotojp_core.ExamQuestion
 import uniffi.kotojp_core.ExamResult
 import uniffi.kotojp_core.ExamSectionScore
@@ -29,8 +30,10 @@ import uniffi.kotojp_core.ExamSession
 import uniffi.kotojp_core.GrammarCardEntry
 import uniffi.kotojp_core.GrammarEntry
 import uniffi.kotojp_core.KanaItem
+import uniffi.kotojp_core.KanjiCardEntry
 import uniffi.kotojp_core.KanjiInfo
 import uniffi.kotojp_core.LessonSummary
+import uniffi.kotojp_core.LevelProgressSummary
 import uniffi.kotojp_core.MaturityStats
 import uniffi.kotojp_core.PlacementResult
 import uniffi.kotojp_core.QuickLookupResult
@@ -172,9 +175,65 @@ private class FakeKotoRepository : KotoRepository {
     }
     override fun getDailyPlanStatus() = DailyPlanStatus(
         reviewedToday = 5, dailyGoal = 20, grammarDue = 3,
-        grammarReviewedToday = 1, readingDoneToday = 1, streakDays = 14,
+        grammarReviewedToday = 1, kanjiDue = 4, kanjiReviewedToday = 1,
+        readingDoneToday = 1, streakDays = 14,
         streakFreezes = 2, freezeUsedRecently = false
     )
+    var lastDailyPlanLevel = "UNSET"
+    val examHistoryList = mutableListOf<ExamHistoryRecord>()
+    val kanjiReviewsSubmitted = mutableListOf<Triple<String, ReviewRating, Int>>()
+    override fun getDailyPlanStatusForLevel(jlptLevel: String): DailyPlanStatus {
+        lastDailyPlanLevel = jlptLevel
+        return getDailyPlanStatus()
+    }
+    override fun getLevelProgressSummary(jlptLevel: String) = LevelProgressSummary(
+        level = jlptLevel.ifBlank { "N5" },
+        vocabTotal = 666, vocabMastered = 12, vocabDue = 5,
+        kanjiTotal = 103, kanjiMastered = 3, kanjiDue = 4,
+        grammarTotal = 80, grammarMastered = 2, grammarDue = 3,
+        readingTotal = 10, readingCompleted = 1,
+        bestMockScore = examHistoryList.maxOfOrNull { it.totalScore } ?: 0,
+        mockExamPassedCount = examHistoryList.count { it.passed }
+    )
+    override fun getAllLevelProgress(): List<LevelProgressSummary> =
+        listOf("N5", "N4", "N3", "N2", "N1").map { getLevelProgressSummary(it) }
+    override fun listKanjiByLevel(jlptLevel: String, limit: Int): List<KanjiCardEntry> = listOf(
+        KanjiCardEntry(
+            info = KanjiInfo("日", "NHẬT", "ニチ", "ひ", "mặt trời, ngày", "sun, day", "日", 4, jlptLevel.ifBlank { "N5" }, 1, "M1,1"),
+            srsState = CardState.NEW, dueAt = 0L, reps = 0, lapses = 0, stability = 0.0, difficulty = 0.0,
+            isMastered = false, bestStrokeScore = 0
+        )
+    )
+    override fun getDueKanjiCards(jlptLevel: String, newLimit: Int, totalLimit: Int): List<KanjiCardEntry> =
+        listKanjiByLevel(jlptLevel, totalLimit)
+    override fun submitKanjiReview(
+        kanjiChar: String,
+        rating: ReviewRating,
+        strokeScore: Int,
+        durationMs: Long
+    ): KanjiCardEntry {
+        kanjiReviewsSubmitted.add(Triple(kanjiChar, rating, strokeScore))
+        return KanjiCardEntry(
+            info = KanjiInfo(kanjiChar, "NHẬT", "ニチ", "ひ", "mặt trời, ngày", "sun, day", "日", 4, "N5", 1, "M1,1"),
+            srsState = CardState.REVIEW, dueAt = 100L, reps = 1, lapses = 0, stability = 2.0, difficulty = 5.0,
+            isMastered = rating != ReviewRating.AGAIN, bestStrokeScore = strokeScore
+        )
+    }
+    override fun gradeJlptMockExam(
+        level: String,
+        preset: String,
+        questions: List<ExamQuestion>,
+        selectedIndices: List<Int>
+    ): ExamResult {
+        val res = evaluateJlptMockExam(level, questions, selectedIndices)
+        examHistoryList.add(
+            0,
+            ExamHistoryRecord("ex_${examHistoryList.size + 1}", level, preset, res.score100, res.passed, res.sections, 1_700_000_000L)
+        )
+        return res
+    }
+    override fun getExamHistory(jlptLevel: String, limit: Int): List<ExamHistoryRecord> =
+        examHistoryList.filter { jlptLevel.isBlank() || it.jlptLevel == jlptLevel }.take(limit)
     override fun grammarDueCount(jlptLevel: String): Int =
         if (jlptLevel.isBlank()) grammarItems.size else grammarItems.count { it.level == jlptLevel }
     override fun getDueGrammarCards(jlptLevel: String, newLimit: Int, totalLimit: Int): List<GrammarCardEntry> =
@@ -543,9 +602,41 @@ class KotoJpViewModelTest {
     }
 
     @Test
-    fun v42FlavorUpdaterFlag_matchesFlavorName() {
-        val expected = BuildConfig.FLAVOR == "sideload"
-        assertEquals(expected, BuildConfig.ENABLE_SELF_UPDATER)
+    fun v43SingleGithubApk_selfUpdaterAlwaysEnabled() {
+        assertTrue(BuildConfig.ENABLE_SELF_UPDATER)
+    }
+
+    @Test
+    fun phase3KanjiSrs_levelProgress_andExamHistoryPersistence() = runTest(testDispatcher) {
+        val repo = FakeKotoRepository()
+        val vm = KotoJpViewModel(Application(), repo, testDispatcher)
+        advanceUntilIdle()
+
+        assertEquals(5, vm.ui.value.allLevelProgress.size)
+        assertEquals(666, vm.ui.value.levelProgress?.vocabTotal)
+        assertEquals(4, vm.ui.value.dailyPlan?.kanjiDue)
+        assertEquals(1, vm.ui.value.dailyPlan?.kanjiReviewedToday)
+
+        vm.loadKanjiByLevel("N4")
+        advanceUntilIdle()
+        assertEquals("N4", vm.ui.value.activeKanjiLevelFilter)
+        assertEquals("N4", vm.ui.value.kanjiEntries.firstOrNull()?.info?.jlpt)
+
+        vm.submitKanjiReview("日", ReviewRating.GOOD, 88, 1_500L)
+        advanceUntilIdle()
+        assertEquals(Triple("日", ReviewRating.GOOD, 88), repo.kanjiReviewsSubmitted.first())
+
+        val qs = listOf(ExamQuestion("e1", "moji_goi", "v1", "水?", "", "", listOf("nước", "lửa", "đất", "gió"), 0, ""))
+        val graded = vm.gradeJlptMockExam("N5", "quick", qs, listOf(0))
+        advanceUntilIdle()
+        assertEquals(true, graded?.passed)
+        assertEquals(1, vm.ui.value.examHistory.size)
+        assertEquals(100, vm.ui.value.examHistory.first().totalScore)
+
+        vm.setTargetJlptLevel("N3")
+        advanceUntilIdle()
+        assertEquals("N3", repo.lastDailyPlanLevel)
+        assertEquals("N3", vm.ui.value.levelProgress?.level)
     }
 
     @Test
@@ -640,7 +731,7 @@ class KotoJpViewModelTest {
         DiagnosticLogger.log("Test", "sample diagnostic content://com.android.provider/file key=secret123 /data/user/0/app/db")
         val diag = vm.buildDiagnosticLogExport()
         assertTrue(diag.contains("sample diagnostic"))
-        assertTrue(diag.contains("flavor=${BuildConfig.FLAVOR}"))
+        assertTrue(diag.contains("dist=github-apk"))
         assertFalse(diag.contains("secret123"))
         assertFalse(diag.contains("/data/user/0/app/db"))
         assertTrue(diag.contains("content://<redacted>"))

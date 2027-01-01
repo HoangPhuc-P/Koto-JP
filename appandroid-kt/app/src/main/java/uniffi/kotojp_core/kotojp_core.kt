@@ -880,6 +880,22 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -937,11 +953,15 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_method_kotojpcore_generate_quiz_by_level(`ptr`: Pointer,`jlptLevel`: RustBuffer.ByValue,`lessonFilter`: Int,`mode`: RustBuffer.ByValue,`count`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_kotojp_core_fn_method_kotojpcore_get_all_level_progress(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_method_kotojpcore_get_card_maturity_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_method_kotojpcore_get_custom_vocab_cards(`ptr`: Pointer,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_method_kotojpcore_get_daily_plan_status(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_kotojp_core_fn_method_kotojpcore_get_daily_plan_status_for_level(`ptr`: Pointer,`jlptLevel`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_method_kotojpcore_get_dashboard_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -953,11 +973,17 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_method_kotojpcore_get_due_grammar_cards(`ptr`: Pointer,`jlptLevel`: RustBuffer.ByValue,`newLimit`: Int,`totalLimit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_kotojp_core_fn_method_kotojpcore_get_due_kanji_cards(`ptr`: Pointer,`jlptLevel`: RustBuffer.ByValue,`newLimit`: Int,`totalLimit`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_kotojp_core_fn_method_kotojpcore_get_exam_history(`ptr`: Pointer,`jlptLevel`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_method_kotojpcore_get_leech_words(`ptr`: Pointer,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_method_kotojpcore_get_lesson_practice_cards(`ptr`: Pointer,`lesson`: Int,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_method_kotojpcore_get_lesson_summaries(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_kotojp_core_fn_method_kotojpcore_get_level_progress_summary(`ptr`: Pointer,`jlptLevel`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_method_kotojpcore_get_reading_passage(`ptr`: Pointer,`readingId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -970,6 +996,8 @@ internal interface UniffiLib : Library {
     fun uniffi_kotojp_core_fn_method_kotojpcore_get_user_note(`ptr`: Pointer,`vocabId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_method_kotojpcore_get_vocab_by_id(`ptr`: Pointer,`vocabId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_kotojp_core_fn_method_kotojpcore_grade_jlpt_mock_exam(`ptr`: Pointer,`level`: RustBuffer.ByValue,`preset`: RustBuffer.ByValue,`questions`: RustBuffer.ByValue,`selectedIndices`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_method_kotojpcore_grammar_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
@@ -993,6 +1021,8 @@ internal interface UniffiLib : Library {
     ): Int
     fun uniffi_kotojp_core_fn_method_kotojpcore_kanji_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
+    fun uniffi_kotojp_core_fn_method_kotojpcore_list_kanji_by_level(`ptr`: Pointer,`jlptLevel`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_method_kotojpcore_list_mastered_grammar_ids(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_method_kotojpcore_list_reading_passages(`ptr`: Pointer,`jlptLevel`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
@@ -1026,6 +1056,8 @@ internal interface UniffiLib : Library {
     fun uniffi_kotojp_core_fn_method_kotojpcore_set_user_note(`ptr`: Pointer,`vocabId`: RustBuffer.ByValue,`note`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_kotojp_core_fn_method_kotojpcore_submit_grammar_review(`ptr`: Pointer,`grammarId`: RustBuffer.ByValue,`rating`: RustBuffer.ByValue,`durationMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_kotojp_core_fn_method_kotojpcore_submit_kanji_review(`ptr`: Pointer,`kanjiChar`: RustBuffer.ByValue,`rating`: RustBuffer.ByValue,`strokeScore`: Int,`durationMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_method_kotojpcore_submit_quiz_answer(`ptr`: Pointer,`vocabId`: RustBuffer.ByValue,`isCorrect`: Byte,`durationMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1239,11 +1271,15 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_generate_quiz_by_level(
     ): Short
+    fun uniffi_kotojp_core_checksum_method_kotojpcore_get_all_level_progress(
+    ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_get_card_maturity_stats(
     ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_get_custom_vocab_cards(
     ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_get_daily_plan_status(
+    ): Short
+    fun uniffi_kotojp_core_checksum_method_kotojpcore_get_daily_plan_status_for_level(
     ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_get_dashboard_stats(
     ): Short
@@ -1255,11 +1291,17 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_get_due_grammar_cards(
     ): Short
+    fun uniffi_kotojp_core_checksum_method_kotojpcore_get_due_kanji_cards(
+    ): Short
+    fun uniffi_kotojp_core_checksum_method_kotojpcore_get_exam_history(
+    ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_get_leech_words(
     ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_get_lesson_practice_cards(
     ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_get_lesson_summaries(
+    ): Short
+    fun uniffi_kotojp_core_checksum_method_kotojpcore_get_level_progress_summary(
     ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_get_reading_passage(
     ): Short
@@ -1272,6 +1314,8 @@ internal interface UniffiLib : Library {
     fun uniffi_kotojp_core_checksum_method_kotojpcore_get_user_note(
     ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_get_vocab_by_id(
+    ): Short
+    fun uniffi_kotojp_core_checksum_method_kotojpcore_grade_jlpt_mock_exam(
     ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_grammar_count(
     ): Short
@@ -1294,6 +1338,8 @@ internal interface UniffiLib : Library {
     fun uniffi_kotojp_core_checksum_method_kotojpcore_import_vocab_json_gzip(
     ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_kanji_count(
+    ): Short
+    fun uniffi_kotojp_core_checksum_method_kotojpcore_list_kanji_by_level(
     ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_list_mastered_grammar_ids(
     ): Short
@@ -1328,6 +1374,8 @@ internal interface UniffiLib : Library {
     fun uniffi_kotojp_core_checksum_method_kotojpcore_set_user_note(
     ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_submit_grammar_review(
+    ): Short
+    fun uniffi_kotojp_core_checksum_method_kotojpcore_submit_kanji_review(
     ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_submit_quiz_answer(
     ): Short
@@ -1451,6 +1499,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_generate_quiz_by_level() != 5527.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_get_all_level_progress() != 34003.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_get_card_maturity_stats() != 37838.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1458,6 +1509,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_get_daily_plan_status() != 45529.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_get_daily_plan_status_for_level() != 18578.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_get_dashboard_stats() != 3236.toShort()) {
@@ -1475,6 +1529,12 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_get_due_grammar_cards() != 29888.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_get_due_kanji_cards() != 1349.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_get_exam_history() != 2284.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_get_leech_words() != 9424.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1482,6 +1542,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_get_lesson_summaries() != 8484.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_get_level_progress_summary() != 56591.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_get_reading_passage() != 742.toShort()) {
@@ -1500,6 +1563,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_get_vocab_by_id() != 15820.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_grade_jlpt_mock_exam() != 47706.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_grammar_count() != 8579.toShort()) {
@@ -1533,6 +1599,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_kanji_count() != 42644.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_list_kanji_by_level() != 31971.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_list_mastered_grammar_ids() != 17500.toShort()) {
@@ -1584,6 +1653,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_submit_grammar_review() != 7453.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_submit_kanji_review() != 4545.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_submit_quiz_answer() != 9621.toShort()) {
@@ -2047,11 +2119,15 @@ public interface KotoJpCoreInterface {
     
     fun `generateQuizByLevel`(`jlptLevel`: kotlin.String, `lessonFilter`: kotlin.Int, `mode`: kotlin.String, `count`: kotlin.Int): List<QuizQuestion>
     
+    fun `getAllLevelProgress`(): List<LevelProgressSummary>
+    
     fun `getCardMaturityStats`(): MaturityStats
     
     fun `getCustomVocabCards`(`limit`: kotlin.Int): List<VocabEntry>
     
     fun `getDailyPlanStatus`(): DailyPlanStatus
+    
+    fun `getDailyPlanStatusForLevel`(`jlptLevel`: kotlin.String): DailyPlanStatus
     
     fun `getDashboardStats`(): DashboardStats
     
@@ -2063,11 +2139,17 @@ public interface KotoJpCoreInterface {
     
     fun `getDueGrammarCards`(`jlptLevel`: kotlin.String, `newLimit`: kotlin.Int, `totalLimit`: kotlin.Int): List<GrammarCardEntry>
     
+    fun `getDueKanjiCards`(`jlptLevel`: kotlin.String, `newLimit`: kotlin.Int, `totalLimit`: kotlin.Int): List<KanjiCardEntry>
+    
+    fun `getExamHistory`(`jlptLevel`: kotlin.String, `limit`: kotlin.Int): List<ExamHistoryRecord>
+    
     fun `getLeechWords`(`limit`: kotlin.Int): List<VocabEntry>
     
     fun `getLessonPracticeCards`(`lesson`: kotlin.Int, `limit`: kotlin.Int): List<VocabEntry>
     
     fun `getLessonSummaries`(): List<LessonSummary>
+    
+    fun `getLevelProgressSummary`(`jlptLevel`: kotlin.String): LevelProgressSummary
     
     fun `getReadingPassage`(`readingId`: kotlin.String): ReadingPassageDetail?
     
@@ -2080,6 +2162,8 @@ public interface KotoJpCoreInterface {
     fun `getUserNote`(`vocabId`: kotlin.String): kotlin.String
     
     fun `getVocabById`(`vocabId`: kotlin.String): VocabEntry?
+    
+    fun `gradeJlptMockExam`(`level`: kotlin.String, `preset`: kotlin.String, `questions`: List<ExamQuestion>, `selectedIndices`: List<kotlin.Int>): ExamResult
     
     fun `grammarCount`(): kotlin.Int
     
@@ -2102,6 +2186,8 @@ public interface KotoJpCoreInterface {
     fun `importVocabJsonGzip`(`gzBytes`: kotlin.ByteArray): kotlin.Int
     
     fun `kanjiCount`(): kotlin.Int
+    
+    fun `listKanjiByLevel`(`jlptLevel`: kotlin.String, `limit`: kotlin.Int): List<KanjiCardEntry>
     
     fun `listMasteredGrammarIds`(): List<kotlin.String>
     
@@ -2136,6 +2222,8 @@ public interface KotoJpCoreInterface {
     fun `setUserNote`(`vocabId`: kotlin.String, `note`: kotlin.String)
     
     fun `submitGrammarReview`(`grammarId`: kotlin.String, `rating`: ReviewRating, `durationMs`: kotlin.Long): SrsCardRecord
+    
+    fun `submitKanjiReview`(`kanjiChar`: kotlin.String, `rating`: ReviewRating, `strokeScore`: kotlin.Int, `durationMs`: kotlin.Long): KanjiCardEntry
     
     fun `submitQuizAnswer`(`vocabId`: kotlin.String, `isCorrect`: kotlin.Boolean, `durationMs`: kotlin.Long): SrsCardRecord
     
@@ -2441,6 +2529,19 @@ open class KotoJpCore: Disposable, AutoCloseable, KotoJpCoreInterface {
     
 
     
+    @Throws(KotoJpException::class)override fun `getAllLevelProgress`(): List<LevelProgressSummary> {
+            return FfiConverterSequenceTypeLevelProgressSummary.lift(
+    callWithPointer {
+    uniffiRustCallWithError(KotoJpException) { _status ->
+    UniffiLib.INSTANCE.uniffi_kotojp_core_fn_method_kotojpcore_get_all_level_progress(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(KotoJpException::class)override fun `getCardMaturityStats`(): MaturityStats {
             return FfiConverterTypeMaturityStats.lift(
     callWithPointer {
@@ -2473,6 +2574,19 @@ open class KotoJpCore: Disposable, AutoCloseable, KotoJpCoreInterface {
     uniffiRustCallWithError(KotoJpException) { _status ->
     UniffiLib.INSTANCE.uniffi_kotojp_core_fn_method_kotojpcore_get_daily_plan_status(
         it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(KotoJpException::class)override fun `getDailyPlanStatusForLevel`(`jlptLevel`: kotlin.String): DailyPlanStatus {
+            return FfiConverterTypeDailyPlanStatus.lift(
+    callWithPointer {
+    uniffiRustCallWithError(KotoJpException) { _status ->
+    UniffiLib.INSTANCE.uniffi_kotojp_core_fn_method_kotojpcore_get_daily_plan_status_for_level(
+        it, FfiConverterString.lower(`jlptLevel`),_status)
 }
     }
     )
@@ -2545,6 +2659,32 @@ open class KotoJpCore: Disposable, AutoCloseable, KotoJpCoreInterface {
     
 
     
+    @Throws(KotoJpException::class)override fun `getDueKanjiCards`(`jlptLevel`: kotlin.String, `newLimit`: kotlin.Int, `totalLimit`: kotlin.Int): List<KanjiCardEntry> {
+            return FfiConverterSequenceTypeKanjiCardEntry.lift(
+    callWithPointer {
+    uniffiRustCallWithError(KotoJpException) { _status ->
+    UniffiLib.INSTANCE.uniffi_kotojp_core_fn_method_kotojpcore_get_due_kanji_cards(
+        it, FfiConverterString.lower(`jlptLevel`),FfiConverterInt.lower(`newLimit`),FfiConverterInt.lower(`totalLimit`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(KotoJpException::class)override fun `getExamHistory`(`jlptLevel`: kotlin.String, `limit`: kotlin.Int): List<ExamHistoryRecord> {
+            return FfiConverterSequenceTypeExamHistoryRecord.lift(
+    callWithPointer {
+    uniffiRustCallWithError(KotoJpException) { _status ->
+    UniffiLib.INSTANCE.uniffi_kotojp_core_fn_method_kotojpcore_get_exam_history(
+        it, FfiConverterString.lower(`jlptLevel`),FfiConverterInt.lower(`limit`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(KotoJpException::class)override fun `getLeechWords`(`limit`: kotlin.Int): List<VocabEntry> {
             return FfiConverterSequenceTypeVocabEntry.lift(
     callWithPointer {
@@ -2577,6 +2717,19 @@ open class KotoJpCore: Disposable, AutoCloseable, KotoJpCoreInterface {
     uniffiRustCallWithError(KotoJpException) { _status ->
     UniffiLib.INSTANCE.uniffi_kotojp_core_fn_method_kotojpcore_get_lesson_summaries(
         it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(KotoJpException::class)override fun `getLevelProgressSummary`(`jlptLevel`: kotlin.String): LevelProgressSummary {
+            return FfiConverterTypeLevelProgressSummary.lift(
+    callWithPointer {
+    uniffiRustCallWithError(KotoJpException) { _status ->
+    UniffiLib.INSTANCE.uniffi_kotojp_core_fn_method_kotojpcore_get_level_progress_summary(
+        it, FfiConverterString.lower(`jlptLevel`),_status)
 }
     }
     )
@@ -2655,6 +2808,19 @@ open class KotoJpCore: Disposable, AutoCloseable, KotoJpCoreInterface {
     uniffiRustCallWithError(KotoJpException) { _status ->
     UniffiLib.INSTANCE.uniffi_kotojp_core_fn_method_kotojpcore_get_vocab_by_id(
         it, FfiConverterString.lower(`vocabId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(KotoJpException::class)override fun `gradeJlptMockExam`(`level`: kotlin.String, `preset`: kotlin.String, `questions`: List<ExamQuestion>, `selectedIndices`: List<kotlin.Int>): ExamResult {
+            return FfiConverterTypeExamResult.lift(
+    callWithPointer {
+    uniffiRustCallWithError(KotoJpException) { _status ->
+    UniffiLib.INSTANCE.uniffi_kotojp_core_fn_method_kotojpcore_grade_jlpt_mock_exam(
+        it, FfiConverterString.lower(`level`),FfiConverterString.lower(`preset`),FfiConverterSequenceTypeExamQuestion.lower(`questions`),FfiConverterSequenceInt.lower(`selectedIndices`),_status)
 }
     }
     )
@@ -2798,6 +2964,19 @@ open class KotoJpCore: Disposable, AutoCloseable, KotoJpCoreInterface {
     uniffiRustCallWithError(KotoJpException) { _status ->
     UniffiLib.INSTANCE.uniffi_kotojp_core_fn_method_kotojpcore_kanji_count(
         it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(KotoJpException::class)override fun `listKanjiByLevel`(`jlptLevel`: kotlin.String, `limit`: kotlin.Int): List<KanjiCardEntry> {
+            return FfiConverterSequenceTypeKanjiCardEntry.lift(
+    callWithPointer {
+    uniffiRustCallWithError(KotoJpException) { _status ->
+    UniffiLib.INSTANCE.uniffi_kotojp_core_fn_method_kotojpcore_list_kanji_by_level(
+        it, FfiConverterString.lower(`jlptLevel`),FfiConverterInt.lower(`limit`),_status)
 }
     }
     )
@@ -3016,6 +3195,19 @@ open class KotoJpCore: Disposable, AutoCloseable, KotoJpCoreInterface {
     uniffiRustCallWithError(KotoJpException) { _status ->
     UniffiLib.INSTANCE.uniffi_kotojp_core_fn_method_kotojpcore_submit_grammar_review(
         it, FfiConverterString.lower(`grammarId`),FfiConverterTypeReviewRating.lower(`rating`),FfiConverterLong.lower(`durationMs`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(KotoJpException::class)override fun `submitKanjiReview`(`kanjiChar`: kotlin.String, `rating`: ReviewRating, `strokeScore`: kotlin.Int, `durationMs`: kotlin.Long): KanjiCardEntry {
+            return FfiConverterTypeKanjiCardEntry.lift(
+    callWithPointer {
+    uniffiRustCallWithError(KotoJpException) { _status ->
+    UniffiLib.INSTANCE.uniffi_kotojp_core_fn_method_kotojpcore_submit_kanji_review(
+        it, FfiConverterString.lower(`kanjiChar`),FfiConverterTypeReviewRating.lower(`rating`),FfiConverterInt.lower(`strokeScore`),FfiConverterLong.lower(`durationMs`),_status)
 }
     }
     )
@@ -3388,6 +3580,8 @@ data class DailyPlanStatus (
     var `dailyGoal`: kotlin.Int, 
     var `grammarDue`: kotlin.Int, 
     var `grammarReviewedToday`: kotlin.Int, 
+    var `kanjiDue`: kotlin.Int, 
+    var `kanjiReviewedToday`: kotlin.Int, 
     var `readingDoneToday`: kotlin.Int, 
     var `streakDays`: kotlin.Int, 
     var `streakFreezes`: kotlin.Int, 
@@ -3410,6 +3604,8 @@ public object FfiConverterTypeDailyPlanStatus: FfiConverterRustBuffer<DailyPlanS
             FfiConverterInt.read(buf),
             FfiConverterInt.read(buf),
             FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
             FfiConverterBoolean.read(buf),
         )
     }
@@ -3419,6 +3615,8 @@ public object FfiConverterTypeDailyPlanStatus: FfiConverterRustBuffer<DailyPlanS
             FfiConverterInt.allocationSize(value.`dailyGoal`) +
             FfiConverterInt.allocationSize(value.`grammarDue`) +
             FfiConverterInt.allocationSize(value.`grammarReviewedToday`) +
+            FfiConverterInt.allocationSize(value.`kanjiDue`) +
+            FfiConverterInt.allocationSize(value.`kanjiReviewedToday`) +
             FfiConverterInt.allocationSize(value.`readingDoneToday`) +
             FfiConverterInt.allocationSize(value.`streakDays`) +
             FfiConverterInt.allocationSize(value.`streakFreezes`) +
@@ -3430,6 +3628,8 @@ public object FfiConverterTypeDailyPlanStatus: FfiConverterRustBuffer<DailyPlanS
             FfiConverterInt.write(value.`dailyGoal`, buf)
             FfiConverterInt.write(value.`grammarDue`, buf)
             FfiConverterInt.write(value.`grammarReviewedToday`, buf)
+            FfiConverterInt.write(value.`kanjiDue`, buf)
+            FfiConverterInt.write(value.`kanjiReviewedToday`, buf)
             FfiConverterInt.write(value.`readingDoneToday`, buf)
             FfiConverterInt.write(value.`streakDays`, buf)
             FfiConverterInt.write(value.`streakFreezes`, buf)
@@ -3662,6 +3862,58 @@ public object FfiConverterTypeDictEntry: FfiConverterRustBuffer<DictEntry> {
             FfiConverterOptionalString.write(value.`vocabId`, buf)
             FfiConverterBoolean.write(value.`isInSrs`, buf)
             FfiConverterInt.write(value.`freqRank`, buf)
+    }
+}
+
+
+
+data class ExamHistoryRecord (
+    var `id`: kotlin.String, 
+    var `jlptLevel`: kotlin.String, 
+    var `preset`: kotlin.String, 
+    var `totalScore`: kotlin.Int, 
+    var `passed`: kotlin.Boolean, 
+    var `sectionScores`: List<ExamSectionScore>, 
+    var `takenAt`: kotlin.Long
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeExamHistoryRecord: FfiConverterRustBuffer<ExamHistoryRecord> {
+    override fun read(buf: ByteBuffer): ExamHistoryRecord {
+        return ExamHistoryRecord(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeExamSectionScore.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ExamHistoryRecord) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`jlptLevel`) +
+            FfiConverterString.allocationSize(value.`preset`) +
+            FfiConverterInt.allocationSize(value.`totalScore`) +
+            FfiConverterBoolean.allocationSize(value.`passed`) +
+            FfiConverterSequenceTypeExamSectionScore.allocationSize(value.`sectionScores`) +
+            FfiConverterLong.allocationSize(value.`takenAt`)
+    )
+
+    override fun write(value: ExamHistoryRecord, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`jlptLevel`, buf)
+            FfiConverterString.write(value.`preset`, buf)
+            FfiConverterInt.write(value.`totalScore`, buf)
+            FfiConverterBoolean.write(value.`passed`, buf)
+            FfiConverterSequenceTypeExamSectionScore.write(value.`sectionScores`, buf)
+            FfiConverterLong.write(value.`takenAt`, buf)
     }
 }
 
@@ -4043,6 +4295,66 @@ public object FfiConverterTypeKanaItem: FfiConverterRustBuffer<KanaItem> {
 
 
 
+data class KanjiCardEntry (
+    var `info`: KanjiInfo, 
+    var `srsState`: CardState, 
+    var `dueAt`: kotlin.Long, 
+    var `reps`: kotlin.Int, 
+    var `lapses`: kotlin.Int, 
+    var `stability`: kotlin.Double, 
+    var `difficulty`: kotlin.Double, 
+    var `isMastered`: kotlin.Boolean, 
+    var `bestStrokeScore`: kotlin.Int
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeKanjiCardEntry: FfiConverterRustBuffer<KanjiCardEntry> {
+    override fun read(buf: ByteBuffer): KanjiCardEntry {
+        return KanjiCardEntry(
+            FfiConverterTypeKanjiInfo.read(buf),
+            FfiConverterTypeCardState.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: KanjiCardEntry) = (
+            FfiConverterTypeKanjiInfo.allocationSize(value.`info`) +
+            FfiConverterTypeCardState.allocationSize(value.`srsState`) +
+            FfiConverterLong.allocationSize(value.`dueAt`) +
+            FfiConverterInt.allocationSize(value.`reps`) +
+            FfiConverterInt.allocationSize(value.`lapses`) +
+            FfiConverterDouble.allocationSize(value.`stability`) +
+            FfiConverterDouble.allocationSize(value.`difficulty`) +
+            FfiConverterBoolean.allocationSize(value.`isMastered`) +
+            FfiConverterInt.allocationSize(value.`bestStrokeScore`)
+    )
+
+    override fun write(value: KanjiCardEntry, buf: ByteBuffer) {
+            FfiConverterTypeKanjiInfo.write(value.`info`, buf)
+            FfiConverterTypeCardState.write(value.`srsState`, buf)
+            FfiConverterLong.write(value.`dueAt`, buf)
+            FfiConverterInt.write(value.`reps`, buf)
+            FfiConverterInt.write(value.`lapses`, buf)
+            FfiConverterDouble.write(value.`stability`, buf)
+            FfiConverterDouble.write(value.`difficulty`, buf)
+            FfiConverterBoolean.write(value.`isMastered`, buf)
+            FfiConverterInt.write(value.`bestStrokeScore`, buf)
+    }
+}
+
+
+
 data class KanjiInfo (
     var `character`: kotlin.String, 
     var `hanviet`: kotlin.String, 
@@ -4158,6 +4470,86 @@ public object FfiConverterTypeLessonSummary: FfiConverterRustBuffer<LessonSummar
             FfiConverterInt.write(value.`mastered`, buf)
             FfiConverterInt.write(value.`due`, buf)
             FfiConverterInt.write(value.`favorites`, buf)
+    }
+}
+
+
+
+data class LevelProgressSummary (
+    var `level`: kotlin.String, 
+    var `vocabTotal`: kotlin.Int, 
+    var `vocabMastered`: kotlin.Int, 
+    var `vocabDue`: kotlin.Int, 
+    var `kanjiTotal`: kotlin.Int, 
+    var `kanjiMastered`: kotlin.Int, 
+    var `kanjiDue`: kotlin.Int, 
+    var `grammarTotal`: kotlin.Int, 
+    var `grammarMastered`: kotlin.Int, 
+    var `grammarDue`: kotlin.Int, 
+    var `readingTotal`: kotlin.Int, 
+    var `readingCompleted`: kotlin.Int, 
+    var `bestMockScore`: kotlin.Int, 
+    var `mockExamPassedCount`: kotlin.Int
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLevelProgressSummary: FfiConverterRustBuffer<LevelProgressSummary> {
+    override fun read(buf: ByteBuffer): LevelProgressSummary {
+        return LevelProgressSummary(
+            FfiConverterString.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LevelProgressSummary) = (
+            FfiConverterString.allocationSize(value.`level`) +
+            FfiConverterInt.allocationSize(value.`vocabTotal`) +
+            FfiConverterInt.allocationSize(value.`vocabMastered`) +
+            FfiConverterInt.allocationSize(value.`vocabDue`) +
+            FfiConverterInt.allocationSize(value.`kanjiTotal`) +
+            FfiConverterInt.allocationSize(value.`kanjiMastered`) +
+            FfiConverterInt.allocationSize(value.`kanjiDue`) +
+            FfiConverterInt.allocationSize(value.`grammarTotal`) +
+            FfiConverterInt.allocationSize(value.`grammarMastered`) +
+            FfiConverterInt.allocationSize(value.`grammarDue`) +
+            FfiConverterInt.allocationSize(value.`readingTotal`) +
+            FfiConverterInt.allocationSize(value.`readingCompleted`) +
+            FfiConverterInt.allocationSize(value.`bestMockScore`) +
+            FfiConverterInt.allocationSize(value.`mockExamPassedCount`)
+    )
+
+    override fun write(value: LevelProgressSummary, buf: ByteBuffer) {
+            FfiConverterString.write(value.`level`, buf)
+            FfiConverterInt.write(value.`vocabTotal`, buf)
+            FfiConverterInt.write(value.`vocabMastered`, buf)
+            FfiConverterInt.write(value.`vocabDue`, buf)
+            FfiConverterInt.write(value.`kanjiTotal`, buf)
+            FfiConverterInt.write(value.`kanjiMastered`, buf)
+            FfiConverterInt.write(value.`kanjiDue`, buf)
+            FfiConverterInt.write(value.`grammarTotal`, buf)
+            FfiConverterInt.write(value.`grammarMastered`, buf)
+            FfiConverterInt.write(value.`grammarDue`, buf)
+            FfiConverterInt.write(value.`readingTotal`, buf)
+            FfiConverterInt.write(value.`readingCompleted`, buf)
+            FfiConverterInt.write(value.`bestMockScore`, buf)
+            FfiConverterInt.write(value.`mockExamPassedCount`, buf)
     }
 }
 
@@ -5385,6 +5777,34 @@ public object FfiConverterSequenceTypeDictEntry: FfiConverterRustBuffer<List<Dic
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeExamHistoryRecord: FfiConverterRustBuffer<List<ExamHistoryRecord>> {
+    override fun read(buf: ByteBuffer): List<ExamHistoryRecord> {
+        val len = buf.getInt()
+        return List<ExamHistoryRecord>(len) {
+            FfiConverterTypeExamHistoryRecord.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ExamHistoryRecord>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeExamHistoryRecord.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ExamHistoryRecord>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeExamHistoryRecord.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeExamQuestion: FfiConverterRustBuffer<List<ExamQuestion>> {
     override fun read(buf: ByteBuffer): List<ExamQuestion> {
         val len = buf.getInt()
@@ -5525,6 +5945,34 @@ public object FfiConverterSequenceTypeKanaItem: FfiConverterRustBuffer<List<Kana
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeKanjiCardEntry: FfiConverterRustBuffer<List<KanjiCardEntry>> {
+    override fun read(buf: ByteBuffer): List<KanjiCardEntry> {
+        val len = buf.getInt()
+        return List<KanjiCardEntry>(len) {
+            FfiConverterTypeKanjiCardEntry.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<KanjiCardEntry>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeKanjiCardEntry.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<KanjiCardEntry>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeKanjiCardEntry.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeKanjiInfo: FfiConverterRustBuffer<List<KanjiInfo>> {
     override fun read(buf: ByteBuffer): List<KanjiInfo> {
         val len = buf.getInt()
@@ -5571,6 +6019,34 @@ public object FfiConverterSequenceTypeLessonSummary: FfiConverterRustBuffer<List
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeLessonSummary.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeLevelProgressSummary: FfiConverterRustBuffer<List<LevelProgressSummary>> {
+    override fun read(buf: ByteBuffer): List<LevelProgressSummary> {
+        val len = buf.getInt()
+        return List<LevelProgressSummary>(len) {
+            FfiConverterTypeLevelProgressSummary.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<LevelProgressSummary>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeLevelProgressSummary.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<LevelProgressSummary>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeLevelProgressSummary.write(it, buf)
         }
     }
 }

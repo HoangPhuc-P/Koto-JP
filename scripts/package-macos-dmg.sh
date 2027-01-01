@@ -64,12 +64,12 @@ if [[ -z "$VERSION" || -z "$BUILD_NUMBER" ]]; then
     read -r CFG_VER CFG_BUILD < <(python3 -c '
 import json, sys
 cfg = json.load(open(sys.argv[1], encoding="utf-8"))
-print(cfg.get("version", "4.3.0"), cfg.get("android_version_code", 15))
+print(cfg.get("version", "4.4.0"), cfg.get("android_version_code", 15))
 ' "$CFG_JSON")
     VERSION="${VERSION:-$CFG_VER}"
     BUILD_NUMBER="${BUILD_NUMBER:-$CFG_BUILD}"
   else
-    VERSION="${VERSION:-4.3.0}"
+    VERSION="${VERSION:-4.4.0}"
     BUILD_NUMBER="${BUILD_NUMBER:-15}"
   fi
 fi
@@ -97,6 +97,18 @@ RES_DIR="${CONTENTS_DIR}/Resources"
 mkdir -p "$MACOS_DIR" "$RES_DIR"
 cp "$BIN_PATH" "${MACOS_DIR}/${APP_NAME}"
 chmod 755 "${MACOS_DIR}/${APP_NAME}"
+
+# Bundle license & attribution texts inside KotoJP.app/Contents/Resources/.
+if [[ -f "${REPO_ROOT}/LICENSE" ]]; then
+  cp "${REPO_ROOT}/LICENSE" "${RES_DIR}/LICENSE.txt"
+fi
+if [[ -f "${REPO_ROOT}/THIRD_PARTY_NOTICES.md" ]]; then
+  cp "${REPO_ROOT}/THIRD_PARTY_NOTICES.md" "${RES_DIR}/THIRD_PARTY_NOTICES.txt"
+fi
+if [[ -d "${REPO_ROOT}/LICENSES" ]]; then
+  mkdir -p "${RES_DIR}/LICENSES"
+  cp -R "${REPO_ROOT}/LICENSES/." "${RES_DIR}/LICENSES/"
+fi
 
 # Build AppIcon.icns from shared-design/icons/app-icon.png when available on macOS.
 ICON_KEY_XML=""

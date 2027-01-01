@@ -225,6 +225,163 @@ CURATED_ENTRY_FIXES: dict[str, dict[str, str]] = {
         "meaning": "dễ thương; xinh xắn",
         "noteSuffix": "Ateji của かわいい — thường viết bằng hiragana",
     },
+    "即する": {
+        "exampleJp": "現実に即した計画を立てる必要がある。",
+        "exampleRomaji": "Genjitsu ni sokushita keikaku o tateru hitsuyou ga aru.",
+        "exampleVi": "Cần lập ra một kế hoạch sát với thực tế.",
+        "exampleVi_if_contains": "Đây là câu ví dụ",
+    },
+    "県庁": {
+        "exampleVi_if_jp": "三重県の県庁所在地は津市です。",
+        "exampleVi": "Trụ sở chính quyền tỉnh Mie đặt tại thành phố Tsu.",
+    },
+    "所在": {
+        "exampleVi_if_jp": "三重県の県庁所在地は津市です。",
+        "exampleVi": "Trụ sở chính quyền tỉnh Mie đặt tại thành phố Tsu.",
+    },
+    "みっともない": {
+        "exampleVi_if_jp": "犬食いはみっともないよね。",
+        "exampleVi": "Cúi sát mặt xuống bát khi ăn trông thật mất lịch sự nhỉ.",
+    },
+    "祭る": {
+        "exampleVi_if_jp": "九頭竜明神を祭るために灯篭をながす。",
+        "exampleVi": "Người ta thả đèn lồng để thờ cúng thần Kuzuryū Myōjin.",
+    },
+    "追及": {
+        "exampleVi_if_jp": "会議で川添さんの追及を受けて、冷や汗ものだったよ。",
+        "exampleVi": "Trong cuộc họp tôi bị anh Kawazoe truy vấn tới tấp, toát cả mồ hôi hột.",
+    },
+    "信者": {
+        "exampleVi_if_jp": "ブードゥー教の信者ではありません。",
+        "exampleVi": "Tôi không phải là tín đồ của đạo Voodoo.",
+    },
+}
+
+# Clean-room replacement notes & Hán Việt fix for generic boilerplate N3 entries (preserves all 807 IDs).
+CURATED_N3_FIXES: dict[str, dict[str, str]] = {
+    "b23_03": {"note": "Hay dùng: ひじを打つ (đập khuỷu tay), ひじが痛い (đau khuỷu tay)."},
+    "b23_06": {
+        "hanviet": "CỪU",
+        "note": "Hán Việt: CỪU · お尻 lịch sự hơn; hay dùng: お尻を打つ (ngã đập mông).",
+    },
+    "b23_07": {"note": "Hay dùng: ひざを曲げる (gập đầu gối), ひざが痛い (đau đầu gối)."},
+    "b23_21": {"note": "Hay dùng: ストレスがたまる (tích tụ căng thẳng), ストレスを解消する (giải tỏa căng thẳng)."},
+    "b23_29": {"note": "Hay dùng: めまいがする (bị hoa mắt chóng mặt)."},
+    "b23_39": {"note": "Hay dùng: うがいをする (súc họng), うがい薬 (nước súc miệng)."},
+    "b23_40": {"note": "Hay dùng: マスクをする／着ける (đeo khẩu trang), マスクを外す (tháo khẩu trang)."},
+    "b23_41": {"note": "Hay dùng: ウイルスに感染する (nhiễm virus)."},
+    "b23_42": {"note": "Hay dùng: ワクチンを打つ／接種する (tiêm vắc-xin)."},
+    "b23_52": {"note": "Hay dùng: ダイエットをする (ăn kiêng), ダイエットに失敗する (giảm cân thất bại)."},
+    "b24_06": {"note": "Hay dùng: 結果を聞いてほっとした (nghe kết quả mà thở phào nhẹ nhõm)."},
+    "b24_08": {"note": "Diễn tả niềm háo hức mong đợi; hay dùng: 旅行が楽しみでわくわくする."},
+    "b24_12": {"note": "Chỉ nỗi vất vả về thể chất lẫn tinh thần; khác với 苦しい (đau/nghẹt thở)."},
+    "b24_17": {"note": "Hay dùng: 結果にがっかりする (thất vọng trước kết quả)."},
+    "b24_18": {"note": "Hay dùng: 渋滞でいらいらする (bực bội vì kẹt xe)."},
+    "b24_24": {"note": "Dùng cho tim đập nhanh vì hồi hộp hoặc rung động."},
+    "b24_26": {"note": "Hay dùng: ～がうらやましい (ghen tị/ngưỡng mộ điều gì)."},
+    "b24_27": {"note": "Chỉ cảm giác bồi hồi nhớ về kỷ niệm xưa."},
+    "b25_31": {"note": "Từ Nhật chế (和製英語); hay dùng: カンニングをする (quay cóp khi thi)."},
+    "b25_35": {"note": "Hay dùng: ホワイトボードに書く (viết lên bảng trắng)."},
+    "b25_36": {"note": "Trong lớp học Nhật chỉ tờ tài liệu phát tay; hay dùng: プリントを配る (phát bài)."},
+    "b25_39": {"note": "Thường dùng cho cuộc thi âm nhạc, nghệ thuật (音楽コンクール)."},
+    "b25_40": {"note": "Hay dùng: スピーチコンテスト (cuộc thi hùng biện), コンテストに参加する."},
+    "b25_47": {"note": "Từ ghép với クラス (lớp học); tương tự クラス (lớp)."},
+    "b26_10": {"note": "Hay dùng: アドバイスをもらう (nhận lời khuyên), アドバイスをする (cho lời khuyên)."},
+    "b26_36": {"note": "Viết tắt của ゼミナール; chỉ nhóm chuyên đề do giáo sư hướng dẫn ở đại học."},
+    "b26_47": {"note": "Hay dùng: テーマを決める (chọn chủ đề), テーマに沿って話す (nói đúng chủ đề)."},
+    "b27_03": {"note": "Hay dùng: ITエンジニア (kỹ sư CNTT), エンジニアとして働く."},
+    "b27_13": {"note": "Thường chỉ người nội trợ làm bán thời gian; phân biệt với アルバイト (sinh viên làm thêm)."},
+    "b27_32": {"note": "Từ đồng nghĩa thuần Nhật: 賞与 (thưởng định kỳ mùa hè/mùa đông)."},
+    "b27_35": {"note": "Cuộc họp ngắn hoặc trao đổi nhanh; trang trọng hơn dùng 会議."},
+    "b27_47": {"note": "Hay dùng: ビジネスマン (nhân viên kinh doanh), ビジネス会話 (giao tiếp công sở)."},
+    "b27_49": {"note": "Hay dùng: オフィスビル (tòa nhà văn phòng), オフィスで働く."},
+    "b27_50": {"note": "Chỉ toàn thể nhân viên vận hành một dự án hoặc cửa hàng."},
+    "b28_01": {"note": "Hay dùng: ノートパソコンを開く (mở laptop), 持ち歩く (mang theo)."},
+    "b28_02": {"note": "Hán Việt: HỌA DIỆN · Hay dùng: 画面を見る (nhìn màn hình), 画面を切り替える (chuyển màn hình)."},
+    "b28_03": {"note": "Hay dùng: キーボードで入力する (nhập bằng bàn phím)."},
+    "b28_04": {"note": "Cụm động từ với キー (phím) + 打つ (gõ)."},
+    "b28_05": {"note": "Hay dùng: マウスを動かす (di chuột), マウスで選ぶ (chọn bằng chuột)."},
+    "b28_06": {"note": "Hay dùng: プリンターで印刷する (in bằng máy in)."},
+    "b28_07": {"note": "Hay dùng: ケーブルをつなぐ (cắm/nối dây cáp), 外す (rút cáp)."},
+    "b28_08": {"note": "Hay dùng: ファイルを開く (mở tệp), ファイルを保存する (lưu tệp)."},
+    "b28_09": {"note": "Hay dùng: フォルダを作る (tạo thư mục), フォルダに入れる (bỏ vào thư mục)."},
+    "b28_10": {"note": "Hán Việt: ẤN LOÁT · 印刷する trang trọng hơn プリントする."},
+    "b28_11": {"note": "Hay dùng: パスワードを入力する (nhập mật khẩu), パスワードを設定する (đặt mật khẩu)."},
+    "b28_12": {"note": "Phân biệt tha động từ つなぐ (chủ động kết nối) và tự động từ つながる (đã kết nối)."},
+    "b28_13": {"note": "Ở Nhật, ホームページ thường chỉ cả website nói chung."},
+    "b28_14": {"note": "Hay dùng: サイトを見る (xem trang web), 公式サイト (trang web chính thức)."},
+    "b28_15": {"note": "Hán Việt: KIỂM TÁC · Hay dùng: ネットで検索する (tìm kiếm trên mạng)."},
+    "b28_16": {"note": "Hay dùng: ボタンをクリックする (nhấp nút), ダブルクリック (nhấp đúp)."},
+    "b28_17": {"note": "Đối nghĩa với ハード〔ウェア〕 (phần cứng); hay dùng: ソフトを入れる (cài phần mềm)."},
+    "b28_18": {"note": "Đối nghĩa với アップロードする (tải lên)."},
+    "b28_19": {"note": "Hay dùng: ブログを更新する (cập nhật blog)."},
+    "b28_20": {"note": "Trong đời sống thường dùng nhất là メール (cũng chỉ tin nhắn điện thoại)."},
+    "b28_21": {"note": "Trong giao tiếp hay nói tắt thành アドレス hoặc メアド."},
+    "b28_22": {"note": "Hán Việt: TẢ CHÂN THIÊM PHÓ · Danh từ đi kèm: 添付ファイル (tệp đính kèm)."},
+    "b28_23": {"note": "Hay dùng: ウイルスに感染する (nhiễm virus), ウイルス対策 (phòng chống mã độc)."},
+    "b28_24": {"note": "Hán Việt: BẢO TỒN · Hay dùng: データを保存する (lưu dữ liệu), 上書き保存 (lưu ghi đè)."},
+    "b28_25": {"note": "Hán Việt: TƯỚC TRỪ · Hay dùng: データを削除する (xóa dữ liệu)."},
+    "b28_26": {"note": "Hán Việt: NHẬP LỰC · Hay dùng: 個人情報を入力する (nhập thông tin cá nhân)."},
+    "b28_27": {"note": "受信する trang trọng/kỹ thuật hơn 受け取る."},
+    "b28_28": {"note": "送信する trang trọng hơn 送る; đối nghĩa với 受信する (nhận)."},
+    "b28_29": {"note": "Chú ý trợ từ に: ～に返信する (trả lời ai/thư nào)."},
+    "b28_30": {"note": "Hán Việt: CHUYỂN TỐNG · Hay dùng: 他の人にメールを転送する."},
+    "b29_18": {"note": "Hay dùng: 強いライバル (đối thủ mạnh), ライバルに勝つ (thắng đối thủ)."},
+    "b29_26": {"note": "Hay dùng: チームのメンバー (thành viên trong đội), メンバーに入る (gia nhập)."},
+    "b29_29": {"note": "Hay dùng: チームのリーダー (trưởng nhóm), リーダーを務める (giữ vai trò lãnh đạo)."},
+    "b30_02": {"note": "Dùng cho cả ngoại hình, phong cách lẫn hành động ấn tượng; dạng biến đổi: かっこよくなる."},
+    "b30_04": {"note": "Hay dùng để khen vóc dáng cân đối; trái nghĩa: スタイルが悪い."},
+    "b30_05": {"note": "Ở Nhật thường chỉ dáng người mảnh mai hoặc cách xử lý gọn gàng."},
+    "b30_07": {"note": "Dùng cho cả người (eat/dress well) lẫn quán xá/đồ vật hợp gu."},
+    "b30_19": {"note": "Dùng được cho cả nội dung thú vị lẫn người có tính cách hài hước."},
+    "b30_20": {"note": "Thường đi với người hay tình cách: のんきな人 (người vô tư)."},
+    "b30_21": {"note": "Thường mang sắc thái chê nhẹ; có thể nói けちをする (ky bo)."},
+    "b30_22": {"note": "Hay dùng: わがままを言う (đòi hỏi ích kỷ/làm nũng)."},
+    "b30_44": {"note": "Hay dùng: 好みのタイプ (mẫu người thích), こういうタイプ (kiểu người này)."},
+    "b30_48": {"note": "Đồng nghĩa nhẹ hơn với ユーモラスな; trái nghĩa: ユーモアがない."},
+    "b34_01": {"note": "Tượng thanh tiếng mưa rơi xối xả; hay dùng: 雨がざあざあ降る."},
+    "b34_02": {"note": "Tả mưa rơi thưa hạt hoặc lật trang sách từng tờ."},
+    "b34_03": {"note": "Tả không khí trò chuyện đông vui rôm rả: わいわい話す／騒ぐ."},
+    "b34_04": {"note": "Tả trạng thái mỉm cười liên tục; hay dùng: にこにこ笑う."},
+    "b34_05": {"note": "Khác にこにこ (kéo dài), にっこり tả một lần nhoẻn cười tươi."},
+    "b34_06": {"note": "Hay dùng: じっと見る (nhìn chăm chú), じっと待つ (chờ yên lặng)."},
+    "b34_07": {"note": "Mang sắc thái không lịch sự; hay dùng: 人をじろじろ見る."},
+    "b34_08": {"note": "Hay dùng: ぶつぶつ文句を言う (lầm bầm phàn nàn)."},
+    "b34_09": {"note": "Hay dùng: ひそひそ話す (nói chuyện thì thầm)."},
+    "b34_10": {"note": "Hay dùng: 日本語がぺらぺらだ (nói tiếng Nhật lưu loát)."},
+    "b34_11": {"note": "Hay dùng: おなかがぺこぺこだ (đói meo bụng)."},
+    "b34_12": {"note": "Tượng thanh uống nước liên tục: 水をごくごく飲む."},
+    "b34_13": {"note": "Hay dùng: はっきり言う (nói rõ ràng), はっきり見える (nhìn rõ)."},
+    "b34_14": {"note": "Chỉ sự thay đổi trọn vẹn: すっかり忘れる (quên sạch), すっかり治る (khỏi hẳn)."},
+    "b34_15": {"note": "Hay dùng: しっかり勉強する (học hành nghiêm túc), しっかり握る (nắm chặt)."},
+    "b34_16": {"note": "Hay dùng: きちんと片づける (dọn dẹp gọn gàng), きちんと守る (tuân thủ nghiêm chỉnh)."},
+    "b34_17": {"note": "Khẩu ngữ hơn きちんと; hay dùng: ちゃんと食べる (ăn uống đàng hoàng)."},
+    "b34_18": {"note": "Hay dùng: うっかり忘れる (lỡ quên mất), うっかり間違える (sơ ý nhầm)."},
+    "b34_19": {"note": "Thường đi với mẫu biến đổi なる/増える: ますます暑くなる (càng lúc càng nóng)."},
+    "b34_20": {"note": "Chỉ biến đổi từ từ theo thời gian: だんだん暖かくなる."},
+    "b34_21": {"note": "Tốc độ nhanh hơn だんだん; hay dùng: 仕事がどんどん進む (việc trôi nhanh)."},
+    "b35_04": {"note": "Biểu lộ thái độ phật ý đột ngột, thường giữ trong lòng."},
+    "b35_05": {"note": "Hay dùng: ～にうんざりする (chán ngán điều gì lặp đi lặp lại)."},
+    "b35_06": {"note": "Cũng dùng để tả cảm giác khó chịu, sôi máu vì bực tức."},
+    "b35_09": {"note": "Tả tinh thần/cơ thể nhẹ nhõm sau khi ngủ, tắm hoặc giải quyết xong việc."},
+    "b35_10": {"note": "Hay dùng: 休日に家でのんびりする (nghỉ ngơi thư thái ở nhà ngày lễ)."},
+    "b35_11": {"note": "Hay dùng: ぴかぴかに磨く (đánh bóng loáng), ぴかぴかの一年生 (học sinh mới tinh)."},
+    "b35_13": {"note": "Hay dùng: 机の上がごちゃごちゃしている (mặt bàn bừa bộn)."},
+    "b35_14": {"note": "Tả đồ vật rách tả tơi hoặc cơ thể rã rời sau vận động mạnh."},
+    "b35_15": {"note": "Hay dùng: ばらばらになる (rời ra từng mảnh / tan rã mỗi người một ngả)."},
+    "b35_16": {"note": "Hay dùng: サイズがぴったり (vừa khít cỡ), 予定にぴったり (đúng sát lịch)."},
+    "b35_17": {"note": "Hay dùng: 雨でびしょびしょになる (ướt sũng vì mưa)."},
+    "b35_18": {"note": "Hay dùng: 時間がある／たっぷり使う (dành dư dả thời gian), 栄養たっぷり."},
+    "b35_19": {"note": "Hay dùng: そっと置く (đặt khẽ), そっとドアを閉める (khép cửa nhẹ)."},
+    "b35_20": {"note": "Thường dùng thúc giục hành động: さっさと片づける (dọn nhanh lên)."},
+    "b35_21": {"note": "Hay dùng: ざっと目を通す (đọc lướt qua sơ bộ)."},
+    "b35_22": {"note": "Trái nghĩa với ざっと; hay dùng: じっくり考える (suy nghĩ thật kỹ)."},
+    "b35_23": {"note": "Hầu như chỉ đi với 寝る/眠る: ぐっすり眠る (ngủ một giấc sâu)."},
+    "b35_24": {"note": "Hay dùng: 時間にぎりぎり間に合う (vừa kịp giờ sát nút)."},
+    "b35_25": {"note": "Dùng cho người/vật giống hệt nhau: 父にそっくりだ (giống bố y đúc)."},
+    "b37_01": {"note": "Động từ ghép 追う (đuổi) + 付く (bám tới) -> 追いつく (bắt kịp)."},
+    "b37_02": {"note": "Động từ ghép 歩く (đi) + 回る (vòng quanh) -> 歩き回る (đi lại khắp nơi)."},
+    "b37_03": {"note": "Động từ ghép 引く (kéo) + 受ける (nhận) -> 引き受ける (nhận đảm trách)."},
 }
 
 MOJIBAKE_RE = re.compile(r"[a-zà-ỹA-ZÀ-Ỹ]\?[a-zà-ỹA-ZÀ-Ỹ]|\?\?|\ufffd")
@@ -398,6 +555,40 @@ CURATED_READINGS: dict[str, str] = {
     "二十歳": "はたち", "今年": "ことし", "来年": "らいねん", "去年": "きょねん",
     "毎週": "まいしゅう", "今週": "こんしゅう", "来週": "らいしゅう", "先週": "せんしゅう",
     "今月": "こんげつ", "来月": "らいげつ", "先月": "せんげつ",
+    # Additional curated readings to guarantee 100% exampleRomaji coverage (7,115/7,115)
+    "行こう": "いこう", "二、三": "に、さん", "四、五": "よん、ご",
+    "遠かっ": "とおかっ", "飼い": "かい", "祇園": "ぎおん",
+    "言える": "いえる", "２千": "にせん", "７千": "ななせん",
+    "暗し": "くらし", "算用": "さんよう", "津": "つ", "吉野": "よしの",
+    "濡れ衣": "ぬれぎぬ", "須恵": "すえ", "撮ろう": "とろう",
+    "降ろう": "ふろう", "犬食い": "いぬぐい", "沙汰": "さた",
+    "婆": "ばあ", "艇": "てい", "鞘": "さや", "師": "し", "如く": "ごとく",
+    "遠々": "とおどお", "存": "ぞん", "寒かっ": "さむかっ",
+    "豊臣": "とよとみ", "天保": "てんぽう", "明神": "みょうじん",
+    "美徳": "びとく", "止めろ": "やめろ", "惠介": "けいすけ",
+    "馳走": "ちそう", "久秀": "ひさひで", "長けれ": "ながけれ",
+    "木立": "こだち", "穣": "じょう", "衛門": "えもん", "光嘉": "みつよし",
+    "大久保": "おおくぼ", "吟": "ぎん", "坊": "ぼう", "縮緬": "ちりめん",
+    "聲明": "しょうみょう", "月ヶ瀬": "つきがせ", "跆拳": "てこん",
+    "然": "なり", "祓う": "はらう", "当別": "とうべつ", "就こう": "つこう",
+    "神奈川": "かながわ", "永平寺": "えいへいじ", "昭乗": "しょうじょう",
+    "若狭": "わかさ", "淀江": "よどえ", "空き間": "あきま",
+    "元就": "もとなり", "隆房": "たかふさ", "調": "ちょう",
+    "実盛": "さねもり", "日吉": "ひよし", "茂次郎": "しげじろう",
+    "会津": "あいづ", "文永": "ぶんえい", "従い": "したがい",
+    "家康": "いえやす", "西郷": "さいごう", "郷": "きょう",
+    "延暦": "えんりゃく", "行き詰まっ": "いきづまっ", "蹴鞠": "けまり",
+    "帖": "じょう", "敗": "はい", "義教": "よしのり", "伏見": "ふしみ",
+    "地平": "ちへい", "頼朝": "よりとも", "読経": "どきょう",
+    "曽根崎": "そねざき", "宗矩": "むねのり", "秀忠": "ひでただ",
+    "川添": "かわぞえ", "失い": "うしない", "枩蔵": "まつぞう",
+    "襁褓": "むつ", "荘重": "そうちょう", "鉱造": "こうぞう",
+    "志賀": "しが", "高槻": "たかつき", "縫": "ぬ", "教": "きょう",
+    "強かっ": "つよかっ", "静": "しずか", "保元": "ほうげん",
+    "恵子": "けいこ", "言えよ": "いえよ", "支": "し", "宗盛": "むねもり",
+    "義満": "よしみつ", "永楽": "えいらく", "孝徳": "こうとく",
+    "深草": "ふかくさ", "接": "つ", "平手": "ひらて", "平治": "へいじ",
+    "弥十郎": "やじゅうろう", "治兵衛": "じへえ", "徳川": "とくがわ",
 }
 
 _ROMAJI_DIGRAPHS = {
@@ -516,31 +707,48 @@ THEME_ORDER = [
     "verbs", "adj_i", "adj_na", "adj_other", "adv_conj", "expressions",
 ]
 
-THEME_DEFAULT_TITLE = {
-    "greetings": "Chào hỏi & Giao tiếp",
-    "numbers": "Số đếm & Lượng từ",
-    "time": "Thời gian, Ngày & Mùa",
-    "family_people": "Gia đình & Con người",
-    "school_edu": "Trường học & Học tập",
-    "food_drink": "Ẩm thực & Đồ uống",
-    "home_objects": "Nhà cửa & Đồ dùng hàng ngày",
-    "travel_transport": "Giao thông, Di chuyển & Du lịch",
-    "places_city": "Địa điểm, Đô thị & Kiến trúc",
-    "nature_weather": "Thiên nhiên, Thời tiết & Môi trường",
-    "clothing_shopping": "Mua sắm & Trang phục",
-    "body_health": "Cơ thể, Y tế & Sức khỏe",
-    "emotion_mind": "Cảm xúc, Tâm lý & Tính cách",
-    "work_business": "Công việc, Kinh doanh & Tài chính",
-    "society_law": "Xã hội, Chính trị & Pháp luật",
-    "tech_media_art": "Công nghệ, Khoa học & Truyền thông",
-    "nouns_action": "Danh từ hành động & Sự kiện",
-    "nouns_general": "Danh từ khái niệm & Đời sống",
-    "verbs": "Động từ cốt lõi",
-    "adj_i": "Tính từ đuôi い",
-    "adj_na": "Tính từ đuôi な",
-    "adj_other": "Tính từ & Trạng thái",
-    "adv_conj": "Phó từ & Liên từ",
-    "expressions": "Cụm từ & Quán dụng ngữ",
+THEME_DEFAULT_TITLE: dict[str, tuple[str, str]] = {
+    "greetings": ("挨拶・会話", "Chào hỏi & Giao tiếp"),
+    "numbers": ("数・助数詞", "Số đếm & Lượng từ"),
+    "time": ("時間・曜日・季節", "Thời gian, Ngày & Mùa"),
+    "family_people": ("家族・人間", "Gia đình & Con người"),
+    "school_edu": ("学校・学習", "Trường học & Học tập"),
+    "food_drink": ("食・飲み物", "Ẩm thực & Đồ uống"),
+    "home_objects": ("住まい・日用品", "Nhà cửa & Đồ dùng"),
+    "travel_transport": ("交通・旅行", "Giao thông & Du lịch"),
+    "places_city": ("場所・都市・建築", "Địa điểm & Đô thị"),
+    "nature_weather": ("自然・天気・環境", "Thiên nhiên & Thời tiết"),
+    "clothing_shopping": ("買い物・服", "Mua sắm & Trang phục"),
+    "body_health": ("体・健康・医療", "Cơ thể & Sức khỏe"),
+    "emotion_mind": ("感情・心理・性格", "Cảm xúc & Tính cách"),
+    "work_business": ("仕事・ビジネス・経済", "Công việc & Kinh doanh"),
+    "society_law": ("社会・政治・法律", "Xã hội & Pháp luật"),
+    "tech_media_art": ("技術・科学・メディア", "Công nghệ & Truyền thông"),
+    "nouns_action": ("行為・出来事", "Danh từ hành động & Sự kiện"),
+    "nouns_general": ("概念・生活名詞", "Danh từ khái niệm & Đời sống"),
+    "verbs": ("基本動詞", "Động từ cốt lõi"),
+    "adj_i": ("い形容詞", "Tính từ đuôi い"),
+    "adj_na": ("な形容詞", "Tính từ đuôi な"),
+    "adj_other": ("形容詞・状態", "Tính từ & Trạng thái"),
+    "adv_conj": ("副詞・接続詞", "Phó từ & Liên từ"),
+    "expressions": ("表現・慣用句", "Cụm từ & Quán dụng ngữ"),
+}
+
+BILINGUAL_TITLE_RE = re.compile(r"^[\u3040-\u30FF\u4E00-\u9FFFー・〜①②③？\s]+\([^()]+\)$")
+
+WORD_TYPE_USAGE_VI = {
+    "Danh từ / する": "Dùng được với する để tạo động từ",
+    "Danh từ": "Danh từ thông dụng",
+    "Động từ": "Động từ thông dụng",
+    "Tính từ い": "Tính từ đuôi い",
+    "Tính từ な": "Tính từ đuôi な (thêm な trước danh từ)",
+    "Tính từ": "Tính từ / từ chỉ trạng thái",
+    "Phó từ": "Phó từ bổ nghĩa cho động từ hoặc tính từ",
+    "Liên từ": "Liên từ nối mệnh đề hoặc câu",
+    "Đại từ": "Đại từ xưng hô / chỉ định",
+    "Lượng từ": "Đơn vị đếm / lượng từ",
+    "Thán từ": "Thán từ biểu đạt cảm xúc trong giao tiếp",
+    "Cụm từ": "Cụm từ cố định dùng trong giao tiếp",
 }
 
 PITCH_TYPE_VI = {
@@ -1084,25 +1292,26 @@ def derive_hv(word: str, hv_map: dict[str, str]) -> str:
     return nfc(" ".join(parts)).upper()
 
 
-def make_note(hv: str, pitch: list | None, en_list: list | None, wtype: str) -> str:
+def make_note(hv: str, pitch: list | None, en_list: list | None, wtype: str, kanji: str = "") -> str:
+    """Build a clean, pure-Vietnamese usage note (no EN: dumps, unified 'Hán Việt:' prefix)."""
     tips: list[str] = []
-    if hv and " " in hv:
+    if hv:
         tips.append(f"Hán Việt: {hv}")
-    elif hv:
-        tips.append(f"HV: {hv}")
     if isinstance(pitch, list) and pitch:
         p0 = pitch[0]
         if isinstance(p0, int):
             pt = PITCH_TYPE_VI.get(p0, "Nakadaka/Odaka")
-            tips.append(f"Pitch [{p0}] ({pt})")
+            tips.append(f"Trọng âm [{p0}] ({pt})")
         else:
-            tips.append(f"Pitch [{p0}]")
-    if isinstance(en_list, list) and en_list:
-        gloss = nfc(str(en_list[0]).strip())
-        if gloss and len(gloss) <= 38:
-            tips.append(f"EN: {gloss}")
-    if wtype == "Danh từ / する" and not tips:
-        tips.append("Dùng được với する để tạo động từ")
+            tips.append(f"Trọng âm [{p0}]")
+    if not tips:
+        if kanji and KATA_ONLY_RE.match(kanji):
+            if wtype == "Danh từ / する":
+                tips.append("Từ mượn Katakana · Dùng được với する")
+            else:
+                tips.append("Từ mượn Katakana")
+        else:
+            tips.append(WORD_TYPE_USAGE_VI.get(wtype, "Từ vựng thông dụng"))
     return " · ".join(tips)
 
 
@@ -1203,10 +1412,10 @@ def split_into_bite_sized_lessons(
         if not items:
             continue
         items.sort(key=lambda x: (x["hiragana"], x["kanji"]))
-        base_title = THEME_DEFAULT_TITLE[k]
+        jp_title, vi_title = THEME_DEFAULT_TITLE[k]
         n = len(items)
         if n <= max_size:
-            lessons.append((f"{base_title} ({level})", items))
+            lessons.append((f"{jp_title} ({vi_title} · {level})", items))
             continue
         # Balanced split targeting ~target_size, strictly <= max_size
         parts = max(2, (n + max_size - 1) // max_size)
@@ -1218,7 +1427,7 @@ def split_into_bite_sized_lessons(
             sz = base_q + (1 if p < rem else 0)
             chunk = items[offset : offset + sz]
             offset += sz
-            lessons.append((f"{base_title} ({level} · {p + 1}/{parts})", chunk))
+            lessons.append((f"{jp_title} ({vi_title} · {level} {p + 1}/{parts})", chunk))
 
     total_out = sum(len(items) for _, items in lessons)
     assert total_out == total_in, f"Lost entries in split_into_bite_sized_lessons: {total_out} != {total_in}"
@@ -1252,13 +1461,23 @@ def build_level_entries(
             continue
         seen_kanji.add(kanji)
 
-        # Apply curated fixes for known bad upstream translations
+        # Apply curated fixes for known bad upstream translations & placeholders
+        ex_romaji_override: str | None = None
         fix = CURATED_ENTRY_FIXES.get(kanji)
         if fix:
             if "meaning" in fix:
                 meaning = fix["meaning"]
-            if "exampleVi" in fix and ex_jp == fix.get("exampleVi_if_jp"):
-                ex_vi = fix["exampleVi"]
+            should_replace_ex = (
+                ("exampleVi_if_jp" in fix and ex_jp == fix["exampleVi_if_jp"])
+                or ("exampleVi_if_contains" in fix and fix["exampleVi_if_contains"] in ex_vi)
+            )
+            if should_replace_ex:
+                if "exampleJp" in fix:
+                    ex_jp = fix["exampleJp"]
+                if "exampleRomaji" in fix:
+                    ex_romaji_override = fix["exampleRomaji"]
+                if "exampleVi" in fix:
+                    ex_vi = fix["exampleVi"]
 
         seq += 1
         vid = f"{level.lower()}_{seq:03d}"
@@ -1269,8 +1488,8 @@ def build_level_entries(
         wtype = normalize_word_type(item.get("pos", ""), kanji, kana, jm_pos_map)
         hv = derive_hv(kanji, hv_map)
         romaji = nfc((item.get("romaji") or kana_to_romaji(kana)).strip())
-        ex_romaji = furigana_to_romaji(ex, reading_map)
-        note = make_note(hv, item.get("pitch"), item.get("en"), wtype)
+        ex_romaji = ex_romaji_override if ex_romaji_override is not None else furigana_to_romaji(ex, reading_map)
+        note = make_note(hv, item.get("pitch"), item.get("en"), wtype, kanji)
         if fix and fix.get("noteSuffix"):
             sfx = fix["noteSuffix"]
             note = f"{note} · {sfx}" if note else sfx
@@ -1360,9 +1579,38 @@ def verify_vocab_pack(vocab_gz_path: Path) -> int:
     ]
     assert not mojibake, f"Mojibake found in vocab_data: {mojibake[:10]}"
 
+    # 6c. 0 placeholder examples, 0 raw "EN:" dumps, 0 "HV:" prefix (unified "Hán Việt:")
+    placeholders = [x["id"] for x in data if "Đây là câu ví dụ" in (x.get("exampleVi") or "")]
+    assert not placeholders, f"Placeholder exampleVi found: {placeholders[:10]}"
+    en_notes = [x["id"] for x in data if "EN:" in (x.get("note") or "")]
+    assert not en_notes, f"Raw 'EN:' found in note: {en_notes[:10]}"
+    hv_prefix_notes = [x["id"] for x in data if re.search(r"(?<!\w)HV:", x.get("note") or "")]
+    assert not hv_prefix_notes, f"Inconsistent 'HV:' prefix found in note: {hv_prefix_notes[:10]}"
+    generic_n3_notes = [
+        x["id"] for x in n3
+        if any(p in (x.get("note") or "") for p in (
+            "Học cùng câu ví dụ để nhớ cách dùng tự nhiên",
+            "Từ gợi cảm/gợi hình: chú ý cảm giác",
+            "Từ mượn Katakana quen thuộc trong công nghệ",
+            "Động từ ghép rất hay gặp trong hội thoại hàng ngày",
+        ))
+    ]
+    assert not generic_n3_notes, f"Generic boilerplate N3 notes remain: {generic_n3_notes[:10]}"
+    soku = by_kanji.get("即する")
+    assert soku and "Đây là câu ví dụ" not in soku["exampleVi"] and "thực tế" in soku["exampleVi"].lower(), f"Bad 即する example: {soku}"
+
     # 7. Contiguous lesson ordering N5 -> N4 -> N3 -> N2 -> N1 & bite-sized non-N3 lessons
     all_lessons = sorted({int(x["lesson"]) for x in data})
     assert all_lessons == list(range(1, len(all_lessons) + 1)), "Lesson numbers are not contiguous 1..N"
+    assert len(all_lessons) == 238, f"Expected 238 lessons, got {len(all_lessons)}"
+
+    # 7b. 100% bilingual JP (VI) lessonTitle across all 238 lessons
+    lesson_titles = {int(x["lesson"]): x.get("lessonTitle", "") for x in data}
+    bad_titles = [
+        (lid, t) for lid, t in sorted(lesson_titles.items())
+        if not BILINGUAL_TITLE_RE.match(t)
+    ]
+    assert not bad_titles, f"Non-bilingual lessonTitle values ({len(bad_titles)}): {bad_titles[:10]}"
 
     print(f"[VERIFY] vocab_data.json.gz: {len(data)} entries, {len(all_lessons)} lessons ({size_kb:.1f} KB)")
     prev_max = 0
@@ -1380,12 +1628,27 @@ def verify_vocab_pack(vocab_gz_path: Path) -> int:
             assert sz_max <= 38, f"{lvl} has oversized lesson with {sz_max} words"
         else:
             assert len(lc) == 20, f"Expected 20 curated N3 lessons, got {len(lc)}"
-        assert rom_pct >= 95.0, f"{lvl} exampleRomaji coverage {rom_pct:.1f}% < 95%"
+        assert with_rom == len(items), f"{lvl} exampleRomaji coverage {with_rom}/{len(items)} < 100%"
 
-    # 8. Zero leaked Kanji or particle 'ha' in exampleRomaji
+    # 8. Zero leaked Kanji in exampleRomaji
     leaked = [x["id"] for x in data if any(is_kanji(c) for c in (x.get("exampleRomaji") or ""))]
     assert not leaked, f"Kanji leaked into exampleRomaji: {leaked[:5]}"
-    print("[VERIFY] 0 NFD, 0 dup IDs, 807 N3 IDs SHA256 OK, 0 Katakana 'Động từ', HV checks OK, translation fixes OK!")
+
+    # 9. SHA-256 provenance sidecar verification
+    prov_path = Path(f"{vocab_gz_path}.provenance.json")
+    assert prov_path.exists(), f"Missing provenance sidecar: {prov_path}"
+    prov = json.loads(prov_path.read_text("utf-8"))
+    actual_sha = hashlib.sha256(vocab_gz_path.read_bytes()).hexdigest()
+    assert prov.get("packSha256") == actual_sha, (
+        f"Provenance SHA-256 mismatch: sidecar={prov.get('packSha256')}, actual={actual_sha}"
+    )
+    assert prov.get("entryCount") == len(data), f"Provenance entryCount mismatch: {prov.get('entryCount')} != {len(data)}"
+
+    print(
+        "[VERIFY] 0 NFD, 0 dup IDs, 807 N3 IDs SHA256 OK, 0 Katakana 'Động từ', "
+        "0 placeholder exampleVi, 0 'EN:', 0 'HV:', 238/238 bilingual JP (VI) titles, "
+        f"7115/7115 exRomaji (100%), provenance SHA256={actual_sha[:12]}... OK!"
+    )
     print("[OK] Curriculum vocab pack verified!")
     return 0
 
@@ -1430,7 +1693,11 @@ def main() -> int:
     for x in curated_n3:
         y = dict(x)
         y["lesson"] = lesson_remap[int(x["lesson"])]
-        # Re-normalize Hán Việt and apply Unicode NFC cleanly (IDs strictly untouched!)
+        # Re-normalize Hán Việt and apply clean-room N3 note/HV fixes (IDs strictly untouched!)
+        n3_fix = CURATED_N3_FIXES.get(y["id"])
+        if n3_fix:
+            for fld, val in n3_fix.items():
+                y[fld] = nfc(val)
         if y.get("hanviet"):
             y["hanviet"] = nfc(y["hanviet"]).upper()
         n3_entries.append(y)

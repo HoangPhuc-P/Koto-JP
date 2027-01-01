@@ -171,7 +171,9 @@ final class KotoJPTests: XCTestCase {
         XCTAssertTrue(PracticeSubMode.allCases.contains(.mockExam))
         XCTAssertEqual(PracticeSubMode.mockExam.title, "Thi thử JLPT")
 
-        XCTAssertEqual(CourseSegment.allCases.count, 4)
+        XCTAssertEqual(CourseSegment.allCases.count, 5)
+        XCTAssertTrue(CourseSegment.allCases.contains(.kanji))
+        XCTAssertEqual(CourseSegment.kanji.title, "Kanji")
         XCTAssertTrue(CourseSegment.allCases.contains(.reading))
         XCTAssertEqual(CourseSegment.reading.title, "Đọc hiểu")
 
@@ -263,5 +265,105 @@ final class KotoJPTests: XCTestCase {
         XCTAssertNil(vm.pendingLanSyncParams)
         XCTAssertNotNil(vm.lanSyncStatus)
         XCTAssertFalse(vm.isSyncingLan)
+    }
+
+    // MARK: - Phase 3 N5–N1 Parity Model Tests
+
+    func testDailyPlanStatusIncludesKanjiFields() {
+        let status = DailyPlanStatus(
+            reviewedToday: 12,
+            dailyGoal: 20,
+            grammarDue: 4,
+            grammarReviewedToday: 2,
+            kanjiDue: 6,
+            kanjiReviewedToday: 3,
+            readingDoneToday: 1,
+            streakDays: 5,
+            streakFreezes: 1,
+            freezeUsedRecently: false
+        )
+        XCTAssertEqual(status.kanjiDue, 6)
+        XCTAssertEqual(status.kanjiReviewedToday, 3)
+        XCTAssertEqual(status.reviewedToday, 12)
+        XCTAssertEqual(status.dailyGoal, 20)
+    }
+
+    func testLevelProgressAndExamHistoryModels() {
+        let summary = LevelProgressSummary(
+            level: "N5",
+            vocabTotal: 666,
+            vocabMastered: 120,
+            vocabDue: 15,
+            kanjiTotal: 103,
+            kanjiMastered: 25,
+            kanjiDue: 8,
+            grammarTotal: 80,
+            grammarMastered: 12,
+            grammarDue: 5,
+            readingTotal: 10,
+            readingCompleted: 3,
+            bestMockScore: 78,
+            mockExamPassedCount: 1
+        )
+        XCTAssertEqual(summary.id, "N5")
+        XCTAssertEqual(summary.vocabTotal, 666)
+        XCTAssertEqual(summary.kanjiMastered, 25)
+        XCTAssertEqual(summary.bestMockScore, 78)
+
+        let section = ExamSectionScore(
+            section: "choukai",
+            labelVi: "Nghe hiểu · TTS (聴解)",
+            correct: 4,
+            total: 5,
+            scorePct: 80,
+            passedSection: true
+        )
+        let record = ExamHistoryRecord(
+            id: "exam-1",
+            jlptLevel: "N5",
+            preset: "quick",
+            totalScore: 80,
+            passed: true,
+            sectionScores: [section],
+            takenAt: 1_700_000_000
+        )
+        XCTAssertEqual(record.id, "exam-1")
+        XCTAssertEqual(record.jlptLevel, "N5")
+        XCTAssertTrue(record.passed)
+        XCTAssertEqual(record.sectionScores.first?.id, "choukai")
+    }
+
+    func testKanjiCardEntryAndTargetLevelMapping() {
+        let info = KanjiInfo(
+            character: "日",
+            hanviet: "NHẬT",
+            onReadings: "ニチ, ジツ",
+            kunReadings: "ひ, か",
+            meaningVi: "Mặt trời, ngày",
+            meaningEn: "sun, day",
+            radical: "日",
+            strokeCount: 4,
+            jlpt: "N5",
+            grade: 1,
+            strokePaths: "M10,10L90,10"
+        )
+        let entry = KanjiCardEntry(
+            info: info,
+            srsState: .review,
+            dueAt: 1_700_000_000,
+            reps: 3,
+            lapses: 0,
+            stability: 4.5,
+            difficulty: 5.0,
+            isMastered: true,
+            bestStrokeScore: 92
+        )
+        XCTAssertEqual(entry.id, "日")
+        XCTAssertTrue(entry.isMastered)
+        XCTAssertEqual(entry.bestStrokeScore, 92)
+
+        XCTAssertEqual(TargetJlptOption.beginner.coreLevelFilter, "N5")
+        XCTAssertEqual(TargetJlptOption.n3.coreLevelFilter, "N3")
+        XCTAssertEqual(TargetJlptOption.all.coreLevelFilter, "")
     }
 }

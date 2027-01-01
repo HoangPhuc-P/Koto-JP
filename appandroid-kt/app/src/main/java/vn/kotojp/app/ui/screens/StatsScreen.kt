@@ -81,7 +81,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.clip
 import uniffi.kotojp_core.DailyStat
+import uniffi.kotojp_core.ExamHistoryRecord
+import uniffi.kotojp_core.LevelProgressSummary
 import uniffi.kotojp_core.MaturityStats
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 private val STATS_GOAL_OPTIONS = listOf(10, 20, 30)
@@ -286,6 +290,38 @@ fun StatsScreen(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Mức độ thành thạo", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     MaturityBar(mat)
+                }
+            }
+        }
+
+        if (state.allLevelProgress.isNotEmpty()) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = kotoCardBorder(),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Bản đồ làm chủ JLPT N5 → N1", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    state.allLevelProgress.forEachIndexed { idx, lp ->
+                        LevelMasteryRow(lp)
+                        if (idx < state.allLevelProgress.lastIndex) HorizontalDivider()
+                    }
+                }
+            }
+        }
+
+        if (state.examHistory.isNotEmpty()) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = kotoCardBorder(),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Lịch sử Thi thử gần đây", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    state.examHistory.take(10).forEachIndexed { idx, rec ->
+                        ExamHistoryRow(rec)
+                        if (idx < minOf(state.examHistory.size, 10) - 1) HorizontalDivider()
+                    }
                 }
             }
         }
@@ -668,14 +704,7 @@ fun StatsScreen(
                     }
                 }
 
-                if (!BuildConfig.ENABLE_SELF_UPDATER) {
-                    Text(
-                        "Phiên bản này được phân phối và cập nhật tự động qua Google Play Store.",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    when (val upd = state.updateState) {
+                when (val upd = state.updateState) {
                     is UpdateUiState.Idle -> {
                         Button(
                             onClick = { vm.checkForUpdate() },
@@ -780,7 +809,6 @@ fun StatsScreen(
                             Spacer(Modifier.width(6.dp))
                             Text("Thử lại")
                         }
-                    }
                     }
                 }
             }
@@ -889,7 +917,7 @@ fun StatsScreen(
         )
     }
 
-    if (BuildConfig.ENABLE_SELF_UPDATER && showInstallPermDialog) {
+    if (showInstallPermDialog) {
         AlertDialog(
             onDismissRequest = {
                 showInstallPermDialog = false
@@ -1012,6 +1040,77 @@ private fun MaturityBar(m: MaturityStats) {
                     Text("$lbl: $count", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LevelMasteryRow(lp: LevelProgressSummary) {
+    val kotoColors = LocalKotoColors.current
+    val totalItems = (lp.vocabTotal + lp.kanjiTotal + lp.grammarTotal + lp.readingTotal).coerceAtLeast(1)
+    val doneItems = lp.vocabMastered + lp.kanjiMastered + lp.grammarMastered + lp.readingCompleted
+    val pct = (doneItems.toFloat() / totalItems.toFloat()).coerceIn(0f, 1f)
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(lp.level, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = kotoColors.accentText)
+            Text(
+                text = if (lp.bestMockScore > 0) "Thi cao nhất: ${lp.bestMockScore}/100 · Đậu ${lp.mockExamPassedCount}x"
+                else "${(pct * 100f).toInt()}% hoàn thành",
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        LinearProgressIndicator(
+            progress = { pct },
+            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp))
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Từ ${lp.vocabMastered}/${lp.vocabTotal}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Kanji ${lp.kanjiMastered}/${lp.kanjiTotal}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("NP ${lp.grammarMastered}/${lp.grammarTotal}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Đọc ${lp.readingCompleted}/${lp.readingTotal}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun ExamHistoryRow(rec: ExamHistoryRecord) {
+    val kotoColors = LocalKotoColors.current
+    val dateStr = remember(rec.takenAt) {
+        val ms = if (rec.takenAt in 1L..9_999_999_999L) rec.takenAt * 1000L else rec.takenAt
+        if (ms <= 0L) "—" else SimpleDateFormat("dd/MM HH:mm", Locale.US).format(Date(ms))
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "${rec.jlptLevel} · ${if (rec.preset == "full") "Chuẩn 40 câu" else "Nhanh 20 câu"}",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.5.sp
+            )
+            Text(dateStr, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = if (rec.passed) kotoColors.goodBg else kotoColors.againBg
+        ) {
+            Text(
+                "${rec.totalScore}/100 · ${if (rec.passed) "ĐẠT" else "CHƯA ĐẠT"}",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (rec.passed) kotoColors.goodFg else kotoColors.againFg,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+            )
         }
     }
 }

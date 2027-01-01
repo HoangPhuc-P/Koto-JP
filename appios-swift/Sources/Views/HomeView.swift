@@ -20,6 +20,8 @@ struct HomeView: View {
                         heroBanner(palette: palette)
                     }
 
+                    targetLevelProgressCard(palette: palette)
+
                     dailyChecklistCard(palette: palette)
 
                     kpiRow(palette: palette)
@@ -270,38 +272,194 @@ struct HomeView: View {
         .background(palette.primaryContainer, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
-    // MARK: - 3-Step Daily Checklist
+    // MARK: - Target Level Quick Switcher & Progress Card
+
+    @ViewBuilder
+    private func targetLevelProgressCard(palette: KotoPalette) -> some View {
+        let levelOptions: [TargetJlptOption] = [.n5, .n4, .n3, .n2, .n1]
+        let currentRaw = vm.settings.targetJlptLevel.uppercased()
+        let activeLevelLabel = vm.activeLevelProgress?.level.uppercased() ?? (vm.activeTargetLevelOption.coreLevelFilter.isEmpty ? "N5" : vm.activeTargetLevelOption.coreLevelFilter)
+
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Mục tiêu JLPT \(activeLevelLabel)")
+                    .font(.headline)
+                    .foregroundStyle(palette.textPrimary)
+                Spacer()
+                if let p = vm.activeLevelProgress, p.bestMockScore > 0 {
+                    Text("Thi thử tốt nhất: \(p.bestMockScore)/100")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(palette.good.color)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(palette.good.container, in: Capsule())
+                }
+            }
+
+            HStack(spacing: 6) {
+                ForEach(levelOptions) { opt in
+                    let isSelected = currentRaw == opt.rawValue || (currentRaw == "BEGINNER" && opt == .n5)
+                    Button {
+                        Task { await vm.switchTargetLevel(opt) }
+                    } label: {
+                        Text(opt.shortLabel)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(isSelected ? palette.onPrimary : palette.textSecondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 7)
+                            .background(
+                                isSelected ? palette.primaryButton : palette.surfaceVariant,
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if let p = vm.activeLevelProgress {
+                let vocabPct = p.vocabTotal > 0 ? min(1.0, Double(p.vocabMastered) / Double(p.vocabTotal)) : 0
+                VStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("\(p.vocabMastered) / \(p.vocabTotal) từ \(p.level)")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(palette.textPrimary)
+                            Spacer()
+                            Text("\(Int(vocabPct * 100))%")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(palette.primary)
+                        }
+                        ProgressView(value: vocabPct)
+                            .tint(palette.primary)
+                    }
+
+                    HStack(spacing: 8) {
+                        levelMiniMetric(
+                            title: "Kanji",
+                            value: "\(p.kanjiMastered)/\(p.kanjiTotal)",
+                            due: Int(p.kanjiDue),
+                            palette: palette
+                        ) {
+                            Task { await vm.openKanjiCourse(level: p.level) }
+                        }
+                        levelMiniMetric(
+                            title: "Ngữ pháp",
+                            value: "\(p.grammarMastered)/\(p.grammarTotal)",
+                            due: Int(p.grammarDue),
+                            palette: palette
+                        ) {
+                            vm.grammarLevelFilter = p.level
+                            vm.courseSegment = .grammar
+                            vm.selectedTab = .courses
+                            Task { await vm.searchGrammarNow() }
+                        }
+                        levelMiniMetric(
+                            title: "Đọc hiểu",
+                            value: "\(p.readingCompleted)/\(p.readingTotal)",
+                            due: 0,
+                            palette: palette
+                        ) {
+                            vm.readingLevelFilter = p.level
+                            vm.courseSegment = .reading
+                            vm.selectedTab = .courses
+                            Task { await vm.loadReadingPassages() }
+                        }
+                    }
+                }
+            }
+        }
+        .kotoCard(palette, cornerRadius: 16, padding: 14)
+    }
+
+    @ViewBuilder
+    private func levelMiniMetric(
+        title: String,
+        value: String,
+        due: Int,
+        palette: KotoPalette,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.caption2)
+                    .foregroundStyle(palette.textMuted)
+                Text(value)
+                    .font(.caption.bold())
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                if due > 0 {
+                    Text("\(due) đến hạn")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(palette.accent)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
+            .background(palette.background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Level-Scoped Daily Checklist
 
     @ViewBuilder
     private func dailyChecklistCard(palette: KotoPalette) -> some View {
         let p = vm.dailyPlan
+        let isBeginner = vm.settings.targetJlptLevel.uppercased() == "BEGINNER"
+        let levelLabel = vm.activeTargetLevelOption.coreLevelFilter.isEmpty ? "tổng hợp" : vm.activeTargetLevelOption.coreLevelFilter
         let vocabDone = p.reviewedToday >= max(1, p.dailyGoal)
+        let kanjiDone = p.kanjiReviewedToday > 0 || p.kanjiDue == 0
         let grammarDone = p.grammarReviewedToday > 0 || p.grammarDue == 0
         let readingDone = p.readingDoneToday > 0
-        let completedSteps = (vocabDone ? 1 : 0) + (grammarDone ? 1 : 0) + (readingDone ? 1 : 0)
+        let totalSteps = isBeginner ? 5 : 4
+        let completedSteps = (vocabDone ? 1 : 0) + (kanjiDone ? 1 : 0) + (grammarDone ? 1 : 0) + (readingDone ? 1 : 0)
 
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Lộ trình 3 bước hôm nay")
+                Text("Lộ trình hôm nay (\(levelLabel))")
                     .font(.headline)
                     .foregroundStyle(palette.textPrimary)
                 Spacer()
-                Text("\(completedSteps)/3")
+                Text("\(completedSteps)/\(totalSteps)")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(completedSteps == 3 ? palette.good.color : palette.primary)
+                    .foregroundStyle(completedSteps >= (isBeginner ? 4 : totalSteps) ? palette.good.color : palette.primary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(completedSteps == 3 ? palette.good.container : palette.primaryContainer, in: Capsule())
+                    .background(completedSteps >= (isBeginner ? 4 : totalSteps) ? palette.good.container : palette.primaryContainer, in: Capsule())
+            }
+
+            if isBeginner {
+                checklistRow(
+                    done: false,
+                    title: "Làm quen bảng chữ cái Kana",
+                    subtitle: "Hiragana & Katakana cơ bản cho người mới",
+                    actionTitle: "Học Kana",
+                    palette: palette
+                ) {
+                    vm.openKanaChart()
+                }
             }
 
             checklistRow(
                 done: vocabDone,
-                title: "Ôn từ vựng hôm nay",
+                title: "Ôn từ vựng \(levelLabel)",
                 subtitle: "\(p.reviewedToday)/\(max(1, p.dailyGoal)) thẻ",
                 actionTitle: "Ôn từ",
                 palette: palette
             ) {
                 Task { await vm.startTargetDailyReview() }
+            }
+
+            checklistRow(
+                done: kanjiDone,
+                title: "Ôn & tập viết Kanji \(levelLabel)",
+                subtitle: p.kanjiDue > 0 ? "Còn \(p.kanjiDue) chữ đến hạn · đã ôn \(p.kanjiReviewedToday)" : "Đã ôn \(p.kanjiReviewedToday) chữ hôm nay",
+                actionTitle: "Viết",
+                palette: palette
+            ) {
+                Task { await vm.openKanjiCourse(level: vm.activeTargetLevelOption.coreLevelFilter) }
             }
 
             checklistRow(

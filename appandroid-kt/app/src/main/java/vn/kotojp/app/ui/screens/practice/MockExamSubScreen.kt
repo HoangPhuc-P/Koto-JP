@@ -64,7 +64,7 @@ private fun sectionLabelVi(section: String): String = when (section.lowercase(Lo
     "moji_goi" -> "Chữ Hán & Từ vựng"
     "bunpou" -> "Ngữ pháp"
     "dokkai" -> "Đọc hiểu"
-    "choukai" -> "Nghe hiểu"
+    "choukai" -> "Nghe hiểu · TTS (聴解)"
     else -> section
 }
 

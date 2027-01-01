@@ -222,13 +222,7 @@ fn main() {
             register_fonts(cx);
 
             let (ev_tx, ev_rx) = mpsc::channel::<PlatformEvent>();
-            #[cfg(target_os = "windows")]
             let bridge = HostPlatformBridge::with_data_dir(ev_tx, ev_rx, data_dir_for_bridge);
-            #[cfg(target_os = "macos")]
-            let bridge = {
-                let _ = data_dir_for_bridge;
-                HostPlatformBridge::new(ev_tx, ev_rx)
-            };
             bridge.trigger_startup_cloud_sync(core.clone());
             let shutdown_handle = bridge.shutdown_handle();
             let shutdown_for_updater = shutdown_handle.clone();

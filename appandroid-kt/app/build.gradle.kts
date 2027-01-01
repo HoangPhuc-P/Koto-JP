@@ -64,11 +64,12 @@ android {
         applicationId = "vn.kotojp.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "4.3.0"
+        versionCode = 17
+        versionName = "4.4.0"
 
         buildConfigField("String", "GITHUB_REPO", "\"${escapeBuildConfigString(embeddedGithubRepo)}\"")
         buildConfigField("String", "UPDATE_PUBLIC_KEY", "\"${escapeBuildConfigString(embeddedUpdatePublicKey)}\"")
+        buildConfigField("boolean", "ENABLE_SELF_UPDATER", "true")
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -86,20 +87,6 @@ android {
                 enableV2Signing = true
                 enableV3Signing = true
             }
-        }
-    }
-
-    flavorDimensions += "distribution"
-
-    productFlavors {
-        create("play") {
-            dimension = "distribution"
-            buildConfigField("boolean", "ENABLE_SELF_UPDATER", "false")
-        }
-        create("sideload") {
-            dimension = "distribution"
-            buildConfigField("boolean", "ENABLE_SELF_UPDATER", "true")
-            proguardFile("src/sideload/proguard-rules.pro")
         }
     }
 
@@ -241,7 +228,7 @@ dependencies {
     implementation("androidx.camera:camera-view:$cameraxVersion")
     implementation("com.google.zxing:core:3.5.3")
 
-    "sideloadImplementation"("net.i2p.crypto:eddsa:0.3.0")
+    implementation("net.i2p.crypto:eddsa:0.3.0")
 
     // UniFFI Kotlin runtime dependency (JNA AAR)
     implementation("net.java.dev.jna:jna:5.15.0@aar")

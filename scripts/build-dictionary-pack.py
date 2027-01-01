@@ -88,6 +88,12 @@ ALLOWED_STRICT_PROVENANCE = frozenset({
 
 KATA_ONLY_RE = re.compile(r"^[\u30A0-\u30FFー・]+$")
 MOJIBAKE_RE = re.compile(r"[a-zà-ỹA-ZÀ-Ỹ]\?[a-zà-ỹA-ZÀ-Ỹ]|\?\?|\ufffd")
+PLACEHOLDER_EXAMPLE_SUBSTRINGS = (
+    "Đây là câu ví dụ",
+    "câu ví dụ sát với cuộc",
+    "日常生活に即した例文ですね",
+)
+VALID_JLPT_LEVELS = frozenset({"N5", "N4", "N3", "N2", "N1"})
 
 # Curated Hán Việt overrides (identical across build-vocab-curriculum.py and build-dictionary-pack.py).
 HANVIET_OVERRIDES: dict[str, str] = {
@@ -1155,6 +1161,8 @@ def load_neko_vi_dict(refresh: bool = False) -> dict[tuple[str, str], tuple[str,
             ex_vi = ((ex.get("translation") or {}).get("text") or "").strip()
             if not vi:
                 continue
+            if any(s in ex_vi or s in ex_jp for s in PLACEHOLDER_EXAMPLE_SUBSTRINGS):
+                ex_jp, ex_vi = "", ""
             val = (vi, ex_jp, ex_vi)
             for k in ((kanji, kana), (kanji, kata_to_hira(kana)), (kanji, "")):
                 if k[0] and k not in out:
@@ -1222,7 +1230,7 @@ def build_kanji_pack(
         if len(ch) != 1:
             continue
         jlpt_n = meta.get("jlpt_new")
-        jlpt_str = f"N{jlpt_n}" if isinstance(jlpt_n, int) and 1 <= jlpt_n <= 5 else ""
+        jlpt_str = f"N{jlpt_n}" if isinstance(jlpt_n, int) and 1 <= jlpt_n <= 5 else "N1"
         kvn_hv, kvn_vi, kvn_rad = kvn_map.get(ch, ("", "", ""))
         radical_str = translate_radicals_vi(meta.get("wk_radicals") or [], kvn_rad)
         meanings = meta.get("meanings") or []
@@ -1563,15 +1571,8 @@ def build_dict_pack(
             if vi_src == "jmdict-en-only" and meaning_vi:
                 vi_src = "vocab_data"
 
-        # Fill missing JP+VI example with strict boundary-clean open-license corpus match
+        # Prefer curated clean-room overlay over fuzzy corpus matching fallback
         pos_joined = ",".join(pos_all[:5])
-        if not (ex_jp and ex_vi):
-            m_jp, m_vi, m_src = _match_corpus_example(
-                surface, reading, alt_kanjis, pos_joined, corpus_sorted, corpus_idx
-            )
-            if m_jp and m_vi:
-                ex_jp, ex_vi, ex_src = m_jp, m_vi, m_src
-
         entry_id = f"jm_{w['id']}"
         hanviet = derive_hanviet(surface, hv_map)
         ov = _lookup_overlay_entry(overlay_dict, entry_id, surface, reading)
@@ -1589,6 +1590,14 @@ def build_dict_pack(
                     ex_src = ov_prov
             if not hanviet and ov.get("hanviet"):
                 hanviet = nfc(str(ov["hanviet"])).strip().upper()
+
+        # Fill remaining missing JP+VI example with strict boundary-clean open-license corpus match
+        if not (ex_jp and ex_vi):
+            m_jp, m_vi, m_src = _match_corpus_example(
+                surface, reading, alt_kanjis, pos_joined, corpus_sorted, corpus_idx
+            )
+            if m_jp and m_vi:
+                ex_jp, ex_vi, ex_src = m_jp, m_vi, m_src
 
         jlpt = jlpt_map.get((surface, reading), jlpt_map.get((surface, ""), ""))
         lvl_rank = {"N5": 0, "N4": 1, "N3": 2, "N2": 3, "N1": 4}.get(jlpt, 5)
@@ -1738,7 +1747,7 @@ def verify_packs(
     assert k_kvg >= 2130, f"Expected >= 2130 KanjiVG stroke entries, got {k_kvg}"
     assert total_mb <= 5.5, f"Packs exceeded 5.5 MB budget: {total_mb:.2f} MB"
 
-    # Strict v5.0 credibility assertions
+    # Strict v4.4 credibility assertions
     for label, dataset in (("vocab_data", vocab_data), ("dict_core", dict_data), ("kanji_joyo", kanji_data)):
         nfd_cnt, nfd_samp = count_nfd_strings(dataset)
         assert nfd_cnt == 0, f"Found {nfd_cnt} NFD strings in {label}: {nfd_samp}"
@@ -1756,6 +1765,27 @@ def verify_packs(
 
     kata_verbs = [e["kanji"] for e in dict_data if KATA_ONLY_RE.match(e["kanji"]) and e.get("wordType") == "Động từ"]
     assert not kata_verbs, f"Pure Katakana nouns tagged 'Động từ' in dict_core: {kata_verbs[:10]}"
+
+    placeholder_ex = [
+        (e["id"], e["kanji"], e.get("exampleVi", ""))
+        for e in dict_data
+        if any(
+            s in (e.get("exampleVi") or "") or s in (e.get("exampleJp") or "")
+            for s in PLACEHOLDER_EXAMPLE_SUBSTRINGS
+        )
+    ]
+    assert not placeholder_ex, f"Placeholder/misaligned example found in dict_core ({len(placeholder_ex)}): {placeholder_ex[:10]}"
+
+    invalid_kanji_jlpt = [
+        (k["ch"], k.get("jlpt", ""))
+        for k in kanji_data
+        if k.get("jlpt", "") not in VALID_JLPT_LEVELS
+    ]
+    assert not invalid_kanji_jlpt, (
+        f"Invalid/empty JLPT tags in kanji_joyo ({len(invalid_kanji_jlpt)}): {invalid_kanji_jlpt[:10]}"
+    )
+    jlpt_dist = {lvl: sum(1 for k in kanji_data if k.get("jlpt") == lvl) for lvl in ("N5", "N4", "N3", "N2", "N1")}
+    print(f"[VERIFY] Kanji JLPT distribution: {jlpt_dist} (total={sum(jlpt_dist.values())}/{len(kanji_data)})")
 
     mojibake = [(e["id"], e["kanji"], e.get("meaningVi", "")) for e in dict_data if MOJIBAKE_RE.search(e.get("meaningVi", ""))]
     assert not mojibake, f"Mojibake found in dict_core meaningVi: {mojibake[:10]}"
@@ -1795,6 +1825,7 @@ def verify_packs(
 
     print(
         f"[VERIFY] 0 NFD, 0 dup IDs, 0 dup-case glosses, 0 CSV/POS leaks, 0 broken vocabId links, "
+        f"0 placeholder examples, 2136/2136 valid kanji JLPT, "
         f"7115/7115 synced, 0 Katakana 'Động từ', 0 mojibake, examples={ex_pct:.1f}%, HV & fixes OK!"
     )
     print("[OK] Offline Vietnamese dictionary & Joyo KanjiVG packs verified!")

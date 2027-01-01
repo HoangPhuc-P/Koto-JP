@@ -167,7 +167,10 @@ pub fn extract_windows_zip_safe(
                 .by_index(idx)
                 .map_err(|e| format!("Lỗi đọc mục trong gói ZIP: {}", e))?;
 
-            let raw_name = entry.name().to_string();
+            let raw_name = entry
+                .name()
+                .map_err(|e| format!("Tên mục trong gói ZIP không hợp lệ: {}", e))?
+                .into_owned();
             if raw_name.starts_with('\\') || raw_name.starts_with('/') || raw_name.contains(':') {
                 return Err("Gói ZIP chứa đường dẫn không an toàn.".into());
             }

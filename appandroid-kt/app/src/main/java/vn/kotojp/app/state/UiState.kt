@@ -5,11 +5,14 @@ import uniffi.kotojp_core.DailyStat
 import uniffi.kotojp_core.DashboardStats
 import uniffi.kotojp_core.DeinflectionMatch
 import uniffi.kotojp_core.DictEntry
+import uniffi.kotojp_core.ExamHistoryRecord
 import uniffi.kotojp_core.ExamResult
 import uniffi.kotojp_core.ExamSession
 import uniffi.kotojp_core.GrammarEntry
 import uniffi.kotojp_core.KanaItem
+import uniffi.kotojp_core.KanjiCardEntry
 import uniffi.kotojp_core.LessonSummary
+import uniffi.kotojp_core.LevelProgressSummary
 import uniffi.kotojp_core.MaturityStats
 import uniffi.kotojp_core.ReadingPassageSummary
 import uniffi.kotojp_core.VocabEntry
@@ -60,11 +63,16 @@ data class UiState(
     val autoSpeakOnFlip: Boolean = true,
     val stats: DashboardStats? = null,
     val dailyPlan: DailyPlanStatus? = null,
+    val levelProgress: LevelProgressSummary? = null,
+    val allLevelProgress: List<LevelProgressSummary> = emptyList(),
     val lessons: List<LessonSummary> = emptyList(),
+    val kanjiEntries: List<KanjiCardEntry> = emptyList(),
+    val activeKanjiLevelFilter: String = "N5",
     val grammarEntries: List<GrammarEntry> = emptyList(),
     val masteredGrammarIds: Set<String> = emptySet(),
     val grammarDueCount: Int = 0,
     val readingPassages: List<ReadingPassageSummary> = emptyList(),
+    val examHistory: List<ExamHistoryRecord> = emptyList(),
     val kanaHiragana: List<KanaItem> = emptyList(),
     val kanaKatakana: List<KanaItem> = emptyList(),
     val customVocabCount: Int = 0,

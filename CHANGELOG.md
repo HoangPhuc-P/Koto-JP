@@ -9,6 +9,29 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 
 ---
 
+## [4.4.0] - 2027-01-01
+
+### Added
+- **GitHub-First Open-Source Licensing & `LICENSES/` Bundle:** Separated repository licensing cleanly — **MIT** for original source code (`LICENSE`) and **CC-BY-SA 4.0** for compiled offline data packs (`data/*.json.gz`). Bundled verbatim license texts in `LICENSES/` (`CC-BY-SA-4.0.txt`, `OFL-1.1.txt`, `Apache-2.0.txt`, `MPL-2.0.txt`, `BSD-3-Clause.txt`) and included them in Windows ZIP, Inno Setup installer, and macOS DMG packaging.
+- **Local VOICEVOX Neural TTS Engine (`http://127.0.0.1:50021`):** Replaced external TTS fallback with an opt-in loopback-only client for the free, open-source local **VOICEVOX** engine (speaker ID selector, quick ping, in-process WAV playback via `rodio`, zero network egress outside `127.0.0.1`).
+- **Kanji FSRS v5 (`kanji_srs`, `kanji_review_logs`) & `exam_history`:** Added SQLite tables, indexes, FSRS v5 scheduling, `best_stroke_score` high-water marks, and full LWW 2-way sync (`.kotojp`, `KOTOENC2:`, QR LAN Sync) for Kanji study and JLPT Mock Exam history — plus new **Kanji N5–N1** course sub-tab across Desktop (GPUI), Android (Compose), and iOS (SwiftUI).
+- **Level-Scoped Home, Daily Plan & JLPT N5 → N1 Mastery Map:** Added UniFFI APIs (`get_level_progress_summary`, `get_all_level_progress`, `get_daily_plan_status_for_level`, `get_due_kanji_cards`, `submit_kanji_review`, `list_kanji_by_level`, `get_exam_history`, `grade_jlpt_mock_exam`). Home now tracks progress scoped to the selected level (`N5`–`N1`) with a quick switcher, and Stats shows a 5-row × 5-pillar **Bản đồ làm chủ JLPT N5 → N1** plus recent mock exam history.
+- **Git-Based Package Manager Manifests:** Added **Scoop** (`packaging/scoop/kotojp.json`) and **Homebrew Cask** (`packaging/homebrew/kotojp.rb`) alongside **Winget** (`packaging/winget/*.yaml`), with automatic SHA-256 & version updates in `release.yml` and `scripts/bump-version.py`.
+
+### Changed & Fixed
+- **100% N5–N1 Offline Data Parity (4.31 MB combined vocab + dict + kanji, 0 placeholders):**
+  - `data/vocab_data.json.gz` (770.9 KB, 7,115 entries / 238 lessons): **100%** `exampleRomaji` (7,115/7,115), **238/238** bilingual `JP (VI)` lesson titles, pure-Vietnamese unified `note` format (0 `EN:`, 0 `HV:`, 119 boilerplate N3 notes rewritten clean-room, 6 upstream Tatoeba translations corrected, `n1_1759` placeholder fixed).
+  - `data/grammar_n5_n1.json.gz` (70.3 KB, 450 patterns): **450/450 (100.0%)** `blankPromptJp` cloze prompts (+55 added; N5: 80, N4: 85, N3: 105, N2: 100, N1: 80; all 450 IDs preserved byte-for-byte).
+  - `data/dict_core.json.gz` (2,715.8 KB, 23,000 entries): **0** placeholder/homophone-misaligned examples (`exampleJpVi`: `kotojp-cleanroom` 14,176 / `vocab_data` 7,118 / `meiiie/Tatoeba` 1,705 / `grammar_n5_n1` 1); strict `--verify` assertions enforced.
+  - `data/kanji_joyo.json.gz` (927.3 KB, 2,136 Jōyō Kanji): **2,136/2,136** valid JLPT tags (`N5`: 79, `N4`: 166, `N3`: 367, `N2`: 367, `N1`: 1,157; 0 untagged kanji).
+- **Transparent Listening & Strict Per-Level Mock Exams:** Renamed `choukai` section label to **`"Nghe hiểu · TTS (聴解)"`**, enforced strict per-level pools for `quick` (20 Qs) and `full` (40 Qs) across N5–N1, prioritized full-sentence `example_jp`, and persisted every graded mock exam to `exam_history`.
+- **Removed External TTS Scrape & Big Tech Store Infrastructure:** Removed `translate.google.com/translate_tts` and `prefetch_audio_pack` from `tts_win.rs` (zero third-party TTS requests). Consolidated Android to a **single GitHub APK** (removed `play`/`sideload` product flavors, `src/play/`, `src/sideload/`, `appandroid-kt/fastlane/`, promoted `net.i2p.crypto:eddsa` & `REQUEST_INSTALL_PACKAGES` to `main`). Removed `appios-swift/fastlane/` (unsigned `.ipa` for AltStore/SideStore/Xcode build).
+- **Security Hardening — 0 RustSec Vulnerabilities:** Upgraded `zip` (`2.6.1` → `9.10.1`, incl. `entry.name()` API migration in `updater/apply.rs`), `rusqlite` (`0.32.1` → `0.44.0`, `libsqlite3-sys` `0.41.0`), `curve25519-dalek` (`4.1.4`), `zbus` (`5.19.3` / `6.12.0`), `zgvariant` (`2.1.0`), and `zvariant` (`5.15.3`). Pinned all 54 GitHub Actions `uses:` references in `ci.yml`, `release.yml`, and `security.yml` to full 40-char commit SHAs; switched macOS CI/Release runners from `macos-latest` to `macos-15` with explicit timeouts.
+- **Modularized All 5 God Files:** Split `kotojp-core/src/db/backup.rs` → `backup/{mod,codec,merge}.rs`; `kotojp-ui/src/screens/courses.rs` → `courses/{mod,vocab,kanji,grammar,reading,kana}.rs`; `appandroid-kt/.../KotoJpViewModel.kt` (1,702 → 608 LOC) + `PracticeController`, `StudyContentController`, `SyncBackupController`, `UpdaterController`; `CoursesScreen.kt` → `courses/{CoursesScreen,VocabCourseTab,KanjiCourseTab,GrammarCourseTab,ReadingCourseTab,KanaCourseTab}.kt`; `appios-swift/Sources/Views/CoursesView.swift` → `Sources/Views/Courses/`.
+- **License Notice Fixes:** Corrected `third_party_licenses_text()` (`rodio` listed as `MIT OR Apache-2.0`, `hound` as `Apache-2.0`, added `gpui-component`, `rusqlite`, `ring`, `rustls`, `ed25519-dalek`, `tokio`, `CameraX`, `ZXing`, `net.i2p.crypto:eddsa`) and synced `privacy_policy_vi_text()` with local-only TTS / VOICEVOX (`127.0.0.1`).
+
+---
+
 ## [4.3.0] - 2026-12-29
 
 ### Added

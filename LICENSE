@@ -19,3 +19,24 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+## Scope & Data Licensing Notice
+
+The MIT License above applies to the original KotoJP source code (`kotojp-core`,
+`kotojp-ui`, `apppc-rs`, `appandroid-kt`, `appios-swift`, `scripts`, and
+`packaging`).
+
+- **Offline Data Packs (`data/*.json.gz`):** Distributed under the **Creative
+  Commons Attribution-ShareAlike 4.0 International License (CC-BY-SA 4.0)**
+  (https://creativecommons.org/licenses/by-sa/4.0/). These packs incorporate and
+  modify upstream open-license datasets (EDRDG JMdict & KANJIDIC2, Kanjium,
+  `orme-jp`, KanjiVG, Tatoeba, `meiiie/hoc-tieng-nhat`, `KanjiDictVN`, and
+  `elzup`) together with KotoJP-authored curriculum and clean-room content. See
+  `THIRD_PARTY_NOTICES.md` and `LICENSES/CC-BY-SA-4.0.txt`.
+- **Bundled Fonts (`kotojp-ui/assets/fonts/`):** Licensed under the **SIL Open
+  Font License 1.1 (OFL-1.1)**. See `LICENSES/OFL-1.1.txt`.
+- **Third-Party Library Licenses:** Verbatim license texts for bundled
+  third-party components are included in the `LICENSES/` directory and
+  summarized in `THIRD_PARTY_NOTICES.md`.

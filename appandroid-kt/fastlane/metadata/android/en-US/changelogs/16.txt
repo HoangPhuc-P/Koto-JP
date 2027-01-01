@@ -1,5 +1,0 @@
-KotoJP 4.3.0:
-- 23,000-word offline dictionary with 100% Vietnamese meanings and 100% JP-VI examples (clean-room MIT overlay, zero ambiguous-license sources).
-- Leaner APK/AAB (-1.05 MB unused asset removed; Ed25519 updater isolated to sideload flavor).
-- Upgraded KOTOENC2 encrypted backup (PBKDF2-HMAC-SHA256 600k + AES-256-GCM, reads KOTOENC1).
-- Fixed Mock Exam timeout bug, native handle lifecycle races, un-master FSRS preservation, and TLS/URL security hardening.

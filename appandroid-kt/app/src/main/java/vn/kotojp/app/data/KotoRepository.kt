@@ -6,15 +6,18 @@ import uniffi.kotojp_core.DailyPlanStatus
 import uniffi.kotojp_core.DailyStat
 import uniffi.kotojp_core.DashboardStats
 import uniffi.kotojp_core.DictEntry
+import uniffi.kotojp_core.ExamHistoryRecord
 import uniffi.kotojp_core.ExamQuestion
 import uniffi.kotojp_core.ExamResult
 import uniffi.kotojp_core.ExamSession
 import uniffi.kotojp_core.GrammarCardEntry
 import uniffi.kotojp_core.GrammarEntry
 import uniffi.kotojp_core.KanaItem
+import uniffi.kotojp_core.KanjiCardEntry
 import uniffi.kotojp_core.KanjiInfo
 import uniffi.kotojp_core.KotoJpCore
 import uniffi.kotojp_core.LessonSummary
+import uniffi.kotojp_core.LevelProgressSummary
 import uniffi.kotojp_core.MaturityStats
 import uniffi.kotojp_core.PlacementResult
 import uniffi.kotojp_core.QuickLookupResult
@@ -46,6 +49,9 @@ interface KotoRepository {
     ): QuickLookupResult = quickLookupFiltered(query, sourceFilter, lessonFilter, limit, offset)
     fun getDashboardStats(): DashboardStats
     fun getDailyPlanStatus(): DailyPlanStatus? = null
+    fun getDailyPlanStatusForLevel(jlptLevel: String): DailyPlanStatus? = getDailyPlanStatus()
+    fun getLevelProgressSummary(jlptLevel: String): LevelProgressSummary? = null
+    fun getAllLevelProgress(): List<LevelProgressSummary> = emptyList()
     fun getLessonSummaries(): List<LessonSummary>
     fun getDueCards(lessonFilter: Int, newLimit: Int, totalLimit: Int): List<VocabEntry>
     fun getDueCardsByLevel(
@@ -76,6 +82,14 @@ interface KotoRepository {
     fun setUserNote(vocabId: String, note: String)
     fun lookupKanjiBreakdown(text: String): List<KanjiInfo>
     fun findKanjiCompounds(kanjiCh: String, limit: Int): List<DictEntry>
+    fun getDueKanjiCards(jlptLevel: String, newLimit: Int, totalLimit: Int): List<KanjiCardEntry> = emptyList()
+    fun submitKanjiReview(
+        kanjiChar: String,
+        rating: ReviewRating,
+        strokeScore: Int,
+        durationMs: Long
+    ): KanjiCardEntry? = null
+    fun listKanjiByLevel(jlptLevel: String, limit: Int): List<KanjiCardEntry> = emptyList()
     fun grammarCount(): Int
     fun searchGrammar(query: String, levelFilter: String, limit: Int): List<GrammarEntry>
     fun toggleGrammarMastered(grammarId: String): Boolean = false
@@ -97,6 +111,13 @@ interface KotoRepository {
         questions: List<ExamQuestion>,
         selectedIndices: List<Int>
     ): ExamResult? = null
+    fun gradeJlptMockExam(
+        level: String,
+        preset: String,
+        questions: List<ExamQuestion>,
+        selectedIndices: List<Int>
+    ): ExamResult? = evaluateJlptMockExam(level, questions, selectedIndices)
+    fun getExamHistory(jlptLevel: String, limit: Int): List<ExamHistoryRecord> = emptyList()
     fun generatePlacementTest(): List<ExamQuestion> = emptyList()
     fun evaluatePlacementTest(
         questions: List<ExamQuestion>,
@@ -153,6 +174,12 @@ class CoreKotoRepository(private val lease: KotoCoreLease) : KotoRepository {
 
     override fun getDashboardStats(): DashboardStats = withCore { it.getDashboardStats() }
     override fun getDailyPlanStatus(): DailyPlanStatus = withCore { it.getDailyPlanStatus() }
+    override fun getDailyPlanStatusForLevel(jlptLevel: String): DailyPlanStatus =
+        withCore { it.getDailyPlanStatusForLevel(jlptLevel) }
+    override fun getLevelProgressSummary(jlptLevel: String): LevelProgressSummary =
+        withCore { it.getLevelProgressSummary(jlptLevel) }
+    override fun getAllLevelProgress(): List<LevelProgressSummary> =
+        withCore { it.getAllLevelProgress() }
     override fun getLessonSummaries(): List<LessonSummary> = withCore { it.getLessonSummaries() }
 
     override fun getDueCards(lessonFilter: Int, newLimit: Int, totalLimit: Int): List<VocabEntry> =
@@ -199,6 +226,16 @@ class CoreKotoRepository(private val lease: KotoCoreLease) : KotoRepository {
     override fun lookupKanjiBreakdown(text: String): List<KanjiInfo> = withCore { it.lookupKanjiBreakdown(text) }
     override fun findKanjiCompounds(kanjiCh: String, limit: Int): List<DictEntry> =
         withCore { it.findKanjiCompounds(kanjiCh, limit) }
+    override fun getDueKanjiCards(jlptLevel: String, newLimit: Int, totalLimit: Int): List<KanjiCardEntry> =
+        withCore { it.getDueKanjiCards(jlptLevel, newLimit, totalLimit) }
+    override fun submitKanjiReview(
+        kanjiChar: String,
+        rating: ReviewRating,
+        strokeScore: Int,
+        durationMs: Long
+    ): KanjiCardEntry = withCore { it.submitKanjiReview(kanjiChar, rating, strokeScore, durationMs) }
+    override fun listKanjiByLevel(jlptLevel: String, limit: Int): List<KanjiCardEntry> =
+        withCore { it.listKanjiByLevel(jlptLevel, limit) }
     override fun grammarCount(): Int = withCore { it.grammarCount() }
     override fun searchGrammar(query: String, levelFilter: String, limit: Int): List<GrammarEntry> =
         withCore { it.searchGrammar(query, levelFilter, limit) }
@@ -229,6 +266,14 @@ class CoreKotoRepository(private val lease: KotoCoreLease) : KotoRepository {
         questions: List<ExamQuestion>,
         selectedIndices: List<Int>
     ): ExamResult = withCore { it.evaluateJlptMockExam(level, questions, selectedIndices) }
+    override fun gradeJlptMockExam(
+        level: String,
+        preset: String,
+        questions: List<ExamQuestion>,
+        selectedIndices: List<Int>
+    ): ExamResult = withCore { it.gradeJlptMockExam(level, preset, questions, selectedIndices) }
+    override fun getExamHistory(jlptLevel: String, limit: Int): List<ExamHistoryRecord> =
+        withCore { it.getExamHistory(jlptLevel, limit) }
     override fun generatePlacementTest(): List<ExamQuestion> = withCore { it.generatePlacementTest() }
     override fun evaluatePlacementTest(
         questions: List<ExamQuestion>,

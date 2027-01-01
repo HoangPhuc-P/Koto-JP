@@ -1,5 +1,0 @@
-KotoJP 4.1.0:
-• Cleaned data packs: 7,115 words across 237 thematic lessons with normalized Han Viet.
-• Target JLPT onboarding (Beginner / N5–N1) & level filters across Search and Practice.
-• New Hiragana/Katakana chart with mini-quiz, Grammar mastery toggle & Grammar quiz.
-• Custom reminder time picker, Cloud folder auto-backup, and Anki TSV export.

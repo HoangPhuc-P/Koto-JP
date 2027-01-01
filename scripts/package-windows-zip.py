@@ -32,8 +32,8 @@ copies or substantial portions of the Software.
 def default_version() -> str:
     cfg = REPO_ROOT / "release.config.json"
     if cfg.is_file():
-        return str(json.loads(cfg.read_text(encoding="utf-8")).get("version", "4.3.0"))
-    return "4.3.0"
+        return str(json.loads(cfg.read_text(encoding="utf-8")).get("version", "4.4.0"))
+    return "4.4.0"
 
 
 def build_quick_guide(version: str) -> str:
@@ -66,10 +66,10 @@ def build_quick_guide(version: str) -> str:
                 + 50 bai doc hieu Dokkai (112 cau hoi, Furigana & dich nghia)
                 + Bang chu cai (Hiragana/Katakana) + bo "Tu cua toi".
    - Thong ke:  Bieu do 30 ngay, Du bao 14 ngay, Muc do thanh thao, Tu hay quen,
-                Am thanh rodio + OneCore + bo dem offline 100 MB,
+                Am thanh Windows OneCore/SAPI + tuy chon VOICEVOX noi bo (127.0.0.1:50021),
                 Dong bo nhanh QR Code (Wi-Fi noi bo, ma hoa an toan),
                 Dong bo 2 chieu Cloud (OneDrive/Google Drive/iCloud, .kotojp.enc),
-                Xuat the sang Anki (.tsv), Giay phep & Quyen rieng tu, Cap nhat.
+                Xuat the sang Anki (.tsv), Giay phep (LICENSES/) & Quyen rieng tu, Cap nhat.
 
 3. DONG BO NHANH WI-FI (QR CODE), ANKI TSV & DONG BO 2 CHIEU CLOUD
    - Tai tab Thong ke -> "Dong bo nhanh (QR Code)" -> Tao ma QR tren may tinh,
@@ -121,6 +121,11 @@ def package_windows_zip(*, exe_path: Path, out_zip: Path, version: str) -> list[
                 write_bytes(zf, "KotoJP/LICENSE.txt", MIT_FALLBACK_LICENSE.encode("utf-8"))
             if notices_src.is_file():
                 write_bytes(zf, "KotoJP/THIRD_PARTY_NOTICES.txt", notices_src.read_bytes())
+            licenses_dir = REPO_ROOT / "LICENSES"
+            if licenses_dir.is_dir():
+                for lic_file in sorted(licenses_dir.iterdir()):
+                    if lic_file.is_file():
+                        write_bytes(zf, f"KotoJP/LICENSES/{lic_file.name}", lic_file.read_bytes())
 
         with zipfile.ZipFile(tmp_zip, mode="r") as zf:
             bad = zf.testzip()
@@ -148,6 +153,15 @@ def cmd_self_test() -> int:
         assert "KotoJP/KotoJP.exe" in entries
         assert "KotoJP/HuongDanSuDung.txt" in entries
         assert "KotoJP/LICENSE.txt" in entries
+        assert "KotoJP/THIRD_PARTY_NOTICES.txt" in entries
+        for lic_name in [
+            "CC-BY-SA-4.0.txt",
+            "OFL-1.1.txt",
+            "Apache-2.0.txt",
+            "MPL-2.0.txt",
+            "BSD-3-Clause.txt",
+        ]:
+            assert f"KotoJP/LICENSES/{lic_name}" in entries, f"Missing LICENSES/{lic_name}"
         assert "KotoJP/open-lan-sync-firewall.ps1" not in entries
         print(f"[PASS] package-windows-zip self-test OK ({len(entries)} entries)")
     return 0
