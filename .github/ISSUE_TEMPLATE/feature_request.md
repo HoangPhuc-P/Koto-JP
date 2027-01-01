@@ -1,15 +1,15 @@
 ---
-name: Feature Request
-about: Suggest an enhancement or new study feature for KotoJP
-title: "[Feature]: "
+name: Đề xuất tính năng mới
+about: Gợi ý cải tiến hoặc tính năng học tập mới cho KotoJP
+title: "[Đề xuất]: "
 labels: ["enhancement"]
 ---
 
-## Problem / Motivation
-What study workflow or gap would this feature solve?
+## Vấn đề / Nhu cầu học tập
+Tính năng này sẽ giúp giải quyết khó khăn nào khi học tiếng Nhật?
 
-## Proposed Solution
-Describe how it should behave across Desktop and/or Android while staying 100% offline.
+## Giải pháp đề xuất
+Mô tả cách tính năng hoạt động trên Windows / macOS / Android / iOS, đồng thời đảm bảo ứng dụng vẫn **100% offline** và **đồng đều N5–N1**.
 
-## Alternatives Considered
-Any alternative approaches or workarounds.
+## Các phương án khác đã cân nhắc
+Nếu có cách tiếp cận khác, vui lòng ghi chú tại đây.

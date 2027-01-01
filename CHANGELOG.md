@@ -1,36 +1,38 @@
-# Changelog
+# Lịch sử cập nhật (Changelog)
 
-All notable changes to **KotoJP** are documented in this file.
-Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
+Mọi thay đổi đáng chú ý của **KotoJP** đều được ghi lại tại đây.
+Định dạng tuân theo [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) và [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [Chưa phát hành]
 
 ---
 
 ## [4.4.0] - 2027-01-01
 
-### Added
-- **GitHub-First Open-Source Licensing & `LICENSES/` Bundle:** Separated repository licensing cleanly — **MIT** for original source code (`LICENSE`) and **CC-BY-SA 4.0** for compiled offline data packs (`data/*.json.gz`). Bundled verbatim license texts in `LICENSES/` (`CC-BY-SA-4.0.txt`, `OFL-1.1.txt`, `Apache-2.0.txt`, `MPL-2.0.txt`, `BSD-3-Clause.txt`) and included them in Windows ZIP, Inno Setup installer, and macOS DMG packaging.
-- **Local VOICEVOX Neural TTS Engine (`http://127.0.0.1:50021`):** Replaced external TTS fallback with an opt-in loopback-only client for the free, open-source local **VOICEVOX** engine (speaker ID selector, quick ping, in-process WAV playback via `rodio`, zero network egress outside `127.0.0.1`).
-- **Kanji FSRS v5 (`kanji_srs`, `kanji_review_logs`) & `exam_history`:** Added SQLite tables, indexes, FSRS v5 scheduling, `best_stroke_score` high-water marks, and full LWW 2-way sync (`.kotojp`, `KOTOENC2:`, QR LAN Sync) for Kanji study and JLPT Mock Exam history — plus new **Kanji N5–N1** course sub-tab across Desktop (GPUI), Android (Compose), and iOS (SwiftUI).
-- **Level-Scoped Home, Daily Plan & JLPT N5 → N1 Mastery Map:** Added UniFFI APIs (`get_level_progress_summary`, `get_all_level_progress`, `get_daily_plan_status_for_level`, `get_due_kanji_cards`, `submit_kanji_review`, `list_kanji_by_level`, `get_exam_history`, `grade_jlpt_mock_exam`). Home now tracks progress scoped to the selected level (`N5`–`N1`) with a quick switcher, and Stats shows a 5-row × 5-pillar **Bản đồ làm chủ JLPT N5 → N1** plus recent mock exam history.
-- **Git-Based Package Manager Manifests:** Added **Scoop** (`packaging/scoop/kotojp.json`) and **Homebrew Cask** (`packaging/homebrew/kotojp.rb`) alongside **Winget** (`packaging/winget/*.yaml`), with automatic SHA-256 & version updates in `release.yml` and `scripts/bump-version.py`.
+### Tính năng mới
+- **Tách bạch giấy phép mã nguồn mở & bộ `LICENSES/`:** Tách rõ giấy phép của repo — **MIT** cho mã nguồn gốc (`LICENSE`) và **CC-BY-SA 4.0** cho toàn bộ gói dữ liệu offline (`data/*.json.gz`). Bổ sung đầy đủ 5 toàn văn giấy phép trong `LICENSES/` (`CC-BY-SA-4.0.txt`, `OFL-1.1.txt`, `Apache-2.0.txt`, `MPL-2.0.txt`, `BSD-3-Clause.txt`) và đóng gói kèm trong Windows ZIP, bộ cài Inno Setup và macOS DMG.
+- **Tích hợp VOICEVOX nội bộ (`http://127.0.0.1:50021`):** Thay thế hoàn toàn cơ chế gọi TTS bên ngoài bằng kết nối tùy chọn chỉ trên máy cục bộ (`127.0.0.1`) tới **VOICEVOX Engine** mã nguồn mở miễn phí (chọn ID giọng đọc, kiểm tra kết nối nhanh, phát WAV trực tiếp qua `rodio`, không gửi dữ liệu ra internet).
+- **Ôn Kanji FSRS v5 (`kanji_srs`, `kanji_review_logs`) & Lịch sử Thi thử (`exam_history`):** Thêm các bảng SQLite, chỉ mục, lịch ôn FSRS v5, lưu điểm nét vẽ cao nhất (`best_stroke_score`) và đồng bộ 2 chiều LWW (`.kotojp`, `KOTOENC2:`, QR LAN) cho Kanji và lịch sử thi thử — đồng thời bổ sung mục **Kanji N5–N1** trong màn hình **Khóa học** trên cả Desktop (GPUI), Android (Compose) và iOS (SwiftUI).
+- **Màn hình Hôm nay theo đúng cấp mục tiêu & Bản đồ làm chủ JLPT N5 → N1:** Thêm các API UniFFI (`get_level_progress_summary`, `get_all_level_progress`, `get_daily_plan_status_for_level`, `get_due_kanji_cards`, `submit_kanji_review`, `list_kanji_by_level`, `get_exam_history`, `grade_jlpt_mock_exam`). Màn hình **Hôm nay** hiển thị tiến độ riêng cho từng cấp (`N5`–`N1`) kèm nút chuyển nhanh; **Thống kê** hiển thị **Bản đồ làm chủ JLPT N5 → N1** (5 hàng × 5 trụ cột) cùng lịch sử thi thử gần đây.
+- **Manifest cài đặt qua trình quản lý gói Git:** Bổ sung **Scoop** (`packaging/scoop/kotojp.json`) và **Homebrew Cask** (`packaging/homebrew/kotojp.rb`) bên cạnh **Winget** (`packaging/winget/*.yaml`), tự động cập nhật mã băm SHA-256 và số phiên bản trong `release.yml` và `scripts/bump-version.py`.
 
-### Changed & Fixed
-- **100% N5–N1 Offline Data Parity (4.31 MB combined vocab + dict + kanji, 0 placeholders):**
-  - `data/vocab_data.json.gz` (770.9 KB, 7,115 entries / 238 lessons): **100%** `exampleRomaji` (7,115/7,115), **238/238** bilingual `JP (VI)` lesson titles, pure-Vietnamese unified `note` format (0 `EN:`, 0 `HV:`, 119 boilerplate N3 notes rewritten clean-room, 6 upstream Tatoeba translations corrected, `n1_1759` placeholder fixed).
-  - `data/grammar_n5_n1.json.gz` (70.3 KB, 450 patterns): **450/450 (100.0%)** `blankPromptJp` cloze prompts (+55 added; N5: 80, N4: 85, N3: 105, N2: 100, N1: 80; all 450 IDs preserved byte-for-byte).
-  - `data/dict_core.json.gz` (2,715.8 KB, 23,000 entries): **0** placeholder/homophone-misaligned examples (`exampleJpVi`: `kotojp-cleanroom` 14,176 / `vocab_data` 7,118 / `meiiie/Tatoeba` 1,705 / `grammar_n5_n1` 1); strict `--verify` assertions enforced.
-  - `data/kanji_joyo.json.gz` (927.3 KB, 2,136 Jōyō Kanji): **2,136/2,136** valid JLPT tags (`N5`: 79, `N4`: 166, `N3`: 367, `N2`: 367, `N1`: 1,157; 0 untagged kanji).
-- **Transparent Listening & Strict Per-Level Mock Exams:** Renamed `choukai` section label to **`"Nghe hiểu · TTS (聴解)"`**, enforced strict per-level pools for `quick` (20 Qs) and `full` (40 Qs) across N5–N1, prioritized full-sentence `example_jp`, and persisted every graded mock exam to `exam_history`.
-- **Removed External TTS Scrape & Big Tech Store Infrastructure:** Removed `translate.google.com/translate_tts` and `prefetch_audio_pack` from `tts_win.rs` (zero third-party TTS requests). Consolidated Android to a **single GitHub APK** (removed `play`/`sideload` product flavors, `src/play/`, `src/sideload/`, `appandroid-kt/fastlane/`, promoted `net.i2p.crypto:eddsa` & `REQUEST_INSTALL_PACKAGES` to `main`). Removed `appios-swift/fastlane/` (unsigned `.ipa` for AltStore/SideStore/Xcode build).
-- **Security Hardening — 0 RustSec Vulnerabilities:** Upgraded `zip` (`2.6.1` → `9.10.1`, incl. `entry.name()` API migration in `updater/apply.rs`), `rusqlite` (`0.32.1` → `0.44.0`, `libsqlite3-sys` `0.41.0`), `curve25519-dalek` (`4.1.4`), `zbus` (`5.19.3` / `6.12.0`), `zgvariant` (`2.1.0`), and `zvariant` (`5.15.3`). Pinned all 54 GitHub Actions `uses:` references in `ci.yml`, `release.yml`, and `security.yml` to full 40-char commit SHAs; switched macOS CI/Release runners from `macos-latest` to `macos-15` with explicit timeouts.
-- **Modularized All 5 God Files:** Split `kotojp-core/src/db/backup.rs` → `backup/{mod,codec,merge}.rs`; `kotojp-ui/src/screens/courses.rs` → `courses/{mod,vocab,kanji,grammar,reading,kana}.rs`; `appandroid-kt/.../KotoJpViewModel.kt` (1,702 → 608 LOC) + `PracticeController`, `StudyContentController`, `SyncBackupController`, `UpdaterController`; `CoursesScreen.kt` → `courses/{CoursesScreen,VocabCourseTab,KanjiCourseTab,GrammarCourseTab,ReadingCourseTab,KanaCourseTab}.kt`; `appios-swift/Sources/Views/CoursesView.swift` → `Sources/Views/Courses/`.
-- **License Notice Fixes:** Corrected `third_party_licenses_text()` (`rodio` listed as `MIT OR Apache-2.0`, `hound` as `Apache-2.0`, added `gpui-component`, `rusqlite`, `ring`, `rustls`, `ed25519-dalek`, `tokio`, `CameraX`, `ZXing`, `net.i2p.crypto:eddsa`) and synced `privacy_policy_vi_text()` with local-only TTS / VOICEVOX (`127.0.0.1`).
+### Cải tiến & Sửa lỗi
+- **Đồng đều dữ liệu N5–N1 100% (tổng 3 gói lõi `4,31 MB`, 0 dòng mẫu rỗng):**
+  - `data/vocab_data.json.gz` (770,9 KB, 7.115 từ / 238 bài học): **100%** `exampleRomaji` (7.115/7.115), **238/238** tiêu đề bài học song ngữ Nhật–Việt, ghi chú thuần Việt thống nhất (0 `EN:`, 0 `HV:`, viết lại sạch 119 ghi chú N3 trùng lặp, sửa 6 bản dịch Tatoeba nguồn, sửa dòng mẫu `n1_1759`).
+  - `data/grammar_n5_n1.json.gz` (70,3 KB, 450 mẫu ngữ pháp): **450/450 (100,0%)** `blankPromptJp` (+55 câu mới; N5: 80, N4: 85, N3: 105, N2: 100, N1: 80; giữ nguyên byte-for-byte toàn bộ 450 ID).
+  - `data/dict_core.json.gz` (2.715,8 KB, 23.000 mục từ): **0** câu ví dụ mẫu/lệch đồng âm (`exampleJpVi`: `kotojp-cleanroom` 14.176 / `vocab_data` 7.118 / `meiiie/Tatoeba` 1.705 / `grammar_n5_n1` 1); kiểm tra nghiêm ngặt bằng `--verify`.
+  - `data/kanji_joyo.json.gz` (927,3 KB, 2.136 chữ Kanji Jōyō): **2.136/2.136** có nhãn JLPT hợp lệ (`N5`: 79, `N4`: 166, `N3`: 367, `N2`: 367, `N1`: 1.157; không còn chữ thiếu nhãn).
+- **Thi thử theo đúng cấp độ & nhãn nghe hiểu minh bạch:** Đổi nhãn phần nghe thành **`"Nghe hiểu · TTS (聴解)"`**, tách kho câu hỏi riêng cho từng cấp N5–N1 ở chế độ `quick` (20 câu) và `full` (40 câu), ưu tiên câu ví dụ đầy đủ `example_jp` và tự động lưu mọi bài thi vào `exam_history`.
+- **Gỡ bỏ TTS bên thứ ba & hạ tầng kho ứng dụng thương mại:** Xóa `translate.google.com/translate_tts` và `prefetch_audio_pack` khỏi `tts_win.rs` (không còn gọi TTS ra ngoài). Gộp Android thành **1 APK GitHub duy nhất** (xóa flavor `play`/`sideload`, `src/play/`, `src/sideload/`, `appandroid-kt/fastlane/`, đưa `net.i2p.crypto:eddsa` và `REQUEST_INSTALL_PACKAGES` vào `main`). Xóa `appios-swift/fastlane/` (xuất `.ipa` chưa ký cho AltStore/SideStore/Xcode).
+- **Tăng cường bảo mật — 0 lỗ hổng RustSec:** Nâng cấp `zip` (`2.6.1` → `9.10.1`, cập nhật API `entry.name()` trong `updater/apply.rs`), `rusqlite` (`0.32.1` → `0.44.0`, `libsqlite3-sys` `0.41.0`), `curve25519-dalek` (`4.1.4`), `zbus` (`5.19.3` / `6.12.0`), `zgvariant` (`2.1.0`), `zvariant` (`5.15.3`). Ghim toàn bộ 54 tham chiếu GitHub Actions `uses:` trong `ci.yml`, `release.yml`, `security.yml` về commit SHA 40 ký tự; chuyển runner macOS từ `macos-latest` sang `macos-15` có giới hạn timeout rõ ràng.
+- **Chia nhỏ 5 tệp mã nguồn lớn:** Tách `kotojp-core/src/db/backup.rs` → `backup/{mod,codec,merge}.rs`; `kotojp-ui/src/screens/courses.rs` → `courses/{mod,vocab,kanji,grammar,reading,kana}.rs`; `appandroid-kt/.../KotoJpViewModel.kt` (1.702 → 608 dòng) + `PracticeController`, `StudyContentController`, `SyncBackupController`, `UpdaterController`; `CoursesScreen.kt` → `courses/{CoursesScreen,VocabCourseTab,KanjiCourseTab,GrammarCourseTab,ReadingCourseTab,KanaCourseTab}.kt`; `appios-swift/Sources/Views/CoursesView.swift` → `Sources/Views/Courses/`.
+- **Cập nhật thông báo giấy phép & quyền riêng tư:** Sửa `third_party_licenses_text()` (ghi đúng `rodio` là `MIT OR Apache-2.0`, `hound` là `Apache-2.0`, bổ sung `gpui-component`, `rusqlite`, `ring`, `rustls`, `ed25519-dalek`, `tokio`, `CameraX`, `ZXing`, `net.i2p.crypto:eddsa`) và đồng bộ `privacy_policy_vi_text()` với TTS cục bộ / VOICEVOX (`127.0.0.1`).
 
 ---
+
+> *Các phiên bản trước v4.4.0 được giữ nguyên bản ghi lịch sử phát hành gốc.*
 
 ## [4.3.0] - 2026-12-29
 

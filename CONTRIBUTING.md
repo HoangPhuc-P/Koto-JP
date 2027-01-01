@@ -1,23 +1,27 @@
-# Contributing to KotoJP
+# Hướng dẫn đóng góp cho KotoJP
 
-Thank you for your interest in contributing to **KotoJP**!
-
----
-
-## Development Environment
-
-1. **Rust:** Install via [rustup.rs](https://rustup.rs/) (includes `cargo`, `rustfmt`, `clippy`).
-2. **Android (optional if editing `appandroid-kt/`):**
-   - Install JDK 21 and Android SDK (API 35, Build Tools 36.0.0) + NDK.
-   - Create `appandroid-kt/local.properties` with `sdk.dir=...` (never commit this file).
-   - Use `cargo-ndk` + `uniffi-bindgen` when updating FFI interfaces between `kotojp-core` and Kotlin.
-3. **Python (optional if updating icons/datasets):** Python 3.10+ with `Pillow`.
+Cảm ơn bạn đã quan tâm và đóng góp cho **KotoJP** — ứng dụng học tiếng Nhật JLPT N5–N1 mã nguồn mở miễn phí dành cho người Việt!
 
 ---
 
-## Coding Standards & Quality Gates
+## Môi trường phát triển
 
-Before opening a Pull Request, please run the checks relevant to the areas you changed:
+1. **Rust (bắt buộc cho lõi & Desktop):** Cài qua [rustup.rs](https://rustup.rs/) (bao gồm `cargo`, `rustfmt`, `clippy`).
+2. **Android (khi sửa `appandroid-kt/`):**
+   - Cài **JDK 21**, Android SDK (`compileSdk 35`, Build Tools `36.0.0`) và Android NDK.
+   - Tạo `appandroid-kt/local.properties` với `sdk.dir=...` (không bao giờ commit tệp này).
+   - Dùng `cargo-ndk` + `uniffi-bindgen` khi thay đổi giao diện FFI giữa `kotojp-core` và Kotlin.
+3. **macOS / iOS (khi sửa `appios-swift/` hoặc đóng gói `.dmg`):**
+   - Xcode Command Line Tools (`sips`, `iconutil`, `hdiutil`) và `xcodegen` (tạo dự án `KotoJP.xcodeproj`).
+   - Chạy `./scripts/build-xcframework.sh` trong `appios-swift/` khi cập nhật binding Swift.
+4. **Python 3.10+ (khi sửa icon, gói dữ liệu hoặc script phát hành):**
+   - Cài `pip install -r scripts/requirements-dev.txt` để kiểm tra YAML và ký manifest.
+
+---
+
+## Tiêu chuẩn mã nguồn & Kiểm tra trước khi gửi PR
+
+Trước khi mở Pull Request, vui lòng chạy các lệnh kiểm tra tương ứng với phần bạn đã chỉnh sửa:
 
 ### Rust Workspace (`kotojp-core/`, `kotojp-ui/`, `apppc-rs/`)
 ```bash
@@ -27,27 +31,34 @@ cargo test --workspace
 ```
 
 ### Android (`appandroid-kt/`)
-```bash
-./gradlew testDebugUnitTest lintDebug
+```powershell
+.\gradlew.bat testDebugUnitTest lintDebug assembleDebug --console=plain -q --warning-mode=summary
 ```
 
-### Design Tokens, Icons & Dictionary Packs (`shared-design/`, `data/`)
-- Update `shared-design/tokens.json`, `shared-design/app-icon.svg`, or `shared-design/icons/` first rather than hardcoding colors or icons in platform code.
-- Re-run `python shared-design/generate_icons.py` (works with pure Python stdlib even without Pillow) to synchronize all **32** UI icons, `shared-design/icons/app-icon.png`, Windows `apppc-rs/icons/icon.ico`, and Android mipmaps/drawables.
-- Re-run `python scripts/build-dictionary-pack.py --verify` after any changes to `data/dict_core.json.gz` or `data/kanji_joyo.json.gz`.
+### Biểu tượng thiết kế & Gói dữ liệu (`shared-design/`, `data/`)
+- Luôn chỉnh sửa `shared-design/tokens.json`, `shared-design/app-icon.svg`, hoặc `shared-design/icons/` trước thay vì gắn cứng màu sắc/icon trong mã nền tảng.
+- Chạy `python shared-design/generate_icons.py` (chạy được bằng thư viện chuẩn Python ngay cả khi không có Pillow) để đồng bộ đủ **32** icon giao diện, `shared-design/icons/app-icon.png`, `apppc-rs/icons/icon.ico` và Android mipmaps/drawables.
+- Kiểm chứng gói dữ liệu sau mọi thay đổi nội dung bài học:
+  ```bash
+  python scripts/build-vocab-curriculum.py --verify
+  python scripts/build-grammar-pack.py --verify
+  python scripts/build-reading-pack.py --verify
+  python scripts/build-dictionary-pack.py --verify
+  ```
 
 ---
 
-## Security & Privacy Rules for PRs
+## Quy tắc bảo mật & bản quyền cho Pull Request
 
-- **Never commit** `.jks`, `.keystore`, `.pfx`, `.p12`, `keystore.properties`, `local.properties`, or personal `kotojp.db` / `user_progress.json` files.
-- **Never commit** copyrighted textbook scans, raw PDFs, or proprietary third-party datasets without explicit license compatibility (see `THIRD_PARTY_NOTICES.md`).
-- Keep the app **100% offline**: do not introduce telemetry, analytics SDKs, or external API dependencies.
+- **Không bao giờ commit** `.jks`, `.keystore`, `.pfx`, `.p12`, `.update-signing.key`, `keystore.properties`, `local.properties`, hoặc tệp cơ sở dữ liệu cá nhân (`kotojp.db`, `user_progress.json`).
+- **Không bao giờ commit** bản scan giáo trình có bản quyền, PDF thô, hoặc dữ liệu bên thứ ba không tương thích giấy phép (xem [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+- Giữ ứng dụng **100% offline & miễn phí**: không thêm SDK theo dõi, quảng cáo, hoặc dịch vụ API bên ngoài bắt buộc.
+- Đảm bảo **tương đồng trải nghiệm giữa N5–N1** khi thêm tính năng hoặc dữ liệu học tập mới.
 
 ---
 
-## Pull Request Process
+## Quy trình gửi Pull Request
 
-1. Fork the repository and create a branch from `main` (e.g., `feat/kanji-filter` or `fix/fsrs-interval`).
-2. Keep commits focused and descriptive.
-3. Fill out `.github/PULL_REQUEST_TEMPLATE.md` with test evidence.
+1. Fork repo và tạo nhánh mới từ `main` (ví dụ: `feat/kanji-filter` hoặc `fix/fsrs-interval`).
+2. Giữ các commit gọn gàng, mô tả rõ mục đích.
+3. Điền đầy đủ mẫu `.github/PULL_REQUEST_TEMPLATE.md` kèm kết quả kiểm tra thực tế.

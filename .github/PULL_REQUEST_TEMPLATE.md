@@ -1,16 +1,17 @@
-## Summary
-Briefly describe the changes and motivation.
+## Tóm tắt thay đổi
+Mô tả ngắn gọn những gì bạn đã thay đổi và lý do.
 
-## Affected Modules
+## Các mô-đun bị ảnh hưởng
 - [ ] `kotojp-core`
 - [ ] `kotojp-ui`
 - [ ] `apppc-rs`
 - [ ] `appandroid-kt`
-- [ ] `shared-design` / `scripts` / `docs`
+- [ ] `appios-swift`
+- [ ] `data` / `shared-design` / `scripts` / `docs`
 
-## Verification Checklist
-- [ ] `cargo fmt --check` passes
-- [ ] `cargo clippy --all-targets -- -D warnings` passes
-- [ ] `cargo test` passes
-- [ ] Android `./gradlew testDebugUnitTest` passes (if Android touched)
-- [ ] No keystores, credentials, personal databases, or copyrighted assets committed
+## Danh sách kiểm tra
+- [ ] `cargo fmt --all --check` đạt
+- [ ] `cargo clippy --workspace --all-targets -- -D warnings` đạt
+- [ ] `cargo test --workspace` đạt
+- [ ] Android `.\gradlew.bat testDebugUnitTest lintDebug` đạt (nếu có sửa Android)
+- [ ] Không commit keystore, thông tin mật, cơ sở dữ liệu cá nhân hay nội dung có bản quyền không tương thích

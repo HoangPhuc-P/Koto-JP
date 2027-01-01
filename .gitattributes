@@ -15,3 +15,7 @@
 *.so binary
 *.dll binary
 *.jar binary
+
+# Exclude offline build/data/icon scripts from GitHub repository language stats
+scripts/*.py linguist-vendored
+shared-design/*.py linguist-vendored

@@ -1,30 +1,31 @@
 ---
-name: Bug Report
-about: Report a bug in KotoJP (Core, Desktop, or Android)
-title: "[Bug]: "
+name: Báo lỗi
+about: Báo cáo lỗi trong KotoJP (Windows, macOS, Android, iOS hoặc lõi Rust)
+title: "[Lỗi]: "
 labels: ["bug"]
 ---
 
-## Describe the Bug
-A clear and concise description of what went wrong.
+## Mô tả lỗi
+Mô tả ngắn gọn và rõ ràng lỗi bạn gặp phải.
 
-## Component
-- [ ] `kotojp-core` (Rust core / FSRS v5 / Search / Quiz / Backup)
-- [ ] `kotojp-ui` (Pure Rust GPUI 0.3 Zen-Clean UI)
-- [ ] `apppc-rs` (Windows GPUI 0.3 + Direct3D 11 Desktop)
+## Thành phần bị ảnh hưởng
+- [ ] `kotojp-core` (Lõi Rust / FSRS v5 / Tìm kiếm / Trắc nghiệm / Sao lưu)
+- [ ] `kotojp-ui` (Giao diện desktop thuần Rust GPUI 0.3)
+- [ ] `apppc-rs` (Windows / macOS Desktop)
 - [ ] `appandroid-kt` (Android Jetpack Compose M3)
-- [ ] `shared-design` / `scripts`
+- [ ] `appios-swift` (iOS SwiftUI)
+- [ ] `data` / `scripts` / `shared-design`
 
-## Steps to Reproduce
+## Các bước tái hiện lỗi
 1. ...
 2. ...
 
-## Expected Behavior
-What you expected to happen.
+## Kết quả mong đợi
+Bạn mong đợi ứng dụng hoạt động như thế nào?
 
-## Environment
-- OS / Device: (e.g. Windows 11 24H2 / Android 14 Pixel 7)
-- App Version: (e.g. v3.0.0)
-- Logs / `--self-test` output (if applicable):
+## Môi trường sử dụng
+- Hệ điều hành / Thiết bị: (ví dụ: Windows 11 24H2 / Android 14 Pixel 7 / iOS 18)
+- Phiên bản KotoJP: (ví dụ: v4.4.0)
+- Log hoặc kết quả `--self-test` (nếu có):
 ```text
 ```

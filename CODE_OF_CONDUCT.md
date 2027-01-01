@@ -1,66 +1,29 @@
-# Contributor Covenant Code of Conduct
+# Quy tắc ứng xử cộng đồng (Code of Conduct)
 
-## Our Pledge
+## Cam kết của chúng tôi
 
-We as members, contributors, and leaders pledge to make participation in our
-community a harassment-free experience for everyone, regardless of age, body
-size, visible or invisible disability, ethnicity, sex characteristics, gender
-identity and expression, level of experience, education, socio-economic status,
-nationality, personal appearance, race, caste, color, religion, or sexual
-identity and orientation.
+Với tư cách là thành viên, người đóng góp và người duy trì dự án **KotoJP**, chúng tôi cam kết xây dựng một cộng đồng cởi mở, thân thiện và không có hành vi quấy rối cho tất cả mọi người — không phân biệt tuổi tác, ngoại hình, khuyết tật, dân tộc, giới tính, trình độ học vấn, hoàn cảnh kinh tế xã hội, quốc tịch, tôn giáo hay định hướng cá nhân.
 
-We pledge to act and interact in ways that contribute to an open, welcoming,
-diverse, inclusive, and healthy community.
+## Tiêu chuẩn hành vi
 
-## Our Standards
+Những hành vi được khuyến khích trong cộng đồng:
+- Thể hiện sự tôn trọng, đồng cảm và thiện chí với người khác.
+- Đón nhận và đưa ra phản hồi mang tính xây dựng, lịch sự.
+- Nhận trách nhiệm khi mắc sai sót và rút kinh nghiệm để cải thiện chung.
+- Tập trung vào lợi ích lâu dài của người học và cộng đồng mã nguồn mở.
 
-Examples of behavior that contributes to a positive environment for our
-community include:
+Những hành vi không được chấp nhận:
+- Ngôn ngữ, hình ảnh mang tính quấy rối, xúc phạm hoặc công kích cá nhân.
+- Châm chọc ác ý, gây gổ, phân biệt đối xử hoặc đe dọa người khác.
+- Công khai thông tin cá nhân (email, địa chỉ, số điện thoại…) khi chưa có sự đồng ý rõ ràng.
+- Các hành vi thiếu chuyên nghiệp khác trong không gian chung của dự án.
 
-* Demonstrating empathy and kindness toward other people
-* Being respectful of differing opinions, viewpoints, and experiences
-* Giving and gracefully accepting constructive feedback
-* Accepting responsibility and apologizing to those affected by our mistakes,
-  and learning from the experience
-* Focusing on what is best not just for us as individuals, but for the overall
-  community
+## Phạm vi áp dụng & Xử lý vi phạm
 
-Examples of unacceptable behavior include:
+Quy tắc này áp dụng trong toàn bộ không gian của dự án trên GitHub (Issues, Pull Requests, Discussions) và khi đại diện chính thức cho dự án.
 
-* The use of sexualized language or imagery, and sexual attention or advances of
-  any kind
-* Trolling, insulting or derogatory comments, and personal or political attacks
-* Public or private harassment
-* Publishing others' private information, such as a physical or email address,
-  without their explicit permission
-* Other conduct which could reasonably be considered inappropriate in a
-  professional setting
+Người duy trì dự án có trách nhiệm làm rõ tiêu chuẩn hành vi và xử lý công bằng, kịp thời các vi phạm. Nếu gặp hành vi không phù hợp, vui lòng báo cáo riêng tư cho chủ sở hữu kho lưu trữ qua GitHub.
 
-## Enforcement Responsibilities
+## Nguồn tham chiếu
 
-Project maintainers are responsible for clarifying and enforcing our standards of
-acceptable behavior and will take appropriate and fair corrective action in
-response to any behavior that they deem inappropriate, threatening, offensive, or
-harmful.
-
-## Scope
-
-This Code of Conduct applies within all community spaces, and also applies when
-an individual is officially representing the project or its community in public
-spaces.
-
-## Enforcement
-
-Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the project maintainers by opening a private security/maintainer
-contact or contacting the repository owner via GitHub. All complaints will be
-reviewed and investigated promptly and fairly.
-
-## Attribution
-
-This Code of Conduct is adapted from the [Contributor Covenant][homepage],
-version 2.1, available at
-[https://www.contributor-covenant.org/version/2/1/code_of_conduct.html][v2.1].
-
-[homepage]: https://www.contributor-covenant.org
-[v2.1]: https://www.contributor-covenant.org/version/2/1/code_of_conduct.html
+Quy tắc này được biên soạn bằng tiếng Việt dựa trên [Contributor Covenant](https://www.contributor-covenant.org/version/2/1/code_of_conduct.html) phiên bản 2.1.

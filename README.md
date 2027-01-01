@@ -1,101 +1,104 @@
 <div align="center">
 
-<img src="shared-design/app-icon.svg" width="88" height="88" alt="KotoJP Logo" />
+<img src="shared-design/app-icon.svg" width="88" height="88" alt="Logo KotoJP" />
 
 # KotoJP
 
-**Ứng dụng học tiếng Nhật & từ điển Việt–Nhật 100% offline & open-source (N5–N1 parity · 7.115 từ / 238 bài song ngữ · 450 ngữ pháp FSRS · 50 Dokkai · 23.000 từ điển & 2.136 Kanji Jōyō có FSRS)**
+**Ứng dụng học tiếng Nhật JLPT N5–N1 & từ điển Việt–Nhật 100% offline, mã nguồn mở miễn phí**
 
 [![CI](https://github.com/HoangPhuc-P/Koto-JP/actions/workflows/ci.yml/badge.svg)](https://github.com/HoangPhuc-P/Koto-JP/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/HoangPhuc-P/Koto-JP?label=release&color=4F46E5)](https://github.com/HoangPhuc-P/Koto-JP/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/HoangPhuc-P/Koto-JP/total?color=059669)](https://github.com/HoangPhuc-P/Koto-JP/releases)
-[![License: MIT (Code) / CC-BY-SA 4.0 (Data)](https://img.shields.io/badge/License-MIT%20(Code)%20%7C%20CC--BY--SA%204.0%20(Data)-4F46E5.svg)](LICENSE)
-[![Rust Core](https://img.shields.io/badge/Core-Rust%20%2B%20SQLite%20FTS5-orange.svg)](kotojp-core/Cargo.toml)
-[![Desktop](https://img.shields.io/badge/Desktop-GPUI%200.3%20(Win%20%7C%20macOS)-4338CA.svg)](apppc-rs/Cargo.toml)
-[![Android](https://img.shields.io/badge/Android-Jetpack%20Compose-3DDC84.svg)](appandroid-kt/app/build.gradle.kts)
-[![iOS](https://img.shields.io/badge/iOS-SwiftUI%20%2B%20WidgetKit-007AFF.svg)](appios-swift/)
+[![Phiên bản mới nhất](https://img.shields.io/github/v/release/HoangPhuc-P/Koto-JP?label=phi%C3%AAn%20b%E1%BA%A3n&color=4F46E5)](https://github.com/HoangPhuc-P/Koto-JP/releases/latest)
+[![Lượt tải](https://img.shields.io/github/downloads/HoangPhuc-P/Koto-JP/total?label=l%C6%B0%E1%BB%A3t%20t%E1%BA%A3i&color=059669)](https://github.com/HoangPhuc-P/Koto-JP/releases)
+[![Giấy phép: MIT (Mã nguồn) / CC-BY-SA 4.0 (Dữ liệu)](https://img.shields.io/badge/Gi%E1%BA%A5y%20ph%C3%A9p-MIT%20%7C%20CC--BY--SA%204.0-4F46E5.svg)](LICENSE)
 
 <br />
 
-[![Download for Windows](https://img.shields.io/badge/Windows_x64-Portable_ZIP_%26_Setup-4F46E5?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/HoangPhuc-P/Koto-JP/releases/latest)
+[![Tải Windows](https://img.shields.io/badge/T%E1%BA%A3i_Windows_x64-Portable_%26_B%E1%BB%99_c%C3%A0i-4F46E5?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/HoangPhuc-P/Koto-JP/releases/latest)
 &nbsp;&nbsp;
-[![macOS Releases](https://img.shields.io/badge/macOS_13+-DMG_%2F_Homebrew_Cask-111827?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/HoangPhuc-P/Koto-JP/releases)
+[![macOS](https://img.shields.io/badge/macOS_13+-DMG_%2F_Homebrew-111827?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/HoangPhuc-P/Koto-JP/releases)
 &nbsp;&nbsp;
-[![Download for Android](https://img.shields.io/badge/Android_8+-APK_Signed-059669?style=for-the-badge&logo=android&logoColor=white)](https://github.com/HoangPhuc-P/Koto-JP/releases/latest/download/KotoJP-android.apk)
+[![Tải Android APK](https://img.shields.io/badge/T%E1%BA%A3i_Android_8+-APK_Ch%C3%ADnh_th%E1%BB%A9c-059669?style=for-the-badge&logo=android&logoColor=white)](https://github.com/HoangPhuc-P/Koto-JP/releases/latest/download/KotoJP-android.apk)
 &nbsp;&nbsp;
-[![iOS SwiftUI](https://img.shields.io/badge/iOS_16+-AltStore_%2F_Xcode-007AFF?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/HoangPhuc-P/Koto-JP/releases)
+[![iOS](https://img.shields.io/badge/iOS_16+-AltStore_%2F_Xcode-007AFF?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/HoangPhuc-P/Koto-JP/releases)
 
-*100% Free Open-Source (GitHub-First) · 100% offline · Zero ads · Zero telemetry · Zen-Clean 5-tab UX · WCAG 2.1 AA+/AAA Light & Dark*
+*Miễn phí 100% · Không quảng cáo · Không thu thập dữ liệu · Dùng hoàn toàn không cần mạng · Giao diện Sáng & Tối rõ nét*
 
 </div>
 
 ---
 
-## Download Latest Release
+KotoJP được thiết kế riêng cho **người Việt tự học tiếng Nhật** từ cơ bản đến nâng cao (**N5 → N1**), gói gọn trong một ứng dụng nhẹ, đồng bộ 2 chiều giữa máy tính và điện thoại qua **mã QR Wi-Fi nội bộ** hoặc **thư mục đám mây riêng** (OneDrive / Google Drive / iCloud Drive).
 
-| Platform | Asset / Channel | Requirements | Quick Install |
+- **7.115 từ vựng N5–N1** chia thành **238 bài học song ngữ Nhật–Việt**, đầy đủ phiên âm Romaji và ghi chú thuần Việt.
+- **23.000 mục từ điển Việt–Nhật**, 100% có nghĩa tiếng Việt và câu ví dụ song ngữ sạch, kèm biểu đồ cao độ giọng đọc (Pitch Accent) và nguồn gốc từ mượn.
+- **2.136 chữ Kanji Jōyō** gắn nhãn đầy đủ N5–N1, 100% âm Hán Việt chuẩn hóa, xem thứ tự nét, **tập viết chấm điểm trực tiếp** và ôn lặp lại ngắt quãng.
+- **450 mẫu ngữ pháp N5–N1** (100% có câu hỏi điền chỗ trống) & **50 bài đọc hiểu Dokkai** (112 câu trắc nghiệm kèm giải thích tiếng Việt).
+- **142 chữ cái Hiragana & Katakana** có mẹo nhớ tiếng Việt, phát âm và bài trắc nghiệm nhanh.
+
+---
+
+## 1. Tải về & Cài đặt nhanh
+
+| Thiết bị | Tệp cài đặt / Kênh phân phối | Yêu cầu | Cách cài đặt |
 | :--- | :--- | :--- | :--- |
-| **Windows PC (Portable)** | [**`KotoJP-windows-x64.zip`**](https://github.com/HoangPhuc-P/Koto-JP/releases/latest/download/KotoJP-windows-x64.zip) | Windows 10 / 11 (x64) | Extract the `KotoJP` folder and run **`KotoJP.exe`** (keeps data in `kotojp_data/`). Scoop manifest in `packaging/scoop/kotojp.json`. |
-| **Windows PC (Installer)** | [**`KotoJP-windows-x64-setup.exe`**](https://github.com/HoangPhuc-P/Koto-JP/releases/latest/download/KotoJP-windows-x64-setup.exe) | Windows 10 / 11 (x64) | Inno Setup installer (preserves `kotojp_data/` on upgrade; Winget manifests in `packaging/winget/`). |
-| **macOS** | [GitHub Releases](https://github.com/HoangPhuc-P/Koto-JP/releases) (`KotoJP-macos.dmg` when built) | macOS 13.0+ (Apple Silicon) | Download from Releases when attached, use Homebrew Cask (`packaging/homebrew/kotojp.rb`), or [build from source](#building-from-source). |
-| **Android** | [**`KotoJP-android.apk`**](https://github.com/HoangPhuc-P/Koto-JP/releases/latest/download/KotoJP-android.apk) | Android 8.0+ (`arm64-v8a` / `x86_64`) | Single GitHub APK with built-in Ed25519 self-updater. Download on your phone, allow installation if prompted, and install. |
-| **iOS** | [GitHub Releases](https://github.com/HoangPhuc-P/Koto-JP/releases) / Xcode | iOS 16.0+ | Sideload `KotoJP-ios-unsigned.ipa` (when attached to a release) via **AltStore / SideStore / TrollStore**, or build directly from `appios-swift/`. |
+| **Windows (Chạy trực tiếp)** | [**`KotoJP-windows-x64.zip`**](https://github.com/HoangPhuc-P/Koto-JP/releases/latest/download/KotoJP-windows-x64.zip) | Windows 10 / 11 (x64) | Giải nén thư mục `KotoJP` rồi chạy **`KotoJP.exe`** (dữ liệu học lưu gọn trong `kotojp_data/`). Hỗ trợ **Scoop** (`packaging/scoop/kotojp.json`). |
+| **Windows (Bộ cài đặt)** | [**`KotoJP-windows-x64-setup.exe`**](https://github.com/HoangPhuc-P/Koto-JP/releases/latest/download/KotoJP-windows-x64-setup.exe) | Windows 10 / 11 (x64) | Cài vào Start Menu, giữ nguyên dữ liệu khi nâng cấp. Hỗ trợ **Winget** (`packaging/winget/`). |
+| **macOS** | [Trang phát hành GitHub](https://github.com/HoangPhuc-P/Koto-JP/releases) (`KotoJP-macos.dmg` khi có bản dựng) | macOS 13.0+ (Apple Silicon) | Tải `.dmg` trên trang phát hành, cài qua **Homebrew Cask** (`packaging/homebrew/kotojp.rb`), hoặc tự biên dịch từ mã nguồn. |
+| **Android** | [**`KotoJP-android.apk`**](https://github.com/HoangPhuc-P/Koto-JP/releases/latest/download/KotoJP-android.apk) | Android 8.0+ (`arm64-v8a` / `x86_64`) | 1 tệp APK GitHub duy nhất có sẵn chức năng tự cập nhật an toàn. Tải về điện thoại, cho phép cài đặt ứng dụng và mở lên dùng ngay. |
+| **iOS** | [Trang phát hành GitHub](https://github.com/HoangPhuc-P/Koto-JP/releases) / Xcode | iOS 16.0+ | Cài tệp `KotoJP-ios-unsigned.ipa` (khi đính kèm trong bản phát hành) qua **AltStore / SideStore / TrollStore**, hoặc tự biên dịch từ thư mục `appios-swift/`. |
 
-> **More:** [Latest Release Notes](https://github.com/HoangPhuc-P/Koto-JP/releases/latest) · [All Releases](https://github.com/HoangPhuc-P/Koto-JP/releases) · [Changelog](CHANGELOG.md) · [Hướng dẫn sử dụng (Tiếng Việt)](docs/USER_GUIDE_VI.md)
+> *Lưu ý trung thực:* Vì dự án phi lợi nhuận và không mua chứng chỉ thương mại hay đưa lên các kho ứng dụng trả phí, Windows có thể hiển thị cảnh báo **SmartScreen**, macOS hiển thị **Gatekeeper**, và iOS cần cài qua AltStore/SideStore hoặc tự ký bằng Apple ID cá nhân trên Xcode.
 
 <details>
-<summary><b>Verify Downloads & Auto-Update Security</b></summary>
+<summary><b>Kiểm tra an toàn & cơ chế cập nhật tự động</b></summary>
 
-Every tagged release is built in GitHub Actions (all actions pinned to full 40-char commit SHAs) and publishes Ed25519-signed `manifest.json`, `manifest.json.sig`, `SHA256SUMS.txt`, and updated Winget/Scoop/Homebrew manifests alongside the binaries (and on the `updater-metadata` branch). Desktop and Android in-app updaters automatically verify the Ed25519 signature, exact SHA-256 digest, version anti-downgrade rules, and preflight checks (`--self-test` + `.bak` rollback on Windows; signing-certificate pinning on Android) before applying updates.
+Mỗi bản phát hành theo thẻ Git được dựng tự động trên GitHub Actions (toàn bộ action đều ghim theo mã commit SHA 40 ký tự cố định) và xuất bản kèm `manifest.json`, chữ ký số **`manifest.json.sig` (Ed25519)**, tệp băm `SHA256SUMS.txt` cùng các tệp cấu hình Winget / Scoop / Homebrew đã cập nhật. Trình tự cập nhật trong ứng dụng trên Windows và Android luôn kiểm tra chữ ký Ed25519, mã băm SHA-256 chính xác, quy tắc chống hạ cấp phiên bản và bước tự kiểm tra trước khi thay thế (có sao lưu `.bak` tự hoàn tác trên Windows; ghim chứng chỉ ký trên Android).
 
 </details>
 
 ---
 
-## Có gì mới ở v4.4.0
+## 2. Năm màn hình học tập tối giản (Đồng bộ trên cả 4 hệ điều hành)
 
-**KotoJP v4.4.0** đánh dấu cột mốc **100% Free Open-Source (GitHub-First)** và **tương đồng dữ liệu & tính năng 100% cho cả 5 cấp JLPT N5 → N1**:
-
-- **Pháp lý & Âm thanh sạch tuyệt đối:**
-  - Tách minh bạch giấy phép: **Mã nguồn `MIT`** ([`LICENSE`](LICENSE)) / **Gói dữ liệu `data/*.json.gz` là `CC-BY-SA 4.0`** kèm toàn văn 5 giấy phép bắt buộc trong **`LICENSES/`** (đóng gói trong Windows ZIP, Inno Setup installer, và macOS DMG).
-  - Gỡ bỏ hoàn toàn TTS trực tuyến bên thứ ba; thay bằng **Windows OneCore / SAPI offline** mặc định + tùy chọn **VOICEVOX Engine nội bộ (`http://127.0.0.1:50021`)** miễn phí, mã nguồn mở, giọng neural tự nhiên 100% cục bộ.
-- **Tương đồng dữ liệu N5–N1 100% (`4,31 MB` vocab + dict + kanji, `0` placeholder):**
-  - `data/vocab_data.json.gz` (**770.9 KB**): **7.115 từ vựng / 238 bài học song ngữ `JP (VI)`**, **100% `exampleRomaji` (7.115/7.115)**, ghi chú thuần tiếng Việt thống nhất (`Hán Việt:` / `Trọng âm`, **0 `EN:`**, **0 `HV:`**, **0** placeholder).
-  - `data/grammar_n5_n1.json.gz` (**70.3 KB**): **450 mẫu ngữ pháp N5–N1** với **450/450 (100%) `blankPromptJp`**, tích hợp **SRS FSRS v5**.
-  - `data/reading_n5_n1.json.gz` (**41.9 KB**): **50 bài Đọc hiểu Dokkai** (10 bài/cấp N5–N1) & **112 câu hỏi trắc nghiệm**.
-  - `data/dict_core.json.gz` (**2,715.8 KB**): **23.000 mục từ**, **100% nghĩa Việt**, **100% ví dụ JP+VI**, **0** placeholder (thuần nguồn mở + `kotojp-cleanroom` `CC-BY-SA 4.0`).
-  - `data/kanji_joyo.json.gz` (**927.3 KB**): **2.136/2.136 Kanji Jōyō** có gắn nhãn JLPT hợp lệ (`N5: 79, N4: 166, N3: 367, N2: 367, N1: 1.157`), nét vẽ **KanjiVG** & hệ thống ôn **`kanji_srs`** (FSRS v5).
-- **Trải nghiệm học tập N5–N1 & Lịch sử thi thử:**
-  - **Home theo đúng cấp mục tiêu** (hiển thị % thực của `N5..N1` + nút chuyển nhanh) & **Bản đồ làm chủ JLPT N5 → N1** (5 hàng × 5 trụ cột) trong Thống kê.
-  - **Thi thử JLPT (4 phần)** có pool câu hỏi riêng theo cấp, lưu lịch sử vào **`exam_history`**, và hiển thị minh bạch phần nghe là **`"Nghe hiểu · TTS (聴解)"`**.
-  - **Tập viết KanjiVG chấm điểm trực tiếp** gắn với **`kanji_srs`** ngay trong tab **Khóa học → Kanji N5–N1**.
-- **Phân phối Git-First, Bảo mật & Kiến trúc gọn gàng:**
-  - **1 APK Android GitHub duy nhất** (luôn bật Ed25519 self-updater), **AltStore/SideStore/Xcode** cho iOS (`.ipa` chưa ký), cùng manifest **Winget**, **Scoop** (`packaging/scoop/kotojp.json`), và **Homebrew Cask** (`packaging/homebrew/kotojp.rb`).
-  - **0 lỗ hổng bảo mật RustSec** (`zip 9.10.1`, `rusqlite 0.44.0`, `curve25519-dalek 4.1.4`, `zbus 5.19.3/6.12.0`); toàn bộ GitHub Actions được ghim full 40-char commit SHA; macOS runners chuyển sang `macos-15`.
-  - Chia nhỏ 5 God files (`backup/{mod,codec,merge}.rs`, `courses/` trên PC/Android/iOS, và tách controller cho `KotoJpViewModel.kt`).
-
-*Lưu ý trung thực:* Bản phát hành Windows/macOS/iOS chưa ký chứng chỉ trả phí (Windows có thể hiện cảnh báo SmartScreen, macOS Gatekeeper, iOS cài qua AltStore/SideStore hoặc tự build Xcode).
-
----
-
-## Five Zen-Clean Screens (1:1 Across All 4 OSes)
-
-| Tab | Focus |
+| Màn hình | Chức năng chính |
 | :--- | :--- |
-| **1. Hôm nay** | Placement Test 2 phút, quick `N5..N1` switcher, **level-scoped target progress card** (Vocab/Kanji/Grammar/Reading/Best Mock), 3-step Daily Checklist (Kana step only for `BEGINNER`), Streak Freeze shields (max 3), Leech nudge & 3 suggested lessons |
-| **2. Tra cứu** | 23,000-word dict (100% JP+VI examples, 0 placeholders) + 7,115 vocab + 2,136/2,136 JLPT-tagged Jōyō Kanji with interactive **KanjiVG stroke drawing grader**, JLPT filters, deinflection, Pitch Accent, 10-form Conjugation, `+ Thêm vào SRS` |
-| **3. Luyện tập** | **Flashcard** (Hoàn tác, Shuffle, notes), **Quiz** (`0.75x/1.0x`, replay, hide-text, `fill_blank`), **Typing** (live Romaji→Hiragana IME), & **Thi thử JLPT** (strict per-level `quick` 20Q / `full` 40Q, timer, **`Nghe hiểu · TTS (聴解)`**, `exam_history`, `+ Thêm câu sai vào SRS`) |
-| **4. Khóa học** | **Từ vựng** (238 bilingual lessons + **Từ của tôi**), **Kanji N5–N1** (`kanji_srs` FSRS v5 + KanjiVG practice canvas), **Ngữ pháp** (450 patterns, **FSRS v5**, 450/450 cloze quiz), **Đọc hiểu Dokkai** (50 passages / 112 MCQs), & **Bảng chữ cái** (Hiragana/Katakana + mini-quiz) |
-| **5. Thống kê** | **Bản đồ làm chủ JLPT N5 → N1** (5×5 pillars), **Lịch sử Thi thử**, 30-day heatmap, 14-day Forecast, Maturity bar, Leech list, collapsible **Cài đặt SRS nâng cao**, **VOICEVOX (`127.0.0.1:50021`)** / offline TTS, **2-Way Cloud Sync** (`.kotojp`/`.kotojp.enc`), **QR LAN Sync**, **Anki `.tsv`**, and in-app **Licenses (`MIT`/`CC-BY-SA 4.0`) & Privacy Policy** |
+| **1. Hôm nay** | Bài kiểm tra xếp lớp 2 phút, nút chuyển nhanh `N5..N1`, **thẻ tiến độ theo đúng cấp mục tiêu** (Từ vựng, Kanji, Ngữ pháp, Đọc hiểu, Điểm thi thử cao nhất), lộ trình 3 bước mỗi ngày (chỉ hiện bước chữ cái khi chọn người mới), khiên bảo vệ chuỗi học (tối đa 3), nhắc ôn từ hay quên và 3 bài học đề xuất |
+| **2. Tra cứu** | 23.000 mục từ điển (100% có nghĩa Việt và câu ví dụ Nhật–Việt, không còn dòng mẫu rỗng) + 7.115 từ giáo trình + 2.136 chữ Kanji Jōyō có **tập viết KanjiVG chấm điểm trực tiếp**, bộ lọc JLPT, **tự tách thể động từ/tính từ**, biểu đồ cao độ giọng đọc (Pitch Accent), bảng chia 10 thể và nút **`+ Thêm vào SRS`** |
+| **3. Luyện tập** | **Thẻ ghi nhớ** (Hoàn tác, trộn thẻ, ghi chú cá nhân), **Trắc nghiệm 4 chế độ** (nghe tốc độ `0.75x/1.0x`, nghe lại, ẩn/hiện chữ, điền chỗ trống), **Gõ đáp án** (tự chuyển Romaji → Hiragana ngay khi gõ) và **Thi thử JLPT 4 phần** (kho câu hỏi riêng theo từng cấp, chế độ nhanh 20 câu / đầy đủ 40 câu, đồng hồ đếm ngược, phần **`Nghe hiểu · TTS (聴解)`**, lưu lịch sử thi thử và thêm câu sai vào ôn tập) |
+| **4. Khóa học** | **Từ vựng** (238 bài song ngữ Nhật–Việt + mục **Từ của tôi**), **Kanji N5–N1** (ôn lặp lại ngắt quãng FSRS v5 kèm bảng tập viết KanjiVG), **Ngữ pháp** (450 mẫu kèm ôn FSRS v5 và bài tập điền chỗ trống 100%), **Đọc hiểu Dokkai** (50 bài đọc / 112 câu hỏi trắc nghiệm) và **Bảng chữ cái** (Hiragana/Katakana kèm bài trắc nghiệm nhanh) |
+| **5. Thống kê** | **Bản đồ làm chủ JLPT N5 → N1** (5 hàng × 5 trụ cột), **Lịch sử Thi thử**, biểu đồ chuyên cần 30 ngày, dự báo ôn tập 14 ngày, thanh mức độ thành thạo, danh sách từ hay quên, mục **Cài đặt học tập & SRS nâng cao** (thu gọn), tùy chọn giọng đọc **VOICEVOX nội bộ (`127.0.0.1:50021`)**, **Đồng bộ 2 chiều thư mục đám mây** (`.kotojp`/`.kotojp.enc`), **Đồng bộ nhanh QR Wi-Fi**, **Xuất thẻ Anki (`.tsv`)** và mục **Giấy phép & Quyền riêng tư** |
 
 ---
 
-## Architecture
+## 3. Có gì mới ở phiên bản v4.4.0
+
+- **Tương đồng dữ liệu 100% cho cả 5 cấp N5 → N1:** Toàn bộ 7.115 từ vựng (238 bài học song ngữ, 100% Romaji, ghi chú thuần Việt), 450 mẫu ngữ pháp (100% câu điền chỗ trống), 23.000 mục từ điển sạch (0 câu mẫu rỗng) và 2.136 chữ Kanji Jōyō gắn đủ nhãn N5–N1 (tổng 3 gói lõi chỉ `4,31 MB`).
+- **Tập viết Kanji, ôn Kanji SRS & lưu lịch sử thi thử:** Thêm mục **Kanji N5–N1** ngay trong Khóa học (ôn FSRS v5 4 mức chấm, lưu điểm viết đẹp nhất), thẻ tiến độ theo đúng cấp trên màn hình **Hôm nay**, **Bản đồ làm chủ JLPT N5 → N1** trong Thống kê và lưu toàn bộ kết quả thi thử vào `exam_history`.
+- **Giấy phép minh bạch & giọng đọc 100% cục bộ:** Tách rõ mã nguồn **`MIT`** và dữ liệu **`CC-BY-SA 4.0`** kèm đủ 5 toàn văn giấy phép trong `LICENSES/`. Gỡ bỏ hoàn toàn dịch vụ đọc trực tuyến bên thứ ba; thay bằng giọng offline hệ thống (**Windows OneCore/SAPI**, **macOS `say`**) + tùy chọn kết nối **VOICEVOX Engine nội bộ (`http://127.0.0.1:50021`)** miễn phí, giọng neural tự nhiên.
+- **Phân phối miễn phí GitHub-First & bảo mật 0 lỗ hổng:** Gộp Android thành **1 APK GitHub duy nhất** luôn bật tự cập nhật Ed25519; hỗ trợ **Winget**, **Scoop**, **Homebrew Cask** và bản iOS không ký cho **AltStore/SideStore/Xcode**. `Cargo.lock` đạt **0 lỗ hổng RustSec**, toàn bộ GitHub Actions ghim SHA 40 ký tự và cấu trúc mã nguồn đã được chia mô-đun gọn gàng.
+
+---
+
+## 4. Tài liệu hữu ích
+
+- [Hướng dẫn sử dụng chi tiết cho người học](docs/USER_GUIDE_VI.md)
+- [Lịch sử cập nhật (`CHANGELOG.md`)](CHANGELOG.md)
+- [Kiến trúc kỹ thuật (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md)
+- [Hướng dẫn ký số & phát hành (`docs/SIGNING.md`)](docs/SIGNING.md)
+- [Chính sách bảo mật (`SECURITY.md`)](SECURITY.md)
+- [Hướng dẫn đóng góp (`CONTRIBUTING.md`)](CONTRIBUTING.md)
+- [Quy tắc ứng xử cộng đồng (`CODE_OF_CONDUCT.md`)](CODE_OF_CONDUCT.md)
+
+---
+
+## 5. Dành cho lập trình viên
+
+### Kiến trúc tổng quan
 
 ```text
 +-------------------------------------------------------------------------+
 |   shared-design/ & data/{vocab,dict_core,kanji_joyo,grammar,reading}    |
-|  7,115/238 bilingual · 450 grammar · 50 dokkai · 23k dict · 2,136 kanji |
+|  7.115/238 bài song ngữ · 450 ngữ pháp · 50 đọc hiểu · 23k từ · 2.136 Hán|
 +------------------------------------+------------------------------------+
                                      |
         +----------------------------+----------------------------+
@@ -103,84 +106,85 @@ Every tagged release is built in GitHub Actions (all actions pinned to full 40-c
 +------------------+      +----------------------+      +-------------------+
 | apppc-rs/ (PC)   |      | appandroid-kt/       |      | appios-swift/     |
 | GPUI 0.3         |      | Kotlin + Compose M3  |      | SwiftUI + Widget  |
-| Win D3D11 /      |      | Single GitHub APK    |      | iCloud Drive /    |
+| Win D3D11 /      |      | 1 APK GitHub duy nhất|      | iCloud Drive /    |
 | macOS Metal      |      | CameraX + ZXing QR   |      | Files · AVSpeech  |
-| VOICEVOX/OneCore |      | Glance + WorkManager |      | TLS-Pinned QR     |
+| VOICEVOX/OneCore |      | Glance + WorkManager |      | QR TLS ghim SHA   |
 +--------+---------+      +----------+-----------+      +---------+---------+
-         | Direct Rust crate         | UniFFI + JNA (.so)         | UniFFI XCFramework
+         | Crate Rust trực tiếp      | UniFFI + JNA (.so)         | UniFFI XCFramework
          +---------------------------+----------------------------+
                                      v
                         +---------------------------+
                         |       kotojp-core/        |
                         |  SQLite FTS5 · FSRS v5    |
                         |  kanji_srs · exam_history |
-                        |  Kana · Grammar · Anki    |
-                        |  Romaji IME · Deinflect   |
-                        |  Conjugate · AES-256-GCM  |
+                        |  Kana · Ngữ pháp · Anki   |
+                        |  Romaji IME · Tách thể    |
+                        |  Chia 10 thể · AES-256-GCM|
                         +---------------------------+
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed module documentation.
+Xem chi tiết từng mô-đun tại [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
----
+### Cấu trúc thư mục
 
-## Repository Structure
-
-| Path | Description |
+| Đường dẫn | Mô tả |
 | :--- | :--- |
-| `data/*.json.gz` | Canonical offline packs (`CC-BY-SA 4.0`, SHA-256 `*.provenance.json` sidecars): `vocab_data` (770.9 KB, 7,115 words / 238 bilingual lessons), `dict_core` (2,715.8 KB, 23,000 entries / 0 placeholders), `kanji_joyo` (927.3 KB, 2,136/2,136 JLPT-tagged kanji), `grammar_n5_n1` (70.3 KB, 450/450 cloze), `reading_n5_n1` (41.9 KB, 50 passages / 112 MCQs); build-time overlay `cleanroom_vi_overrides` (1,070.9 KB, 14,176 entries, excluded from Android APK runtime assets) |
-| `LICENSES/` | Verbatim third-party license texts (`CC-BY-SA-4.0.txt`, `OFL-1.1.txt`, `Apache-2.0.txt`, `MPL-2.0.txt`, `BSD-3-Clause.txt`) |
-| `kotojp-core/` | Shared Rust library (`db/` incl. `backup/{mod,codec,merge}.rs`, `kanji_srs.rs`, `exam.rs`; `fsrs`, `kana`, `japanese`, `romaji`, `deinflect`, `conjugate`, `sync`, `kanji_draw`, `models`, `error`, `uniffi-bindgen`) |
-| `kotojp-ui/` | Pure Rust **GPUI 0.3** (`gpui-component`) Zen-Clean desktop UI, modular `screens/courses/` (incl. `kanji.rs`), 2-pane Quick Dictionary, QR renderer & headless `#[gpui::test]` E2E flows |
-| `apppc-rs/` | Native Windows & macOS Desktop host (`KotoJP.exe` / `KotoJP.app`, OneCore/SAPI + local **VOICEVOX `127.0.0.1:50021`** via `rodio`, macOS `say`, 2-way Cloud Sync, diagnostics, QR LAN sync host, signed `updater/`) |
-| `appandroid-kt/` | Native Android app (`vn.kotojp.app`, single GitHub APK with Ed25519 self-updater, Jetpack Compose M3, split controllers & `ui/screens/courses/`, Glance Widget, WorkManager) |
-| `appios-swift/` | Native iOS app (`vn.kotojp.app`, SwiftUI, split `Sources/Views/Courses/`, WidgetKit, `KotoJPCore.xcframework`, unsigned `.ipa` for AltStore/SideStore/Xcode) |
-| `packaging/` | Windows Inno Setup (`windows/KotoJP.iss`), **Winget** (`winget/*.yaml`), **Scoop** (`scoop/kotojp.json`), & **Homebrew Cask** (`homebrew/kotojp.rb`) |
-| `shared-design/` | Design tokens (`tokens.json`), `app-icon.svg`, `icons/app-icon.png`, 32 SVG UI icons, and `generate_icons.py` |
-| `scripts/` | Data pack builders, `bump-version.py`, `package-windows-zip.py`, `package-macos-dmg.sh`, `sign-release-manifest.py`, `requirements-dev.txt` |
-| `docs/` | Technical architecture, GitHub-First signing guide, and Vietnamese user guide |
-| `release.config.json` | Single source of truth for GitHub repo, version (`4.4.0`), build/`versionCode` (`17`), and Ed25519 public key |
+| `data/*.json.gz` | Các gói dữ liệu offline chuẩn (`CC-BY-SA 4.0`, kèm tệp kiểm chứng `*.provenance.json`): `vocab_data` (770,9 KB), `dict_core` (2.715,8 KB), `kanji_joyo` (927,3 KB), `grammar_n5_n1` (70,3 KB), `reading_n5_n1` (41,9 KB) và lớp phủ dữ liệu biên dịch `cleanroom_vi_overrides` (1.070,9 KB, không đưa vào APK Android) |
+| `LICENSES/` | Toàn văn 5 giấy phép bên thứ ba bắt buộc (`CC-BY-SA-4.0.txt`, `OFL-1.1.txt`, `Apache-2.0.txt`, `MPL-2.0.txt`, `BSD-3-Clause.txt`) |
+| `kotojp-core/` | Lõi Rust dùng chung cho cả 4 nền tảng (SQLite FTS5, FSRS v5 cho từ vựng/ngữ pháp/Kanji, thi thử, đọc hiểu, đồng bộ mã hóa, xuất Anki, UniFFI) |
+| `kotojp-ui/` | Giao diện desktop thuần Rust **GPUI 0.3** (`gpui-component`), đã chia nhỏ các màn hình `screens/courses/`, cửa sổ tra nhanh và bộ kiểm thử E2E |
+| `apppc-rs/` | Ứng dụng nền Windows & macOS (`KotoJP.exe` / `KotoJP.app`, giọng offline OneCore/SAPI + VOICEVOX nội bộ, macOS `say`, đồng bộ LAN QR, tự cập nhật Ed25519) |
+| `appandroid-kt/` | Ứng dụng Android (`vn.kotojp.app`, 1 APK GitHub duy nhất, Jetpack Compose M3, đã tách controller & `ui/screens/courses/`, Glance Widget, WorkManager) |
+| `appios-swift/` | Ứng dụng iOS (`vn.kotojp.app`, SwiftUI, WidgetKit, `KotoJPCore.xcframework`, xuất tệp `.ipa` chưa ký cho AltStore/SideStore/Xcode) |
+| `packaging/` | Tệp đóng gói Inno Setup (`windows/KotoJP.iss`), **Winget** (`winget/*.yaml`), **Scoop** (`scoop/kotojp.json`) và **Homebrew Cask** (`homebrew/kotojp.rb`) |
+| `shared-design/` | Biến thiết kế (`tokens.json`), logo `app-icon.svg`, `icons/app-icon.png`, 32 icon vector và script `generate_icons.py` |
+| `scripts/` | Công cụ offline biên dịch gói dữ liệu, đồng bộ phiên bản (`bump-version.py`), đóng gói Windows/macOS và ký số manifest |
+| `docs/` | Kiến trúc kỹ thuật, hướng dẫn ký số/phát hành và hướng dẫn sử dụng chi tiết cho người Việt |
+| `release.config.json` | Nguồn sự thật duy nhất cho kho GitHub, phiên bản (`4.4.0`), mã build/`versionCode` (`17`) và khóa công khai Ed25519 |
 
----
+<details>
+<summary><b>Tự biên dịch từ mã nguồn (Building from Source)</b></summary>
 
-## Building from Source
-
-### Prerequisites
-
+#### Yêu cầu môi trường
 - **Rust toolchain** (`rustup`, `cargo`, `rustc`)
-- **Python 3.10+** (`pip install -r scripts/requirements-dev.txt` for signing & YAML checks)
-- **Windows:** Inno Setup 6 (optional, for `packaging/windows/KotoJP.iss`)
-- **macOS:** Xcode Command Line Tools (`sips`, `iconutil`, `hdiutil`) + `xcodegen` (for iOS)
+- **Python 3.10+** (`pip install -r scripts/requirements-dev.txt` để kiểm tra YAML và ký manifest)
+- **Windows:** Inno Setup 6 (tùy chọn, dùng cho `packaging/windows/KotoJP.iss`)
+- **macOS:** Xcode Command Line Tools (`sips`, `iconutil`, `hdiutil`) + `xcodegen` (cho iOS)
 - **Android:** JDK 21 + Android SDK (`compileSdk 35`) + `cargo-ndk`
 
 ```powershell
-# Rust core + desktop checks
+# Kiểm tra lõi Rust + giao diện desktop
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --message-format=short -q -- -D warnings
 cargo test --workspace -q
 
-# Windows desktop build & self-test
+# Biên dịch & tự kiểm tra bản Windows Desktop
 cargo build -p kotojp-desktop --release
 .\target\release\kotojp-desktop.exe --self-test --self-test-out "$env:TEMP\selftest.txt"
 
-# Android build (single GitHub APK)
+# Biên dịch bản Android (1 APK GitHub duy nhất)
 cargo ndk -t arm64-v8a -t x86_64 -o appandroid-kt/app/src/main/jniLibs build -p kotojp-core --release
 cd appandroid-kt; .\gradlew.bat testDebugUnitTest lintDebug assembleDebug
 ```
 
 ```bash
-# macOS DMG packaging
+# Đóng gói DMG trên macOS
 cargo build -p kotojp-desktop --release
 bash scripts/package-macos-dmg.sh --bin target/release/kotojp-desktop --out dist/KotoJP-macos.dmg
 
-# iOS XCFramework + Simulator project
+# Tạo XCFramework & dự án Xcode trên iOS
 cd appios-swift && ./scripts/build-xcframework.sh && xcodegen generate
 ```
 
-See [docs/SIGNING.md](docs/SIGNING.md) for Windows, macOS, Android, and iOS signing and CI/CD secret setup.
+Xem chi tiết ký số và thiết lập secret CI/CD tại [docs/SIGNING.md](docs/SIGNING.md).
+
+</details>
 
 ---
 
-## License & Attributions
+## 6. Giấy phép & Ghi công nguồn mở
 
-Original source code is licensed under the [MIT License](LICENSE). Compiled offline data packs (`data/*.json.gz`) are distributed under **CC-BY-SA 4.0** (`LICENSES/CC-BY-SA-4.0.txt`). Bundled fonts (**Be Vietnam Pro**, **Noto Sans JP**), FSRS v5 algorithm formulas, icon geometry, and libraries are attributed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) with full license texts under `LICENSES/`.
+- **Mã nguồn gốc** của KotoJP được phát hành theo giấy phép [**MIT License**](LICENSE).
+- **Toàn bộ gói dữ liệu offline** (`data/*.json.gz`) được phân phối theo giấy phép **CC-BY-SA 4.0** ([`LICENSES/CC-BY-SA-4.0.txt`](LICENSES/CC-BY-SA-4.0.txt)).
+- **Font chữ nhúng** (**Be Vietnam Pro**, **Noto Sans JP**) dùng giấy phép **SIL OFL-1.1** ([`LICENSES/OFL-1.1.txt`](LICENSES/OFL-1.1.txt)).
+- Chi tiết ghi công thuật toán FSRS v5, các bộ dữ liệu từ điển/Kanji/Tatoeba, biểu tượng giao diện và danh sách thư viện nằm trong [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) cùng toàn văn các giấy phép tại thư mục [`LICENSES/`](LICENSES/).
