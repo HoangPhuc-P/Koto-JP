@@ -1,4 +1,5 @@
 import XCTest
+import Foundation
 @testable import KotoJP
 
 final class KotoJPTests: XCTestCase {

@@ -766,13 +766,13 @@ struct StatsView: View {
                             .font(.subheadline)
                             .foregroundStyle(palette.textPrimary)
                         Spacer()
-                        Picker("Nhịp nhắc lại", selection: Binding(
+                        Picker("Nhịp nhắc lại", selection: Binding<Double>(
                             get: {
                                 if vm.settings.fsrsRetention <= 0.87 { return 0.85 }
                                 if vm.settings.fsrsRetention >= 0.93 { return 0.94 }
                                 return 0.90
                             },
-                            set: { val in
+                            set: { (val: Double) in
                                 Task { await vm.updateSetting(key: "fsrs_retention", value: String(format: "%.2f", val)) }
                             }
                         )) {
