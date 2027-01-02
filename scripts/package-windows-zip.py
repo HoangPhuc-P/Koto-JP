@@ -32,8 +32,8 @@ copies or substantial portions of the Software.
 def default_version() -> str:
     cfg = REPO_ROOT / "release.config.json"
     if cfg.is_file():
-        return str(json.loads(cfg.read_text(encoding="utf-8")).get("version", "4.4.0"))
-    return "4.4.0"
+        return str(json.loads(cfg.read_text(encoding="utf-8")).get("version", "4.4.1"))
+    return "4.4.1"
 
 
 def build_quick_guide(version: str) -> str:

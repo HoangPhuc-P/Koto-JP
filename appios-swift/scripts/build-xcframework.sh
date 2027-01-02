@@ -59,6 +59,7 @@ if [[ "${REGEN_BINDINGS}" -eq 1 ]] || [[ ! -f "${GENERATED_DIR}/kotojp_core.swif
   fi
   mkdir -p "${GENERATED_DIR}"
   cargo run -p kotojp-core --features bindgen-cli --bin uniffi-bindgen -- generate \
+    --no-format \
     --library "${HOST_LIB}" \
     --language swift \
     --out-dir "${GENERATED_DIR}"

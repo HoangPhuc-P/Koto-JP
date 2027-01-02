@@ -9,6 +9,20 @@ Mọi thay đổi đáng chú ý của **KotoJP** đều được ghi lại tạ
 
 ---
 
+## [4.4.1] - 2027-01-02
+
+### Cải tiến & Sửa lỗi
+- **Sửa lỗi CI macOS & iOS (`7/7` jobs xanh):**
+  - Sửa cảnh báo `clippy::needless-return` trên macOS tại `apppc-rs/src/updater/mod.rs`.
+  - Bổ sung cờ `--no-format` vào `uniffi-bindgen generate` trong `appios-swift/scripts/build-xcframework.sh` để Swift bindings đồng nhất byte-for-byte trên Windows, Linux và macOS (không bị `swiftformat` của runner định dạng lệch).
+- **Tự động hóa `Security Audit` & làm gọn trang GitHub Release:**
+  - Bổ sung trigger `push` vào `.github/workflows/security.yml` khi thay đổi `Cargo.lock`, `**/Cargo.toml` hoặc `.github/workflows/**`.
+  - Gộp 5 tệp manifest trình quản lý gói (`winget/*.yaml`, `scoop/kotojp.json`, `homebrew/kotojp.rb`) thành 1 tệp nén duy nhất **`KotoJP-package-manifests.zip`** trên trang GitHub Release.
+  - Tự động hiển thị liên kết tải trực tiếp **`KotoJP-ios-unsigned.ipa`** trong bảng tải về nhanh khi bản dựng iOS sẵn sàng.
+- **Ảnh chụp màn hình thực tế trong `README.md`:** Bổ sung bộ ảnh chụp màn hình Desktop (Sáng & Tối) tại `docs/screenshots/` giúp người học hình dung nhanh giao diện trước khi tải về.
+
+---
+
 ## [4.4.0] - 2027-01-01
 
 ### Tính năng mới

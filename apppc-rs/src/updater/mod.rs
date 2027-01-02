@@ -473,7 +473,7 @@ pub async fn download_and_apply_update(
             .arg(&final_new_path)
             .spawn()
             .map_err(|e| format!("Không thể mở tệp cài đặt .dmg: {}", e))?;
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(not(target_os = "macos"))]

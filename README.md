@@ -35,6 +35,12 @@ KotoJP được thiết kế riêng cho **người Việt tự học tiếng Nh�
 - **450 mẫu ngữ pháp N5–N1** (100% có câu hỏi điền chỗ trống) & **50 bài đọc hiểu Dokkai** (112 câu trắc nghiệm kèm giải thích tiếng Việt).
 - **142 chữ cái Hiragana & Katakana** có mẹo nhớ tiếng Việt, phát âm và bài trắc nghiệm nhanh.
 
+### Giao diện thực tế
+
+| **Hôm nay (Chế độ Sáng)** | **Tra cứu từ điển (Chế độ Tối)** | **Bản đồ làm chủ N5–N1 (Chế độ Tối)** |
+| :---: | :---: | :---: |
+| ![Màn hình Hôm nay chế độ Sáng](docs/screenshots/desktop-home-light.png) | ![Màn hình Tra cứu chế độ Tối](docs/screenshots/desktop-lookup-dark.png) | ![Bản đồ làm chủ JLPT N5-N1 chế độ Tối](docs/screenshots/desktop-stats-dark.png) |
+
 ---
 
 ## 1. Tải về & Cài đặt nhanh

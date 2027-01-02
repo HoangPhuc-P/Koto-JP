@@ -1,5 +1,5 @@
 cask "kotojp" do
-  version "4.4.0"
+  version "4.4.1"
   # Release pipeline placeholder — release.yml replaces sha256 with the real
   # SHA-256 of KotoJP-macos.dmg before publishing to release-meta/homebrew/kotojp.rb.
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
