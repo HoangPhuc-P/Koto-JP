@@ -91,11 +91,12 @@ xcodebuild -create-xcframework \
   -headers "${BUILD_TMP}/headers" \
   -output "${XCFRAMEWORK_PATH}"
 
-# Sync AppIcon from shared-design if present
+# Sync AppIcon from shared-design only if AppIcon-1024.png is missing (preserve committed 1024x1024 RGB icon)
 SHARED_ICON="${ROOT_DIR}/shared-design/icons/app-icon.png"
 IOS_ICON_DEST="${IOS_DIR}/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
-if [[ -f "${SHARED_ICON}" ]]; then
+if [[ ! -f "${IOS_ICON_DEST}" ]] && [[ -f "${SHARED_ICON}" ]]; then
   cp "${SHARED_ICON}" "${IOS_ICON_DEST}"
+  sips -z 1024 1024 "${IOS_ICON_DEST}" >/dev/null
 fi
 
 rm -rf "${BUILD_TMP}"
