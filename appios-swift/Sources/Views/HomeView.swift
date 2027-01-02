@@ -170,7 +170,6 @@ struct HomeView: View {
 
     // MARK: - Accurate Hero Banner (No Day-0 False Completion)
 
-    @ViewBuilder
     private func heroBanner(palette: KotoPalette) -> some View {
         let reviewed = Int(vm.stats.reviewedToday)
         let due = Int(vm.stats.dueCount)
@@ -202,7 +201,7 @@ struct HomeView: View {
             ctaLabel = "Học thêm từ mới"
         }
 
-        VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
