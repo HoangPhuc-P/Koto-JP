@@ -35,6 +35,7 @@ pub mod icons {
     pub const PLUS: &str = "icons/plus.svg";
     pub const EDIT: &str = "icons/edit.svg";
     pub const KANJI: &str = "icons/kanji.svg";
+    pub const SETTINGS: &str = "icons/settings.svg";
 }
 
 // Icons expected by gpui-component TitleBar & Input clear button
@@ -78,6 +79,7 @@ const ASSET_PATHS: &[&str] = &[
     icons::PLUS,
     icons::EDIT,
     icons::KANJI,
+    icons::SETTINGS,
     "icons/window-minimize.svg",
     "icons/window-maximize.svg",
     "icons/window-restore.svg",
@@ -94,6 +96,7 @@ impl AssetSource for KotoAssets {
         let bytes: Option<&'static [u8]> = match path {
             icons::HOME => Some(include_bytes!("../../shared-design/icons/home.svg")),
             icons::SEARCH => Some(include_bytes!("../../shared-design/icons/search.svg")),
+            icons::SETTINGS => Some(include_bytes!("../../shared-design/icons/settings.svg")),
             icons::LAYERS => Some(include_bytes!("../../shared-design/icons/layers.svg")),
             icons::BOOK => Some(include_bytes!("../../shared-design/icons/book.svg")),
             icons::BAR_CHART => Some(include_bytes!("../../shared-design/icons/bar-chart.svg")),

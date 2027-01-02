@@ -6,7 +6,6 @@ use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use ed25519_dalek::{Signature, VerifyingKey};
 use futures_util::StreamExt;
 use reqwest::redirect::Policy;
-#[cfg(test)]
 use sha2::{Digest, Sha256};
 #[cfg(any(not(target_os = "macos"), test))]
 use std::io::{Read, Seek, SeekFrom};
@@ -34,6 +33,7 @@ pub fn validate_https_github_url(url_str: &str, repo: &str) -> Result<reqwest::U
             | "raw.githubusercontent.com"
             | "objects.githubusercontent.com"
             | "release-assets.githubusercontent.com"
+            | "github-releases.githubusercontent.com"
     );
     if !allowed {
         return Err(format!("Từ chối tên miền không tin cậy: {}", host));
@@ -48,7 +48,11 @@ pub fn validate_https_github_url(url_str: &str, repo: &str) -> Result<reqwest::U
     {
         return Err("Chỉ cho phép cổng HTTPS 443.".into());
     }
-    if lower_path.contains("..") || lower_path.contains("%2e%2e") {
+    if lower_path.contains("..")
+        || lower_path.contains("%2e")
+        || lower_path.contains("%2f")
+        || lower_path.contains("%5c")
+    {
         return Err("Từ chối đường dẫn chứa ký tự điều hướng không an toàn.".into());
     }
 
@@ -212,7 +216,6 @@ pub fn is_newer_version(remote: &str, current: &str) -> Result<bool, String> {
     Ok(r > c)
 }
 
-#[cfg(test)]
 pub fn sha256_file_hex(path: &Path) -> Result<(u64, String), String> {
     let mut file = std::fs::File::open(path)
         .map_err(|e| format!("Không mở được file để kiểm tra SHA-256: {}", e))?;
@@ -489,6 +492,27 @@ mod tests {
             )
             .is_ok()
         );
+        assert!(
+            validate_https_github_url(
+                "https://release-assets.githubusercontent.com/github-production-release-asset/1495820924/a4f7832a?sp=r&sv=2018-11-09&rsct=application%2Foctet-stream&sig=LZnVCE0%2F%2FQ%3D&jwt=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJwYXRoIjoicmVsZWFzZWFzc2V0In0.sig",
+                "HoangPhuc-P/Koto-JP"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_https_github_url(
+                "https://github-releases.githubusercontent.com/1495820924/asset?response-content-type=application%2Foctet-stream",
+                "HoangPhuc-P/Koto-JP"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_https_github_url(
+                "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v4.5.0/sub%2fevil.zip",
+                "HoangPhuc-P/Koto-JP"
+            )
+            .is_err()
+        );
 
         assert!(
             validate_https_github_url(
@@ -662,11 +686,13 @@ mod tests {
 
     #[test]
     fn test_select_platform_asset_macos_exact_arch() {
-        let make_asset = |filename: &str| AssetManifest {
+        let make_asset = |filename: &str, arch: Option<&str>| AssetManifest {
             filename: filename.into(),
             size: 100,
             sha256: "0".repeat(64),
             download_url: "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v5/a".into(),
+            exe_sha256: None,
+            arch: arch.map(|s| s.to_string()),
         };
         let arm_only = ReleaseManifest {
             schema_version: 1,
@@ -678,7 +704,7 @@ mod tests {
             windows: None,
             windows_installer: None,
             macos_dmg: None,
-            macos_arm64: Some(make_asset("KotoJP-macos-arm64.dmg")),
+            macos_arm64: Some(make_asset("KotoJP-macos-arm64.dmg", Some("arm64"))),
         };
         assert_eq!(
             select_platform_asset_for(&arm_only, "macos", "aarch64")
@@ -692,9 +718,9 @@ mod tests {
         );
 
         let x64_only = ReleaseManifest {
-            macos_dmg: Some(make_asset("KotoJP-macos-x64.dmg")),
+            macos_dmg: Some(make_asset("KotoJP-macos-x64.dmg", Some("x64"))),
             macos_arm64: None,
-            ..arm_only
+            ..arm_only.clone()
         };
         assert_eq!(
             select_platform_asset_for(&x64_only, "macos", "x86_64")
@@ -705,6 +731,24 @@ mod tests {
         assert!(
             select_platform_asset_for(&x64_only, "macos", "aarch64").is_err(),
             "aarch64 macOS must not silently fall back to x64 asset"
+        );
+
+        let universal = ReleaseManifest {
+            macos_dmg: Some(make_asset("KotoJP-macos.dmg", Some("universal"))),
+            macos_arm64: None,
+            ..arm_only
+        };
+        assert_eq!(
+            select_platform_asset_for(&universal, "macos", "aarch64")
+                .unwrap()
+                .filename,
+            "KotoJP-macos.dmg"
+        );
+        assert_eq!(
+            select_platform_asset_for(&universal, "macos", "x86_64")
+                .unwrap()
+                .filename,
+            "KotoJP-macos.dmg"
         );
     }
 
@@ -746,6 +790,12 @@ mod tests {
         assert!(exe_p.is_file());
         assert_eq!(exe_p.file_name().unwrap(), "KotoJP.exe");
         assert!(comp_dir.unwrap().join("HuongDanSuDung.txt").is_file());
+
+        // Regression: extracted EXE SHA-256 MUST be computed independently from outer ZIP SHA-256.
+        let (_, zip_sha) = sha256_file_hex(&ok_zip).unwrap();
+        let (_, exe_sha) = sha256_file_hex(&exe_p).unwrap();
+        assert_eq!(exe_sha.len(), 64);
+        assert_ne!(exe_sha, zip_sha);
 
         let evil_zip = tmp.join("evil.zip");
         {

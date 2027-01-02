@@ -16,18 +16,20 @@ use rusqlite::{params, OptionalExtension, Transaction};
 type LocalCardMeta = (i64, i32, i32, i32, i64, i64, i64, f64);
 
 /// Strictly commutative total order so `merge(A, B) == merge(B, A)` across devices.
+/// Orders by `updated_at` first so an explicit Undo (strictly newer monotonic `updated_at`)
+/// always wins over a stale pre-undo review on another device, while preserving tie-breaks.
 fn srs_progress_key(
     reps: i32,
     last_review: i64,
     updated_at: i64,
     stability: f64,
-) -> (i32, i64, i64, u64) {
+) -> (i64, i32, i64, u64) {
     let s_norm = if stability.is_finite() && stability >= 0.0 {
         stability.to_bits()
     } else {
         0
     };
-    (reps, last_review, updated_at, s_norm)
+    (updated_at, reps, last_review, s_norm)
 }
 
 impl Database {

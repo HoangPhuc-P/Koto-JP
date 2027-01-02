@@ -125,6 +125,7 @@ interface KotoRepository {
     ): PlacementResult? = null
     fun listKanaChart(script: String): List<KanaItem> = emptyList()
     fun exportAnkiTsv(jlptLevel: String, lessonFilter: Int): String = ""
+    fun importAnkiTsv(tsvContent: String): BackupImportResult? = null
     fun getSearchHistory(limit: Int): List<String>
     fun recordSearchHistory(query: String)
     fun clearSearchHistory()
@@ -282,6 +283,8 @@ class CoreKotoRepository(private val lease: KotoCoreLease) : KotoRepository {
     override fun listKanaChart(script: String): List<KanaItem> = coreListKanaChart(script)
     override fun exportAnkiTsv(jlptLevel: String, lessonFilter: Int): String =
         withCore { it.exportAnkiTsv(jlptLevel, lessonFilter) }
+    override fun importAnkiTsv(tsvContent: String): BackupImportResult =
+        withCore { it.importAnkiTsv(tsvContent) }
 
     override fun getSearchHistory(limit: Int): List<String> = withCore { it.getSearchHistory(limit) }
     override fun recordSearchHistory(query: String) = withCore { it.recordSearchHistory(query) }

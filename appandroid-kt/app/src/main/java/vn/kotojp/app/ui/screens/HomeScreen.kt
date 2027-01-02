@@ -491,11 +491,24 @@ fun HomeScreen(
             val readingDone = plan.readingDoneToday > 0
             val isBeginner = state.targetJlptLevel == "BEGINNER"
             val scopeLabel = state.targetJlptLevel.takeIf { it in quickLevels } ?: ""
+            val activeLp = state.allLevelProgress.firstOrNull { it.level.equals(state.targetJlptLevel, ignoreCase = true) }
+            val kanjiNew = activeLp?.let { (it.kanjiTotal - it.kanjiMastered).coerceAtLeast(0) } ?: 0
+            val grammarNew = activeLp?.let { (it.grammarTotal - it.grammarMastered).coerceAtLeast(0) } ?: 0
+            val kanjiLabel = if (plan.kanjiDue == 0 && kanjiNew > 0) {
+                "Kanji SRS (0 đến hạn · $kanjiNew mới)"
+            } else {
+                "Kanji SRS (đã ôn: ${plan.kanjiReviewedToday} · đến hạn: ${plan.kanjiDue})"
+            }
+            val grammarLabel = if (plan.grammarDue == 0 && grammarNew > 0) {
+                "Ngữ pháp SRS (0 đến hạn · $grammarNew mới)"
+            } else {
+                "Ngữ pháp SRS (đến hạn: ${plan.grammarDue})"
+            }
             val steps = buildList {
                 if (isBeginner) add(Triple("Bảng chữ cái Kana (Hiragana & Katakana)", false, onOpenKanaChart))
                 add(Triple("Từ vựng SRS (${plan.reviewedToday}/${plan.dailyGoal})", vocabDone, onStartQuickReview))
-                add(Triple("Kanji SRS (đã ôn: ${plan.kanjiReviewedToday} · đến hạn: ${plan.kanjiDue})", kanjiDone, onOpenKanjiTab))
-                add(Triple("Ngữ pháp SRS (đến hạn: ${plan.grammarDue})", grammarDone, onOpenGrammarTab))
+                add(Triple(kanjiLabel, kanjiDone, onOpenKanjiTab))
+                add(Triple(grammarLabel, grammarDone, onOpenGrammarTab))
                 add(Triple("Đọc hiểu Dokkai (hôm nay: ${plan.readingDoneToday})", readingDone, onOpenReadingTab))
             }
             Card(

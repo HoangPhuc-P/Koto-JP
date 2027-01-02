@@ -42,7 +42,9 @@ impl KotoUiState {
             return;
         }
         let mut rng = rand::thread_rng();
-        let target = items.choose(&mut rng).cloned().unwrap();
+        let Some(target) = items.choose(&mut rng).cloned() else {
+            return;
+        };
         let mut opts = vec![target.romaji.clone()];
         let mut pool: Vec<String> = items
             .iter()

@@ -4,7 +4,7 @@ use super::{
 };
 use crate::error::KotoJpError;
 use crate::japanese::{katakana_to_hiragana, normalize_romaji, strip_vietnamese_diacritics};
-use crate::models::{LessonSummary, VocabEntry};
+use crate::models::{BackupImportResult, LessonSummary, VocabEntry};
 use rusqlite::types::Value;
 use rusqlite::{params, params_from_iter, OptionalExtension};
 use serde::Deserialize;
@@ -613,6 +613,144 @@ impl Database {
             out.push('\n');
         }
         Ok(out)
+    }
+
+    /// Import custom vocabulary from an Anki-exported `.tsv` (or tab-separated) text file
+    /// into lesson 0 (`Từ của tôi`). Skips headers/comments and deduplicates by `(kanji, hiragana)`.
+    pub fn import_anki_tsv(&self, tsv_content: &str) -> Result<BackupImportResult, KotoJpError> {
+        const MAX_TSV_BYTES: usize = 16 * 1024 * 1024;
+        const MAX_TSV_ROWS: usize = 10_000;
+        if tsv_content.len() > MAX_TSV_BYTES {
+            return Err(KotoJpError::InvalidInput {
+                msg: "Tệp TSV vượt quá giới hạn an toàn (16 MB).".into(),
+            });
+        }
+        let clean = tsv_content.trim_start_matches('\u{FEFF}');
+        let now_m = now_unix_ms();
+
+        let mut existing: HashSet<(String, String)> = HashSet::new();
+        {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT kanji, hiragana FROM vocab WHERE lesson = 0")?;
+            let rows =
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            for r in rows {
+                let (k, h) = r?;
+                existing.insert((k.trim().to_string(), h.trim().to_string()));
+            }
+        }
+
+        let tx = self.conn.unchecked_transaction()?;
+        let mut parsed_rows = 0i32;
+        let mut inserted_rows = 0i32;
+
+        for (line_idx, raw_line) in clean.lines().enumerate() {
+            if parsed_rows as usize >= MAX_TSV_ROWS {
+                break;
+            }
+            let line = raw_line.trim_end_matches('\r');
+            if line.trim().is_empty() || line.trim_start().starts_with('#') {
+                continue;
+            }
+            let cols: Vec<&str> = line.split('\t').map(|c| c.trim()).collect();
+            if cols.len() < 2 {
+                continue;
+            }
+            // Skip common header row on line 0/1.
+            if line_idx <= 1 {
+                let c0 = cols[0].to_ascii_lowercase();
+                let c1 = cols[1].to_ascii_lowercase();
+                if (c0 == "kanji" || c0 == "front" || c0 == "word")
+                    && (c1 == "hiragana" || c1 == "reading" || c1 == "meaning" || c1 == "back")
+                {
+                    continue;
+                }
+            }
+
+            let kanji = cols[0];
+            let (hiragana, meaning, romaji, hanviet, example_jp, example_vi, level) =
+                if cols.len() == 2 {
+                    (cols[0], cols[1], "", "", "", "", "Của tôi")
+                } else if cols.len() >= 7 {
+                    // Matches KotoJP export_anki_tsv layout:
+                    // Kanji | Hiragana | Romaji | HanViet | MeaningVi | ExampleJp | ExampleVi | Tags
+                    let tags = cols.get(7).copied().unwrap_or("");
+                    let lvl = if tags.contains("JLPT_N5") {
+                        "N5"
+                    } else if tags.contains("JLPT_N4") {
+                        "N4"
+                    } else if tags.contains("JLPT_N3") {
+                        "N3"
+                    } else if tags.contains("JLPT_N2") {
+                        "N2"
+                    } else if tags.contains("JLPT_N1") {
+                        "N1"
+                    } else {
+                        "Của tôi"
+                    };
+                    (cols[1], cols[4], cols[2], cols[3], cols[5], cols[6], lvl)
+                } else {
+                    (
+                        cols[1],
+                        cols.get(2).copied().unwrap_or(""),
+                        cols.get(3).copied().unwrap_or(""),
+                        cols.get(4).copied().unwrap_or(""),
+                        cols.get(5).copied().unwrap_or(""),
+                        "",
+                        "Của tôi",
+                    )
+                };
+
+            if kanji.is_empty() || meaning.is_empty() {
+                continue;
+            }
+            parsed_rows += 1;
+            let key = (kanji.to_string(), hiragana.to_string());
+            if existing.contains(&key) {
+                continue;
+            }
+            existing.insert(key);
+
+            let id = format!(
+                "anki_{}_{}_{:x}",
+                now_m,
+                inserted_rows,
+                rand::random::<u32>()
+            );
+            tx.execute(
+                "INSERT OR REPLACE INTO custom_vocab
+                 (id, kanji, hiragana, romaji, hanviet, meaning, word_type, level, example_jp, example_vi, note, updated_at, deleted)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, '', ?7, ?8, ?9, 'Nhập từ Anki', ?10, 0)",
+                params![
+                    id, kanji, hiragana, romaji, hanviet, meaning, level, example_jp, example_vi,
+                    now_m
+                ],
+            )?;
+            self.upsert_custom_into_vocab(
+                &tx,
+                &id,
+                kanji,
+                hiragana,
+                romaji,
+                hanviet,
+                meaning,
+                "",
+                level,
+                example_jp,
+                example_vi,
+                "Nhập từ Anki",
+            )?;
+            inserted_rows += 1;
+        }
+        tx.commit()?;
+
+        Ok(BackupImportResult {
+            cards_merged: parsed_rows,
+            cards_updated: inserted_rows,
+            logs_added: 0,
+            settings_updated: 0,
+        })
     }
 }
 

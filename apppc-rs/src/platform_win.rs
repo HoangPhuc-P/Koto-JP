@@ -290,7 +290,10 @@ impl PlatformBridge for WindowsPlatformBridge {
 
     fn import_backup_dialog(&self) -> Result<Option<(String, String)>, String> {
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("Dữ liệu KotoJP", &["kotojp", "json"])
+            .add_filter(
+                "Dữ liệu KotoJP / Anki TSV",
+                &["kotojp", "json", "tsv", "txt"],
+            )
             .pick_file()
         else {
             return Ok(None);

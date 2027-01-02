@@ -227,8 +227,15 @@ internal fun TypingSubScreen(
                 } else {
                     Button(
                         onClick = {
-                            val target = card.hiragana.substringBefore('/').trim()
-                            val ok = kanaPreview.trim() == target || rawInput.trim() == card.kanji.trim() || rawInput.trim() == target
+                            val ok = uniffi.kotojp_core.checkTypingAnswer(
+                                userInput = kanaPreview.trim().ifBlank { rawInput.trim() },
+                                expectedKanji = card.kanji,
+                                expectedHiragana = card.hiragana
+                            ) || uniffi.kotojp_core.checkTypingAnswer(
+                                userInput = rawInput.trim(),
+                                expectedKanji = card.kanji,
+                                expectedHiragana = card.hiragana
+                            )
                             if (rawInput.isNotBlank()) {
                                 submitted = true
                                 isCorrect = ok

@@ -580,7 +580,7 @@ impl Database {
     }
 
     pub fn submit_grammar_review(
-        &self,
+        &mut self,
         grammar_id: &str,
         rating: ReviewRating,
         duration_ms: i64,
@@ -597,6 +597,23 @@ impl Database {
             Some(s) => s.saturating_mul(1000),
             None => now_unix_ms(),
         };
+        let has_prev_srs = self
+            .conn
+            .query_row(
+                "SELECT 1 FROM grammar_srs WHERE grammar_id = ?1",
+                params![gid],
+                |r| r.get::<_, i32>(0),
+            )
+            .optional()?
+            .is_some();
+        let prev_progress: Option<(bool, i64)> = self
+            .conn
+            .query_row(
+                "SELECT is_mastered, updated_at FROM grammar_progress WHERE grammar_id = ?1",
+                params![gid],
+                |r| Ok((r.get::<_, i32>(0)? != 0, r.get(1)?)),
+            )
+            .optional()?;
         let cur = self.get_or_default_grammar_card(gid)?;
         let retention = self.get_fsrs_retention();
         let next = fsrs::schedule_review_with_retention(&cur, rating, now_s, now_m, retention);
@@ -668,6 +685,21 @@ impl Database {
             ],
         )?;
         tx.commit()?;
+        if self.undo_stack.len() >= super::MAX_UNDO_STACK {
+            self.undo_stack.remove(0);
+        }
+        self.undo_stack.push(super::UndoTarget::Grammar {
+            grammar_id: gid.to_string(),
+            prev_state: if has_prev_srs {
+                Some(super::GrammarUndoSnapshot {
+                    card: cur,
+                    prev_progress,
+                })
+            } else {
+                None
+            },
+            log_id,
+        });
         Ok(next)
     }
 

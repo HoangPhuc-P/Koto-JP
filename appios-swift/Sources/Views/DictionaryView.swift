@@ -466,6 +466,33 @@ struct DictDetailSheetView: View {
                                 .font(.footnote)
                                 .foregroundStyle(palette.textMuted)
                         }
+                        let exKanji = currentEntry.exampleJp.unicodeScalars.compactMap { scalar -> String? in
+                            let v = scalar.value
+                            let isKanji = (0x4E00...0x9FFF).contains(v) || (0x3400...0x4DBF).contains(v)
+                            guard isKanji else { return nil }
+                            let s = String(scalar)
+                            return currentEntry.kanji.contains(s) ? nil : s
+                        }
+                        let uniqueExKanji = Array(NSOrderedSet(array: exKanji).array.compactMap { $0 as? String }.prefix(8))
+                        if !uniqueExKanji.isEmpty {
+                            WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 4) {
+                                Text("Kanji trong câu:")
+                                    .font(.caption2)
+                                    .foregroundStyle(palette.textMuted)
+                                ForEach(uniqueExKanji, id: \.self) { kch in
+                                    Button(kch) {
+                                        vm.dictQuery = kch
+                                        Task { await vm.performDictSearch(recordHistory: true) }
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(palette.surfaceVariant, in: Capsule())
+                                    .foregroundStyle(palette.textPrimary)
+                                }
+                            }
+                            .padding(.top, 2)
+                        }
                     }
                     Spacer()
                     Button {

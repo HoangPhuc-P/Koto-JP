@@ -118,7 +118,7 @@ pub(super) fn render_vocab_list_pane(
             .search_history
             .clone()
             .into_iter()
-            .take(5)
+            .take(3)
             .enumerate()
         {
             let hqc = hq.clone();

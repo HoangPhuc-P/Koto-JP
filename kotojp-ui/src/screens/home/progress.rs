@@ -563,13 +563,35 @@ pub(super) fn render_checklist_card(
                                         } else {
                                             theme.text_primary
                                         })
-                                        .child(format!(
-                                            "2. Ôn Ngữ pháp ({} đến hạn · {} đã ôn) & Kanji ({} đến hạn · {} đã ôn)",
-                                            dp.grammar_due,
-                                            dp.grammar_reviewed_today,
-                                            dp.kanji_due,
-                                            dp.kanji_reviewed_today
-                                        )),
+                                        .child({
+                                            let g_new = active_lp
+                                                .map(|lp| {
+                                                    (lp.grammar_total - lp.grammar_mastered).max(0)
+                                                })
+                                                .unwrap_or(0);
+                                            let k_new = active_lp
+                                                .map(|lp| {
+                                                    (lp.kanji_total - lp.kanji_mastered).max(0)
+                                                })
+                                                .unwrap_or(0);
+                                            let g_part = if dp.grammar_due == 0 && g_new > 0 {
+                                                format!("0 đến hạn · {g_new} mới")
+                                            } else {
+                                                format!(
+                                                    "{} đến hạn · {} đã ôn",
+                                                    dp.grammar_due, dp.grammar_reviewed_today
+                                                )
+                                            };
+                                            let k_part = if dp.kanji_due == 0 && k_new > 0 {
+                                                format!("0 đến hạn · {k_new} mới")
+                                            } else {
+                                                format!(
+                                                    "{} đến hạn · {} đã ôn",
+                                                    dp.kanji_due, dp.kanji_reviewed_today
+                                                )
+                                            };
+                                            format!("2. Ôn Ngữ pháp ({g_part}) & Kanji ({k_part})")
+                                        }),
                                 ),
                         )
                         .child(
@@ -591,13 +613,15 @@ pub(super) fn render_checklist_card(
                                         30.0,
                                         theme,
                                     )
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.state.courses_sub_tab = CoursesSubTab::Grammar;
-                                        this.state.reload_grammar();
-                                        this.state.start_grammar_srs();
-                                        this.state.active_tab = AppTab::Courses;
-                                        cx.notify();
-                                    })),
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.state.courses_sub_tab = CoursesSubTab::Grammar;
+                                            this.state.reload_grammar();
+                                            this.state.start_grammar_srs();
+                                            this.state.active_tab = AppTab::Courses;
+                                            cx.notify();
+                                        },
+                                    )),
                                 )
                                 .child(
                                     koto_button(
@@ -612,13 +636,15 @@ pub(super) fn render_checklist_card(
                                         30.0,
                                         theme,
                                     )
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.state.courses_sub_tab = CoursesSubTab::Kanji;
-                                        this.state.reload_kanji_courses();
-                                        this.state.start_kanji_srs();
-                                        this.state.active_tab = AppTab::Courses;
-                                        cx.notify();
-                                    })),
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.state.courses_sub_tab = CoursesSubTab::Kanji;
+                                            this.state.reload_kanji_courses();
+                                            this.state.start_kanji_srs();
+                                            this.state.active_tab = AppTab::Courses;
+                                            cx.notify();
+                                        },
+                                    )),
                                 ),
                         ),
                 )

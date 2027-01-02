@@ -580,6 +580,7 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
     suspend fun exportBackupJson(): String? = syncBackup.exportBackupJson()
     fun setBackupStatus(message: String, isError: Boolean = false) = syncBackup.setBackupStatus(message, isError)
     fun importBackupJson(json: String) = syncBackup.importBackupJson(json)
+    fun importAnkiTsv(tsvContent: String) = syncBackup.importAnkiTsv(tsvContent)
 
     // --- Delegated Updater methods ---
     fun checkForUpdate() = updater.checkForUpdate()

@@ -86,12 +86,10 @@ object KotoCoreHolder {
             if (isCancelled()) {
                 throw CancellationException("Initialization cancelled")
             }
-            if (sharedCore == null) {
-                val opened = KotoCoreInitializer.openLocked(appContext)
-                sharedCore = opened
+            val core = sharedCore ?: KotoCoreInitializer.openLocked(appContext).also {
+                sharedCore = it
                 seeded = false
             }
-            val core = sharedCore!!
             if (!seeded) {
                 try {
                     KotoCoreInitializer.seedLocked(appContext, core, isCancelled)

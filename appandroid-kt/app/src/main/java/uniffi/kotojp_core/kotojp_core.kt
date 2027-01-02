@@ -896,6 +896,10 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -1003,6 +1007,8 @@ internal interface UniffiLib : Library {
     ): Int
     fun uniffi_kotojp_core_fn_method_kotojpcore_grammar_due_count(`ptr`: Pointer,`jlptLevel`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
+    fun uniffi_kotojp_core_fn_method_kotojpcore_import_anki_tsv(`ptr`: Pointer,`tsvContent`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_method_kotojpcore_import_backup_json(`ptr`: Pointer,`jsonStr`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_method_kotojpcore_import_dictionary_pack_gzip(`ptr`: Pointer,`gzBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1075,6 +1081,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_method_kotojpcore_vocab_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
+    fun uniffi_kotojp_core_fn_func_check_typing_answer(`userInput`: RustBuffer.ByValue,`expectedKanji`: RustBuffer.ByValue,`expectedHiragana`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     fun uniffi_kotojp_core_fn_func_conjugate_word(`surface`: RustBuffer.ByValue,`reading`: RustBuffer.ByValue,`posTags`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_kotojp_core_fn_func_decrypt_sync_payload(`blob`: RustBuffer.ByValue,`keyB64`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1213,6 +1221,8 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_kotojp_core_rust_future_complete_void(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_kotojp_core_checksum_func_check_typing_answer(
+    ): Short
     fun uniffi_kotojp_core_checksum_func_conjugate_word(
     ): Short
     fun uniffi_kotojp_core_checksum_func_decrypt_sync_payload(
@@ -1321,6 +1331,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_grammar_due_count(
     ): Short
+    fun uniffi_kotojp_core_checksum_method_kotojpcore_import_anki_tsv(
+    ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_import_backup_json(
     ): Short
     fun uniffi_kotojp_core_checksum_method_kotojpcore_import_dictionary_pack_gzip(
@@ -1412,6 +1424,9 @@ private fun uniffiCheckContractApiVersion(lib: UniffiLib) {
 
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: UniffiLib) {
+    if (lib.uniffi_kotojp_core_checksum_func_check_typing_answer() != 22694.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_kotojp_core_checksum_func_conjugate_word() != 35305.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1572,6 +1587,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_grammar_due_count() != 61340.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_import_anki_tsv() != 59686.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_kotojp_core_checksum_method_kotojpcore_import_backup_json() != 2892.toShort()) {
@@ -2168,6 +2186,8 @@ public interface KotoJpCoreInterface {
     fun `grammarCount`(): kotlin.Int
     
     fun `grammarDueCount`(`jlptLevel`: kotlin.String): kotlin.Int
+    
+    fun `importAnkiTsv`(`tsvContent`: kotlin.String): BackupImportResult
     
     fun `importBackupJson`(`jsonStr`: kotlin.String): BackupImportResult
     
@@ -2847,6 +2867,19 @@ open class KotoJpCore: Disposable, AutoCloseable, KotoJpCoreInterface {
     uniffiRustCallWithError(KotoJpException) { _status ->
     UniffiLib.INSTANCE.uniffi_kotojp_core_fn_method_kotojpcore_grammar_due_count(
         it, FfiConverterString.lower(`jlptLevel`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(KotoJpException::class)override fun `importAnkiTsv`(`tsvContent`: kotlin.String): BackupImportResult {
+            return FfiConverterTypeBackupImportResult.lift(
+    callWithPointer {
+    uniffiRustCallWithError(KotoJpException) { _status ->
+    UniffiLib.INSTANCE.uniffi_kotojp_core_fn_method_kotojpcore_import_anki_tsv(
+        it, FfiConverterString.lower(`tsvContent`),_status)
 }
     }
     )
@@ -6217,7 +6250,16 @@ public object FfiConverterSequenceTypeVocabEntry: FfiConverterRustBuffer<List<Vo
             FfiConverterTypeVocabEntry.write(it, buf)
         }
     }
-} fun `conjugateWord`(`surface`: kotlin.String, `reading`: kotlin.String, `posTags`: kotlin.String): List<ConjugationRow> {
+} fun `checkTypingAnswer`(`userInput`: kotlin.String, `expectedKanji`: kotlin.String, `expectedHiragana`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_kotojp_core_fn_func_check_typing_answer(
+        FfiConverterString.lower(`userInput`),FfiConverterString.lower(`expectedKanji`),FfiConverterString.lower(`expectedHiragana`),_status)
+}
+    )
+    }
+    
+ fun `conjugateWord`(`surface`: kotlin.String, `reading`: kotlin.String, `posTags`: kotlin.String): List<ConjugationRow> {
             return FfiConverterSequenceTypeConjugationRow.lift(
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_kotojp_core_fn_func_conjugate_word(

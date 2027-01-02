@@ -140,6 +140,7 @@ pub struct VocabDetailCache {
 pub struct KotoUiState {
     pub core: Arc<KotoJpCore>,
     pub active_tab: AppTab,
+    pub show_settings_view: bool,
     pub theme_mode: ThemeMode,
     pub daily_goal: i32,
     pub onboarding_done: bool,
@@ -539,6 +540,7 @@ impl KotoUiState {
         let mut st = Self {
             core,
             active_tab: AppTab::Home,
+            show_settings_view: false,
             theme_mode,
             daily_goal,
             onboarding_done,

@@ -79,8 +79,7 @@ impl KotoAppView {
         let focus_handle = cx.focus_handle();
 
         let dict_search_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Tìm Kanji, Hiragana, Romaji, Anh, Việt, Gairaigo...")
+            InputState::new(window, cx).placeholder("Tìm Kanji, Kana, Romaji, Việt, Anh...")
         });
         let spotlight_search_input = cx.new(|cx| {
             InputState::new(window, cx)

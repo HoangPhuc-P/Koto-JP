@@ -305,3 +305,95 @@ pub fn parse_furigana(surface: &str, reading: &str) -> Vec<RubySegment> {
 
     segments
 }
+
+/// Remove bracketed annotations like `〔...〕`, `（...）`, `(...)` from a string,
+/// returning `(without_brackets, bracket_contents)`.
+fn split_bracket_variants(raw: &str) -> (String, Vec<String>) {
+    let mut stripped = String::with_capacity(raw.len());
+    let mut variants = Vec::new();
+    let chars: Vec<char> = raw.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let open = chars[i];
+        let close = match open {
+            '〔' => Some('〕'),
+            '（' => Some('）'),
+            '(' => Some(')'),
+            _ => None,
+        };
+        if let Some(end_ch) = close {
+            if let Some(rel) = chars[i + 1..].iter().position(|&c| c == end_ch) {
+                let inner: String = chars[i + 1..i + 1 + rel].iter().collect();
+                let inner_trim = inner.trim();
+                if !inner_trim.is_empty() {
+                    variants.push(inner_trim.to_string());
+                }
+                i += rel + 2;
+                continue;
+            }
+        }
+        stripped.push(open);
+        i += 1;
+    }
+    (stripped, variants)
+}
+
+fn normalize_typing_token(raw: &str) -> String {
+    katakana_to_hiragana(raw)
+        .chars()
+        .filter(|&c| {
+            !c.is_whitespace()
+                && !matches!(
+                    c,
+                    '・' | '〜' | '～' | '~' | '。' | '、' | ',' | '.' | '!' | '?' | '！' | '？'
+                )
+        })
+        .collect()
+}
+
+/// Check a learner's typing answer against `expected_kanji` and `expected_hiragana`,
+/// forgiving textbook bracket annotations (`法律〔法〕を守る`, `規則〔ルール〕`,
+/// `運転する（機械を）`), middot separators (`市・町・村`), slashes (`a / b`),
+/// Katakana vs Hiragana, and raw Romaji input.
+pub fn check_typing_answer(
+    user_input: &str,
+    expected_kanji: &str,
+    expected_hiragana: &str,
+) -> bool {
+    let raw_trim = user_input.trim();
+    if raw_trim.is_empty() {
+        return false;
+    }
+    let user_norm = normalize_typing_token(raw_trim);
+    let user_kana_norm = normalize_typing_token(&crate::romaji::romaji_to_hiragana(raw_trim));
+    if user_norm.is_empty() && user_kana_norm.is_empty() {
+        return false;
+    }
+
+    let mut accepted: Vec<String> = Vec::new();
+    let mut push_cand = |s: &str| {
+        let n = normalize_typing_token(s);
+        if !n.is_empty() && !accepted.contains(&n) {
+            accepted.push(n);
+        }
+    };
+
+    for field in [expected_hiragana, expected_kanji] {
+        for part in field.split(['/', '／', '、', ';']) {
+            let p = part.trim();
+            if p.is_empty() {
+                continue;
+            }
+            push_cand(p);
+            let (without_brackets, inners) = split_bracket_variants(p);
+            push_cand(&without_brackets);
+            for inner in inners {
+                push_cand(&inner);
+            }
+        }
+    }
+
+    accepted
+        .iter()
+        .any(|cand| cand == &user_norm || cand == &user_kana_norm)
+}

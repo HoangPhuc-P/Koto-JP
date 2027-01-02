@@ -251,6 +251,7 @@ fn flow_06_backup_export_import_and_updater_events(cx: &mut TestAppContext) {
 
     view.update(vcx, |v, cx| {
         v.state.active_tab = AppTab::Stats;
+        v.state.show_settings_view = true;
         v.state.export_backup_via(v.platform.as_ref());
         assert!(!v.state.backup_is_error);
         assert!(
@@ -286,6 +287,8 @@ fn flow_06_backup_export_import_and_updater_events(cx: &mut TestAppContext) {
         assert_eq!(v.state.update.phase, UpdatePhase::Verifying);
         assert_eq!(v.state.update.latest_version, "3.0.0");
         assert!(v.state.update.verified);
+        assert!(v.state.show_settings_view);
+        v.state.show_settings_view = false;
         cx.notify();
     });
     vcx.run_until_parked();

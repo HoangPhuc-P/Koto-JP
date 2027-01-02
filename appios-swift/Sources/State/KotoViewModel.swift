@@ -110,6 +110,7 @@ final class KotoViewModel: ObservableObject {
     @Published var cloudSyncStatus: String?
     @Published var isCloudSyncing: Bool = false
     @Published var cloudSyncPassphrase: String = ""
+    @Published var updateState: IosUpdateUiState = .idle
 
     var dictSearchTask: Task<Void, Never>?
     var grammarSearchTask: Task<Void, Never>?
@@ -194,6 +195,9 @@ final class KotoViewModel: ObservableObject {
             await loadReadingPassages()
             await performDictSearch(recordHistory: false)
             isLoading = false
+            Task { [weak self] in
+                await self?.checkForIosUpdate(passive: true)
+            }
         } catch {
             fatalErrorMessage = "Không thể khởi tạo cơ sở dữ liệu KotoJP: \(error.localizedDescription)"
             isLoading = false

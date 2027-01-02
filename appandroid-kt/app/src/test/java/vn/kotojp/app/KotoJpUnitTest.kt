@@ -173,7 +173,7 @@ class KotoJpUnitTest {
         assertTrue("Missing reading_n5_n1.json.gz", readingFile.isFile)
         val readingJson = java.util.zip.GZIPInputStream(readingFile.inputStream()).bufferedReader(Charsets.UTF_8).use { it.readText() }
         val readingArr = JSONArray(readingJson)
-        assertEquals(100, readingArr.length())
+        assertEquals(120, readingArr.length())
         val rLevels = mutableMapOf<String, Int>()
         for (i in 0 until readingArr.length()) {
             val r = readingArr.getJSONObject(i)
@@ -181,7 +181,7 @@ class KotoJpUnitTest {
             rLevels[lvl] = (rLevels[lvl] ?: 0) + 1
             assertTrue("Empty passageJp", r.getString("passageJp").isNotBlank())
         }
-        assertEquals(mapOf("N5" to 20, "N4" to 20, "N3" to 20, "N2" to 20, "N1" to 20), rLevels)
+        assertEquals(mapOf("N5" to 20, "N4" to 20, "N3" to 24, "N2" to 28, "N1" to 28), rLevels)
     }
 
     private fun relativeLuminance(rgb: Long): Double {

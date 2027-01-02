@@ -90,6 +90,10 @@ pub struct AssetManifest {
     pub size: u64,
     pub sha256: String,
     pub download_url: String,
+    #[serde(default)]
+    pub exe_sha256: Option<String>,
+    #[serde(default)]
+    pub arch: Option<String>,
 }
 
 pub type WindowsAssetManifest = AssetManifest;
@@ -100,6 +104,7 @@ pub struct VerifiedUpdate {
     pub filename: String,
     pub size: u64,
     pub sha256: String,
+    pub exe_sha256: Option<String>,
     pub download_url: String,
 }
 
@@ -109,12 +114,22 @@ pub(super) fn select_platform_asset_for<'a>(
     arch: &str,
 ) -> Result<&'a AssetManifest, String> {
     match (os, arch) {
-        ("macos", "aarch64") => manifest.macos_arm64.as_ref().ok_or_else(|| {
-            "Bản phát hành này chưa có gói cập nhật macOS Apple Silicon (arm64).".to_string()
-        }),
+        ("macos", "aarch64") => manifest
+            .macos_arm64
+            .as_ref()
+            .or_else(|| {
+                manifest
+                    .macos_dmg
+                    .as_ref()
+                    .filter(|a| matches!(a.arch.as_deref(), Some("universal" | "arm64")))
+            })
+            .ok_or_else(|| {
+                "Bản phát hành này chưa có gói cập nhật macOS Apple Silicon (arm64).".to_string()
+            }),
         ("macos", "x86_64") => manifest
             .macos_dmg
             .as_ref()
+            .filter(|a| !matches!(a.arch.as_deref(), Some("arm64")))
             .ok_or_else(|| "Bản phát hành này chưa có gói cập nhật macOS Intel (x64).".to_string()),
         ("macos", _) => Err("Kiến trúc macOS không được hỗ trợ.".to_string()),
         ("windows", _) => manifest
@@ -280,11 +295,23 @@ pub async fn check_for_update(state: &UpdaterState) -> Result<UpdateCheckResult,
         });
     }
 
+    let exe_sha256 = match &asset.exe_sha256 {
+        Some(raw) => {
+            let clean = raw.trim().to_ascii_lowercase();
+            if clean.len() != 64 || !clean.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Err("Thông tin kiểm tra an toàn EXE cập nhật không hợp lệ.".into());
+            }
+            Some(clean)
+        }
+        None => None,
+    };
+
     let verified = VerifiedUpdate {
         version: manifest.version.clone(),
         filename: asset.filename,
         size: asset.size,
         sha256: asset.sha256.to_ascii_lowercase(),
+        exe_sha256,
         download_url: asset.download_url,
     };
     if let Ok(mut guard) = state.inner.lock() {
@@ -478,7 +505,7 @@ pub async fn download_and_apply_update(
 
     #[cfg(not(target_os = "macos"))]
     {
-        let (final_new_exe, companion_dir): (PathBuf, Option<PathBuf>) =
+        let (final_new_exe, companion_dir, is_zip_package): (PathBuf, Option<PathBuf>, bool) =
             if update.filename.to_ascii_lowercase().ends_with(".zip") {
                 let zip_path = update_dir.join(&update.filename);
                 if zip_path.exists() {
@@ -487,9 +514,9 @@ pub async fn download_and_apply_update(
                 std::fs::rename(&part_path, &zip_path)
                     .map_err(|e| format!("Không thể chuẩn bị gói ZIP mới: {}", e))?;
                 let extract_dir = update_dir.join("extracted");
-                let extracted = extract_windows_zip_safe(&zip_path, &extract_dir)?;
+                let (exe_p, comp_dir) = extract_windows_zip_safe(&zip_path, &extract_dir)?;
                 let _ = std::fs::remove_file(&zip_path);
-                extracted
+                (exe_p, comp_dir, true)
             } else {
                 if let Err(err) = verify_pe_header(&part_path) {
                     let _ = std::fs::remove_file(&part_path);
@@ -500,8 +527,29 @@ pub async fn download_and_apply_update(
                 }
                 std::fs::rename(&part_path, &final_new_path)
                     .map_err(|e| format!("Không thể chuẩn bị file thực thi mới: {}", e))?;
-                (final_new_path, None)
+                (final_new_path, None, false)
             };
+
+        // Compute the actual EXE SHA-256 after extracting the verified ZIP so apply-update.ps1
+        // compares EXE-to-EXE instead of EXE-to-ZIP (which always failed and silently rolled back).
+        let target_exe_sha256 = if is_zip_package {
+            let (_, actual_exe_sha) =
+                verify::sha256_file_hex(&final_new_exe).inspect_err(|_| {
+                    let _ = std::fs::remove_dir_all(&update_dir);
+                })?;
+            if let Some(expected_manifest_exe_sha) = &update.exe_sha256
+                && actual_exe_sha != *expected_manifest_exe_sha
+            {
+                let _ = std::fs::remove_dir_all(&update_dir);
+                return Err(
+                    "Mã kiểm tra của KotoJP.exe bên trong gói ZIP không khớp manifest. Đã hủy cài đặt."
+                        .into(),
+                );
+            }
+            actual_exe_sha
+        } else {
+            update.sha256.clone()
+        };
 
         let current_exe = std::env::current_exe()
             .map_err(|e| format!("Không xác định được đường dẫn ứng dụng hiện tại: {}", e))?;
@@ -542,7 +590,7 @@ pub async fn download_and_apply_update(
             &current_exe,
             &final_new_exe,
             companion_dir.as_deref(),
-            &update.sha256,
+            &target_exe_sha256,
             expected_signer_thumbprint.as_deref(),
             needs_elevation,
         )?;

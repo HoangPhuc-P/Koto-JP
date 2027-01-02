@@ -324,6 +324,31 @@ impl KotoUiState {
         }
     }
 
+    pub fn import_anki_tsv_via(&mut self, platform: &dyn PlatformBridge) {
+        match platform.import_backup_dialog() {
+            Ok(Some((_name, txt))) => match self.core.import_anki_tsv(txt) {
+                Ok(res) => {
+                    self.backup_is_error = false;
+                    self.backup_status = format!(
+                        "Đã nhập {}/{} từ từ tệp Anki (.tsv) vào Từ của tôi!",
+                        res.cards_updated, res.cards_merged
+                    );
+                    self.reload_dict_lookup();
+                    self.refresh_stats();
+                }
+                Err(e) => {
+                    self.backup_is_error = true;
+                    self.backup_status = format!("Không thể nhập tệp Anki: {}", e);
+                }
+            },
+            Ok(None) => {}
+            Err(e) => {
+                self.backup_is_error = true;
+                self.backup_status = format!("Không thể mở tệp: {}", e);
+            }
+        }
+    }
+
     pub fn apply_platform_event(&mut self, ev: PlatformEvent) {
         match ev {
             PlatformEvent::OpenSpotlight => self.open_spotlight(),

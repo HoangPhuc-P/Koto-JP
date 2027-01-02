@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -490,6 +491,31 @@ fun DictionaryScreen(
                             Text("VÍ DỤ MINH HỌA", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = kotoColors.accentText)
                             Text(e.exampleJp, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                             if (e.exampleVi.isNotBlank()) Text(e.exampleVi, fontSize = 13.sp)
+                            val exKanji = remember(e.exampleJp, e.kanji) {
+                                e.exampleJp.filter { ch ->
+                                    val code = ch.code
+                                    ((code in 0x4E00..0x9FFF) || (code in 0x3400..0x4DBF)) && ch !in e.kanji
+                                }.toList().distinct().take(8)
+                            }
+                            if (exKanji.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        "Kanji trong câu:",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.align(Alignment.CenterVertically)
+                                    )
+                                    exKanji.forEach { kch ->
+                                        AssistChip(
+                                            onClick = { query = kch.toString() },
+                                            label = { Text(kch.toString(), fontSize = 12.sp) }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

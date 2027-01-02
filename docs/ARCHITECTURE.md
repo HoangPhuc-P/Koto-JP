@@ -1,4 +1,4 @@
-# Kiến trúc kỹ thuật KotoJP (v4.4.0)
+# Kiến trúc kỹ thuật KotoJP (v4.6.0)
 
 KotoJP áp dụng kiến trúc **dùng chung lõi, giao diện bản địa** (100% mã nguồn mở miễn phí, phát hành trực tiếp qua GitHub): toàn bộ nghiệp vụ, lưu trữ SQLite, chuẩn hóa tìm kiếm tiếng Nhật, thuật toán lặp lại ngắt quãng (**FSRS v5 cho từ vựng, ngữ pháp & Kanji**), bảng chữ cái Kana, đọc hiểu Dokkai, thi thử JLPT (`exam_history`) & bài kiểm tra xếp lớp, chấm điểm nét vẽ KanjiVG, xuất Anki `.tsv`, tạo đề trắc nghiệm và gộp sao lưu 2 chiều có mã hóa `.kotojp`/`.kotojp.enc` đều nằm gọn trong 1 crate Rust (`kotojp-core`), được sử dụng gốc trên cả **Windows**, **macOS**, **Android** và **iOS**.
 
@@ -20,6 +20,11 @@ KotoJP áp dụng kiến trúc **dùng chung lõi, giao diện bản địa** (1
 | **Mô hình dữ liệu & Lỗi** | `src/models.rs`, `src/error.rs` | Các struct/enum UniFFI (`DailyPlanStatus` gồm `kanji_due`/`kanji_reviewed_today`, `KanjiCardEntry`, `ExamHistoryRecord`, `LevelProgressSummary`) và lỗi tiếng Việt dễ hiểu `KotoJpError`. |
 | **Xuất UniFFI** | `src/lib.rs`, `src/bin/uniffi_bindgen.rs` | Sinh binding Kotlin (`uniffi.kotojp_core`) và Swift (`Sources/KotoJPCoreGenerated/`), đồng thời cung cấp `third_party_licenses_text()` và `privacy_policy_vi_text()`. |
 
+### Các API UniFFI thêm mới / cập nhật trong v4.6.0
+- Hàm tự do mới: `check_typing_answer(user_input, expected_kanji, expected_hiragana) -> bool` (chuẩn hóa dấu ngoặc `〔...〕`/`（...）`/`(...)`, nhiều nghĩa ngăn bởi `/`/`、` / `;`/`・`, chuyển đổi Katakana ↔ Hiragana & Romaji fallback dùng chung trên Desktop, Android và iOS).
+- Phương thức mới trên `KotoJpCore`: `import_anki_tsv(tsv_content) -> Result<BackupImportResult, KotoJpError>` (giới hạn 16 MB / 10.000 dòng, bỏ qua dòng tiêu đề, khử trùng lặp `(kanji, hiragana)`, chèn vào `lesson = 0`).
+- Mở rộng `undo_last_review()`: dùng `UndoTarget { Vocab, Kanji, Grammar }`, bảo toàn `is_mastered`/`mastered_updated_at` và ghi tombstone đơn điệu (`updated_at = now_unix_ms().max(cur_updated_at + 1)`), kết hợp thứ tự khóa LWW `srs_progress_key = (updated_at, reps, last_review, s_norm)` trong `backup/import.rs`.
+
 ### Các API UniFFI thêm mới / cập nhật trong v4.4.0
 - Cập nhật struct: `DailyPlanStatus` (+`kanji_due`, `kanji_reviewed_today`)
 - Struct mới: `KanjiCardEntry`, `ExamHistoryRecord`, `LevelProgressSummary`
@@ -35,7 +40,7 @@ KotoJP áp dụng kiến trúc **dùng chung lõi, giao diện bản địa** (1
 - `data/kanji_joyo.json.gz` (**927.3 KB**, 949,525 B, sha256 `83364736981f...`) — **2.136 Kanji Jōyō**, `100.0%` nghĩa Việt `orme-jp`, `100.0%` Hán Việt nguồn mở MIT, **2.136/2.136** nét vẽ KanjiVG, **2.136/2.136** gắn nhãn JLPT hợp lệ (`N5`: 79, `N4`: 166, `N3`: 367, `N2`: 367, `N1`: 1.157).
 - `data/cleanroom_vi_overrides.json.gz` (**1,070.9 KB**, 1,096,599 B) — Lớp phủ `kotojp-cleanroom` dùng lúc biên dịch (`14.176` mục; loại khỏi tài nguyên runtime APK Android).
 - `data/grammar_n5_n1.json.gz` (**70.3 KB**, 72,036 B) — **450 mẫu ngữ pháp N5–N1** (`N5: 80, N4: 85, N3: 105, N2: 100, N1: 80`), **450/450 (100.0%) `blankPromptJp`**.
-- `data/reading_n5_n1.json.gz` (**85.6 KB**, 87,700 B) — **100 bài đọc hiểu Dokkai** (20 bài/cấp N5–N1) và **256 câu hỏi trắc nghiệm**.
+- `data/reading_n5_n1.json.gz` (**120.5 KB**) — **120 bài đọc hiểu Dokkai** (`N5: 20, N4: 20, N3: 24, N2: 28, N1: 28`) và **317 câu hỏi trắc nghiệm**.
 - Tổng 3 gói `vocab_data` + `dict_core` + `kanji_joyo`: **4.31 MB** (`4,519,894 B`). Toàn văn giấy phép được lưu tại `LICENSES/` và đóng gói kèm bản phát hành.
 
 ---
@@ -54,7 +59,7 @@ KotoJP áp dụng kiến trúc **dùng chung lõi, giao diện bản địa** (1
   - Dùng giọng `say` bản địa, kiểm tra dung lượng đĩa bằng `libc::statvfs`, giải nén cập nhật bằng `zip 9.10.1`.
 - **Đồng bộ LAN & Tự cập nhật dùng chung (`lan_sync.rs`, `updater/`):**
   - Máy chủ Tokio **TLS** tạm thời (`rcgen` + `tokio-rustls`, ghim dấu vân tay SHA-256 trong QR) + mã hóa AES-256-GCM 2 chiều cho cả 4 hệ điều hành.
-  - Trình cập nhật Ed25519 kiểm tra các trường `windows`, `android` và tùy chọn `windows_installer` / `macos_dmg` / `ios_ipa`.
+  - Trình cập nhật Ed25519 kiểm tra các trường `windows` (kèm `exe_sha256` sau giải nén & ghi lỗi vào `update-apply.log` khi rollback), `android`, `macos_dmg`/`macos_arm64` (chấp nhận `arch: "universal"`/`"arm64"` trên Apple Silicon) và `ios_ipa`. Cả Windows/macOS/Android/iOS đều kiểm tra path-traversal chỉ trên `uri.path`/`rawPath` (cho phép `%2F` trong query redirect hợp lệ của GitHub CDN) và ưu tiên tải manifest từ nhánh `updater-metadata`.
 
 ---
 
@@ -70,12 +75,13 @@ KotoJP áp dụng kiến trúc **dùng chung lõi, giao diện bản địa** (1
 
 ## 4. Ứng dụng iOS (`appios-swift/`)
 
-- **Phát hành không qua App Store:** Đã gỡ `fastlane/`; CI (`macos-15`) xuất tệp chưa ký `KotoJP-ios-unsigned.ipa` cho **AltStore / SideStore / TrollStore**, hoặc tự biên dịch qua XcodeGen (`project.yml`) + `scripts/build-xcframework.sh` + binding Swift (`Sources/KotoJPCoreGenerated/`).
-- **Tách giao diện & tính năng:** Tách `Sources/Views/CoursesView.swift` → `Sources/Views/Courses/{CoursesView, VocabCourseView, KanjiCourseView, GrammarCourseView, ReadingCourseView, KanaCourseView}.swift`. Đồng bộ đầy đủ `CourseSegment.kanji`, `KanjiCourseView` + `KanjiStrokeView`, màn hình Hôm nay theo cấp, `gradeJlptMockExam`, Bản đồ làm chủ, `examHistory`, `AVSpeechSynthesizer`, `CloudFolderSyncManager` (iCloud Drive / Files), QR LAN TLS ghim dấu vân tay, `KotoJPWidget` và `KotoJPTests`.
+- **Phát hành không qua App Store:** Đã gỡ `fastlane/`; CI (`macos-15-intel`) xuất tệp chưa ký `KotoJP-ios-unsigned.ipa` cho **AltStore / SideStore / TrollStore**, hoặc tự biên dịch qua XcodeGen (`project.yml`) + `scripts/build-xcframework.sh` + binding Swift (`Sources/KotoJPCoreGenerated/`).
+- **Tự cập nhật Ed25519 trên iOS:** Bổ sung `Sources/Services/GithubAppUpdater.swift` (dùng `CryptoKit.Curve25519.Signing.PublicKey`, kiểm tra allowlist chỉ trên `path`, chống hạ cấp phiên bản, ưu tiên nhánh `updater-metadata`) và `Sources/State/KotoViewModel+Updater.swift`, hiển thị trong `SettingsSyncView.swift` kèm nút mở AltStore/SideStore/GitHub Release.
+- **Tách giao diện & tính năng:** Tách `Sources/Views/CoursesView.swift` → `Sources/Views/Courses/` và tách cài đặt/đồng bộ/Anki/cập nhật/giấy phép ra `Sources/Views/SettingsSyncView.swift` (mở từ nút bánh răng ⚙️ ở `StatsView`). Đồng bộ đầy đủ `CourseSegment.kanji`, `KanjiCourseView` + `KanjiStrokeView`, màn hình Hôm nay theo cấp, `gradeJlptMockExam`, Bản đồ làm chủ, `examHistory`, `AVSpeechSynthesizer`, `CloudFolderSyncManager` (iCloud Drive / Files), QR LAN TLS ghim dấu vân tay, `KotoJPWidget` và `KotoJPTests`.
 
 ---
 
 ## 5. Kiến trúc phát hành & tự cập nhật có chữ ký
 
 - **Bảo mật:** `Cargo.lock` đạt **0 lỗ hổng bảo mật RustSec** (`zip 9.10.1`, `rusqlite 0.44.0`, `curve25519-dalek 4.1.4`, `zbus 5.19.3/6.12.0`). Toàn bộ 54 tham chiếu GitHub Actions `uses:` trong `ci.yml`, `release.yml` và `security.yml` đều ghim theo commit SHA 40 ký tự.
-- **Xuất bản:** `.github/workflows/release.yml` kiểm tra đồng bộ phiên bản (`scripts/bump-version.py --check`), dựng Windows (ZIP + Inno Setup), macOS (`macos-15` DMG), Android (1 APK ký), và iOS (`macos-15` IPA chưa ký), ký Ed25519 cho `manifest.json` + `SHA256SUMS.txt`, điền mã băm SHA-256 thực vào manifest **Winget**, **Scoop**, **Homebrew Cask**, cập nhật nhánh `updater-metadata` và xuất bản GitHub Release.
+- **Xuất bản:** `.github/workflows/release.yml` kiểm tra đồng bộ phiên bản (`scripts/bump-version.py --check`), dựng Windows (ZIP + Inno Setup + chuyển tiếp `dist/KotoJP.exe` để ký `exe_sha256`), macOS (`macos-15-intel`, biên dịch Universal `x86_64` + `aarch64` qua `lipo -create`, fallback an toàn sang `x64` kèm `dist/macos-arch.txt`), Android (1 APK ký), và iOS (IPA chưa ký truyền qua `--ios-ipa`), ký Ed25519 cho `manifest.json` + `SHA256SUMS.txt`, điền mã băm SHA-256 thực vào manifest **Winget**, **Scoop**, **Homebrew Cask**, cập nhật nhánh `updater-metadata` và xuất bản GitHub Release.

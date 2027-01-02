@@ -1,4 +1,7 @@
-use super::{normalize_jlpt_filter, now_unix_ms, now_unix_sec, Database};
+use super::{
+    normalize_jlpt_filter, now_unix_ms, now_unix_sec, Database, KanjiUndoSnapshot, UndoTarget,
+    MAX_UNDO_STACK,
+};
 use crate::error::KotoJpError;
 use crate::fsrs;
 use crate::models::{CardState, KanjiCardEntry, KanjiInfo, ReviewRating, SrsCardRecord};
@@ -351,7 +354,7 @@ impl Database {
     }
 
     pub fn submit_kanji_review(
-        &self,
+        &mut self,
         kanji_char: &str,
         rating: ReviewRating,
         stroke_score: i32,
@@ -370,6 +373,28 @@ impl Database {
             None => now_unix_ms(),
         };
         let safe_stroke = stroke_score.clamp(0, 100);
+        let prev_snapshot: Option<KanjiUndoSnapshot> = self
+            .conn
+            .query_row(
+                "SELECT state, stability, difficulty, due_at, last_review, reps, lapses,
+                        is_mastered, best_stroke_score
+                 FROM kanji_srs WHERE kanji_char = ?1",
+                params![ch],
+                |r| {
+                    Ok(KanjiUndoSnapshot {
+                        state: r.get(0)?,
+                        stability: r.get(1)?,
+                        difficulty: r.get(2)?,
+                        due_at: r.get(3)?,
+                        last_review: r.get(4)?,
+                        reps: r.get(5)?,
+                        lapses: r.get(6)?,
+                        is_mastered: r.get::<_, i32>(7)? != 0,
+                        best_stroke_score: r.get(8)?,
+                    })
+                },
+            )
+            .optional()?;
         let (cur, prev_best) = self.get_or_default_kanji_srs(ch, now_s)?;
         let retention = self.get_fsrs_retention();
         let next = fsrs::schedule_review_with_retention(&cur, rating, now_s, now_m, retention);
@@ -416,7 +441,17 @@ impl Database {
                 now_s,
             ],
         )?;
+        let log_row_id = tx.last_insert_rowid();
         tx.commit()?;
+
+        if self.undo_stack.len() >= MAX_UNDO_STACK {
+            self.undo_stack.remove(0);
+        }
+        self.undo_stack.push(UndoTarget::Kanji {
+            kanji_char: ch.to_string(),
+            prev_state: prev_snapshot,
+            log_row_id,
+        });
 
         let info = self.get_kanji_info_single(ch)?.unwrap_or(KanjiInfo {
             character: ch.to_string(),

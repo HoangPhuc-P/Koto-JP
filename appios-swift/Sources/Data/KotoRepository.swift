@@ -432,6 +432,10 @@ actor KotoRepository {
         try core.exportAnkiTsv(jlptLevel: jlptLevel, lessonFilter: lessonFilter)
     }
 
+    func importAnkiTsv(tsvContent: String) throws -> BackupImportResult {
+        try core.importAnkiTsv(tsvContent: tsvContent)
+    }
+
     nonisolated static func thirdPartyLicenses() -> String {
         thirdPartyLicensesText()
     }

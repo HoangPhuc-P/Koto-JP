@@ -23,9 +23,13 @@ impl KotoUiState {
         if user_kana.is_empty() && user_raw.is_empty() {
             return;
         }
-        let target_hira = card.hiragana.trim().split('/').next().unwrap_or("").trim();
         let is_correct =
-            user_kana == target_hira || user_raw == card.kanji.trim() || user_raw == target_hira;
+            kotojp_core::check_typing_answer(user_kana, card.kanji.clone(), card.hiragana.clone())
+                || kotojp_core::check_typing_answer(
+                    user_raw,
+                    card.kanji.clone(),
+                    card.hiragana.clone(),
+                );
         self.typing_submitted = true;
         self.typing_is_correct = is_correct;
         let duration_ms = self.fc_card_shown_at.elapsed().as_millis().min(120_000) as i64;

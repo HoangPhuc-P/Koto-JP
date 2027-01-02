@@ -150,6 +150,7 @@ def build_manifest_and_sums(
     android_file: Path | None,
     release_notes: str,
     published_at: str | None = None,
+    windows_exe: Path | None = None,
     windows_installer: Path | None = None,
     macos_dmg: Path | None = None,
     macos_arch: str | None = None,
@@ -177,6 +178,12 @@ def build_manifest_and_sums(
     }
     sums: list[tuple[str, str]] = []
 
+    win_extra: dict = {"min_os": "Windows 10 x64"}
+    if windows_exe is not None:
+        if not windows_exe.is_file():
+            raise FileNotFoundError(f"Windows EXE not found: {windows_exe}")
+        _, exe_sha = sha256_file(windows_exe)
+        win_extra["exe_sha256"] = exe_sha
     _add_optional_asset(
         manifest=manifest,
         sums=sums,
@@ -185,7 +192,7 @@ def build_manifest_and_sums(
         key="windows",
         label="Windows",
         asset_file=windows_file,
-        extra={"min_os": "Windows 10 x64"},
+        extra=win_extra,
     )
     _add_optional_asset(
         manifest=manifest,
@@ -269,6 +276,7 @@ def cmd_sign(args: argparse.Namespace) -> int:
         tag=args.tag,
         android_version_code=args.android_version_code,
         windows_file=args.windows_file,
+        windows_exe=getattr(args, "windows_exe", None),
         android_file=args.android_file,
         windows_installer=getattr(args, "windows_installer", None),
         macos_dmg=getattr(args, "macos_dmg", None),
@@ -339,11 +347,13 @@ def cmd_self_test(_: argparse.Namespace) -> int:
         ).decode("ascii")
 
         win = tmp_dir / "KotoJP-windows-x64.zip"
+        win_exe = tmp_dir / "KotoJP.exe"
         win_inst = tmp_dir / "KotoJP-windows-x64-setup.exe"
         and_apk = tmp_dir / "KotoJP-android.apk"
         mac_dmg = tmp_dir / "KotoJP-macos.dmg"
         ios_ipa = tmp_dir / "KotoJP-ios.ipa"
         win.write_bytes(b"PK\x03\x04test-windows-zip-archive")
+        win_exe.write_bytes(b"MZtest-windows-exe-inner")
         win_inst.write_bytes(b"MZtest-windows-installer")
         and_apk.write_bytes(b"PK-test-android-apk")
         mac_dmg.write_bytes(b"DMG-test-macos")
@@ -386,9 +396,11 @@ def cmd_self_test(_: argparse.Namespace) -> int:
             tag="v5.0.0",
             android_version_code=14,
             windows_file=win,
+            windows_exe=win_exe,
             android_file=and_apk,
             windows_installer=win_inst,
             macos_dmg=mac_dmg,
+            macos_arch="universal",
             ios_ipa=ios_ipa,
             release_notes="Test release notes",
             release_notes_file=None,
@@ -419,11 +431,13 @@ def cmd_self_test(_: argparse.Namespace) -> int:
         manifest_obj = json.loads(manifest_bytes.decode("utf-8"))
         assert manifest_obj["schema_version"] == 1
         assert manifest_obj["windows"]["sha256"] == hashlib.sha256(win.read_bytes()).hexdigest()
+        assert manifest_obj["windows"]["exe_sha256"] == hashlib.sha256(win_exe.read_bytes()).hexdigest()
         assert manifest_obj["android"]["sha256"] == hashlib.sha256(and_apk.read_bytes()).hexdigest()
         assert manifest_obj["windows_installer"]["sha256"] == hashlib.sha256(win_inst.read_bytes()).hexdigest()
         assert manifest_obj["macos_dmg"]["sha256"] == hashlib.sha256(mac_dmg.read_bytes()).hexdigest()
+        assert manifest_obj["macos_dmg"]["arch"] == "universal"
         assert manifest_obj["ios_ipa"]["sha256"] == hashlib.sha256(ios_ipa.read_bytes()).hexdigest()
-        print("[PASS] sign-release-manifest.py self-test passed (v4 compat + v5 4-OS)!")
+        print("[PASS] sign-release-manifest.py self-test passed (v4 compat + v5 4-OS + exe_sha256 + universal)!")
         return 0
 
 
@@ -437,6 +451,7 @@ def main() -> int:
     p_sign.add_argument("--tag", required=True)
     p_sign.add_argument("--android-version-code", type=int, required=True)
     p_sign.add_argument("--windows-file", type=Path, default=None)
+    p_sign.add_argument("--windows-exe", type=Path, default=None)
     p_sign.add_argument("--android-file", type=Path, default=None)
     p_sign.add_argument("--windows-installer", type=Path, default=None)
     p_sign.add_argument("--macos-dmg", type=Path, default=None)

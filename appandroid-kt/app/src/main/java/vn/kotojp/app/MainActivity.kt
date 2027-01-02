@@ -59,6 +59,7 @@ import vn.kotojp.app.ui.screens.DictionaryScreen
 import vn.kotojp.app.ui.screens.HomeScreen
 import vn.kotojp.app.ui.screens.practice.PracticeScreen
 import vn.kotojp.app.ui.screens.StatsScreen
+import vn.kotojp.app.ui.screens.SettingsSyncScreen
 import vn.kotojp.app.ui.theme.KotoTheme
 import vn.kotojp.app.ui.theme.LocalKotoColors
 
@@ -101,6 +102,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by vm.ui.collectAsStateWithLifecycle()
             var currentTab by rememberSaveable { mutableIntStateOf(0) }
+            var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
 
             var practiceInitialMode by rememberSaveable { mutableIntStateOf(0) }
             var practiceNavNonce by rememberSaveable { mutableIntStateOf(0) }
@@ -201,7 +203,7 @@ class MainActivity : ComponentActivity() {
                                                 modifier = Modifier.size(24.dp)
                                             )
                                             Text(
-                                                text = NAV_ITEMS[currentTab].label,
+                                                text = if (showSettingsScreen) "Cài đặt & Đồng bộ" else NAV_ITEMS[currentTab].label,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 fontSize = 20.sp,
                                                 maxLines = 1,
@@ -217,6 +219,13 @@ class MainActivity : ComponentActivity() {
                                             Icon(
                                                 painterResource(R.drawable.ic_ui_search),
                                                 contentDescription = "Tra nhanh",
+                                                modifier = Modifier.size(21.dp)
+                                            )
+                                        }
+                                        IconButton(onClick = { showSettingsScreen = !showSettingsScreen }) {
+                                            Icon(
+                                                painterResource(R.drawable.ic_ui_settings),
+                                                contentDescription = "Cài đặt & Đồng bộ",
                                                 modifier = Modifier.size(21.dp)
                                             )
                                         }
@@ -243,8 +252,11 @@ class MainActivity : ComponentActivity() {
                                     ) {
                                         NAV_ITEMS.forEach { item ->
                                             NavigationBarItem(
-                                                selected = currentTab == item.idx,
-                                                onClick = { currentTab = item.idx },
+                                                selected = !showSettingsScreen && currentTab == item.idx,
+                                                onClick = {
+                                                    showSettingsScreen = false
+                                                    currentTab = item.idx
+                                                },
                                                 colors = NavigationBarItemDefaults.colors(
                                                     selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                                     selectedTextColor = LocalKotoColors.current.accentText,
@@ -315,7 +327,9 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                    when (currentTab) {
+                                    if (showSettingsScreen) {
+                                        SettingsSyncScreen(state = state, vm = vm)
+                                    } else when (currentTab) {
                                         0 -> HomeScreen(
                                             state = state,
                                             onSetDailyGoal = { goal -> vm.setDailyGoal(goal) },

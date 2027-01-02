@@ -51,10 +51,10 @@ impl Render for KotoAppView {
                 ),
         );
 
-        // 2. Left Sidebar (220px) — 5 clean navigation tabs
+        // 2. Left Sidebar (220px) — 5 clean navigation tabs + Settings gear in footer
         let mut nav_list = div().flex().flex_col().gap(px(6.0)).w_full();
         for tab in AppTab::ALL {
-            let active = self.state.active_tab == tab;
+            let active = !self.state.show_settings_view && self.state.active_tab == tab;
             let badge = if tab == AppTab::Home {
                 self.state.stats.due_count
             } else {
@@ -98,6 +98,7 @@ impl Render for KotoAppView {
                     }
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    this.state.show_settings_view = false;
                     this.state.active_tab = tab;
                     if tab == AppTab::Stats {
                         this.refresh_audio_cache_stats_async(cx);
@@ -205,6 +206,28 @@ impl Render for KotoAppView {
                     )
                     .child(
                         koto_button(
+                            "sidebar-settings",
+                            Some(icons::SETTINGS),
+                            "Cài đặt & Đồng bộ",
+                            if self.state.show_settings_view {
+                                ButtonVariant::Primary
+                            } else {
+                                ButtonVariant::Secondary
+                            },
+                            36.0,
+                            &theme,
+                        )
+                        .w_full()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.state.show_settings_view = !this.state.show_settings_view;
+                            if this.state.show_settings_view {
+                                this.refresh_audio_cache_stats_async(cx);
+                            }
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        koto_button(
                             "sidebar-theme-toggle",
                             Some(theme_ico),
                             theme_lbl,
@@ -237,7 +260,11 @@ impl Render for KotoAppView {
                     .text_size(px(19.0))
                     .font_weight(gpui::FontWeight::BOLD)
                     .text_color(theme.text_primary)
-                    .child(self.state.active_tab.label()),
+                    .child(if self.state.show_settings_view {
+                        "Cài đặt & Đồng bộ"
+                    } else {
+                        self.state.active_tab.label()
+                    }),
             );
 
         // Optional dismissible notice banner when Japanese voice pack is missing
@@ -302,49 +329,76 @@ impl Render for KotoAppView {
         });
 
         // 4. Main Active Content Area
-        let active_content: AnyElement = match self.state.active_tab {
-            AppTab::Dictionary => div()
+        let active_content: AnyElement = if self.state.show_settings_view {
+            div()
                 .flex_1()
                 .min_h(px(0.0))
                 .min_w(px(0.0))
                 .overflow_hidden()
                 .flex()
                 .flex_col()
-                .p(px(18.0))
-                .child(screens::dictionary::render_dictionary(
-                    self, &theme, window, cx,
-                ))
-                .into_any_element(),
-            tab => {
-                let inner = match tab {
-                    AppTab::Home => screens::home::render_home(self, &theme, window, cx),
-                    AppTab::Practice => {
-                        screens::practice::render_practice(self, &theme, window, cx)
-                    }
-                    AppTab::Courses => screens::courses::render_courses(self, &theme, window, cx),
-                    AppTab::Stats => screens::stats::render_stats(self, &theme, window, cx),
-                    AppTab::Dictionary => unreachable!(),
-                };
-                div()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .w_full()
+                        .overflow_y_scrollbar()
+                        .id("settings-view-scroll")
+                        .pl(px(22.0))
+                        .pr(px(24.0))
+                        .py(px(18.0))
+                        .child(screens::stats::render_settings_page(
+                            self, &theme, window, cx,
+                        )),
+                )
+                .into_any_element()
+        } else {
+            match self.state.active_tab {
+                AppTab::Dictionary => div()
                     .flex_1()
                     .min_h(px(0.0))
                     .min_w(px(0.0))
                     .overflow_hidden()
                     .flex()
                     .flex_col()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_h(px(0.0))
-                            .w_full()
-                            .overflow_y_scrollbar()
-                            .id(("main-tab-scroll", tab as usize))
-                            .pl(px(22.0))
-                            .pr(px(24.0))
-                            .py(px(18.0))
-                            .child(inner),
-                    )
-                    .into_any_element()
+                    .p(px(18.0))
+                    .child(screens::dictionary::render_dictionary(
+                        self, &theme, window, cx,
+                    ))
+                    .into_any_element(),
+                tab => {
+                    let inner = match tab {
+                        AppTab::Home => screens::home::render_home(self, &theme, window, cx),
+                        AppTab::Practice => {
+                            screens::practice::render_practice(self, &theme, window, cx)
+                        }
+                        AppTab::Courses => {
+                            screens::courses::render_courses(self, &theme, window, cx)
+                        }
+                        AppTab::Stats => screens::stats::render_stats(self, &theme, window, cx),
+                        AppTab::Dictionary => unreachable!(),
+                    };
+                    div()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_h(px(0.0))
+                                .w_full()
+                                .overflow_y_scrollbar()
+                                .id(("main-tab-scroll", tab as usize))
+                                .pl(px(22.0))
+                                .pr(px(24.0))
+                                .py(px(18.0))
+                                .child(inner),
+                        )
+                        .into_any_element()
+                }
             }
         };
 

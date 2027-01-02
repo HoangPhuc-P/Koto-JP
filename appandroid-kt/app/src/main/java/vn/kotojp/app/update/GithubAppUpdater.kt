@@ -139,32 +139,40 @@ object GithubAppUpdater {
             if (name == "manifest.json.sig") sigUrl = dl
         }
 
-        val (manifestBytes, sigBytes) = if (manifestUrl.isNotBlank() && sigUrl.isNotBlank()) {
-            Pair(
-                fetcher(manifestUrl, repo, MAX_MANIFEST_BYTES),
-                fetcher(sigUrl, repo, MAX_SIG_BYTES)
-            )
-        } else {
-            if (!SAFE_TAG_RE.matches(tagName) || tagName.contains("..")) {
-                throw IOException("Tên phiên bản phát hành không hợp lệ.")
-            }
-            val rawBase = "https://raw.githubusercontent.com/$repo/updater-metadata"
-            val candidates = listOf(
-                "$rawBase/releases/$tagName/manifest.json" to "$rawBase/releases/$tagName/manifest.json.sig",
-                "$rawBase/latest/manifest.json" to "$rawBase/latest/manifest.json.sig"
-            )
+        val (manifestBytes, sigBytes) = run {
             var fetched: Pair<ByteArray, ByteArray>? = null
             var lastErr: Exception? = null
-            for ((mCandidate, sCandidate) in candidates) {
-                try {
-                    fetched = Pair(
-                        fetcher(mCandidate, repo, MAX_MANIFEST_BYTES),
-                        fetcher(sCandidate, repo, MAX_SIG_BYTES)
-                    )
-                    break
-                } catch (e: Exception) {
-                    lastErr = e
+            // Prefer raw.githubusercontent.com/updater-metadata first (avoids 302 redirect hops).
+            if (SAFE_TAG_RE.matches(tagName) && !tagName.contains("..")) {
+                val rawBase = "https://raw.githubusercontent.com/$repo/updater-metadata"
+                val candidates = listOf(
+                    "$rawBase/releases/$tagName/manifest.json" to "$rawBase/releases/$tagName/manifest.json.sig",
+                    "$rawBase/latest/manifest.json" to "$rawBase/latest/manifest.json.sig"
+                )
+                for ((mCandidate, sCandidate) in candidates) {
+                    try {
+                        val mBytes = fetcher(mCandidate, repo, MAX_MANIFEST_BYTES)
+                        val sBytes = fetcher(sCandidate, repo, MAX_SIG_BYTES)
+                        val candidateTag = runCatching {
+                            JSONObject(String(mBytes, Charsets.UTF_8)).optString("tag", "").trim()
+                        }.getOrDefault("")
+                        if (candidateTag == tagName) {
+                            fetched = Pair(mBytes, sBytes)
+                            break
+                        }
+                    } catch (e: Exception) {
+                        lastErr = e
+                    }
                 }
+            } else if (manifestUrl.isBlank() || sigUrl.isBlank()) {
+                throw IOException("Tên phiên bản phát hành không hợp lệ.")
+            }
+
+            if (fetched == null && manifestUrl.isNotBlank() && sigUrl.isNotBlank()) {
+                fetched = Pair(
+                    fetcher(manifestUrl, repo, MAX_MANIFEST_BYTES),
+                    fetcher(sigUrl, repo, MAX_SIG_BYTES)
+                )
             }
             if (fetched == null && lastErr != null) {
                 runCatching { android.util.Log.w("GithubAppUpdater", "metadata fallback failed for $tagName", lastErr) }
@@ -273,6 +281,13 @@ object GithubAppUpdater {
         var redirects = 0
         while (true) {
             if (!UpdateVerifier.isAllowedHttpsUrl(currentUrl, repo)) {
+                val rejectedHost = runCatching { java.net.URI(currentUrl).host ?: "unknown" }.getOrDefault("invalid-uri")
+                runCatching {
+                    vn.kotojp.app.data.DiagnosticLogger.log(
+                        "Updater",
+                        "rejected redirect host=$rejectedHost hop=$redirects"
+                    )
+                }
                 throw IOException("Từ chối chuyển hướng tới địa chỉ không an toàn.")
             }
             val urlObj = URL(currentUrl)

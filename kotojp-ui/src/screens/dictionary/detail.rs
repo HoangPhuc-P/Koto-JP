@@ -175,9 +175,10 @@ pub(super) fn render_vocab_detail_pane(
             })),
         );
 
-    if let Some(sv) = matched_srs_vocab {
+    if let Some(ref sv) = matched_srs_vocab {
         let is_fav = sv.is_favorite;
         let is_mast = sv.is_mastered;
+        let sv_for_fav = sv.clone();
         actions_row = actions_row
             .child(
                 koto_button(
@@ -197,7 +198,7 @@ pub(super) fn render_vocab_detail_pane(
                     theme,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.state.selected_vocab = Some(sv.clone());
+                    this.state.selected_vocab = Some(sv_for_fav.clone());
                     this.state.toggle_selected_favorite();
                     cx.notify();
                 })),
@@ -315,6 +316,18 @@ pub(super) fn render_vocab_detail_pane(
                     .text_color(theme.text_primary)
                     .child(e.example_jp.clone()),
             );
+        if let Some(ref sv) = matched_srs_vocab
+            && app.state.show_romaji
+            && !sv.example_romaji.trim().is_empty()
+        {
+            ex_card = ex_card.child(
+                div()
+                    .font_family(FONT_UI_FAMILY)
+                    .text_size(px(12.0))
+                    .text_color(theme.text_muted)
+                    .child(sv.example_romaji.clone()),
+            );
+        }
         if !e.example_vi.is_empty() {
             ex_card = ex_card.child(
                 div()
@@ -323,6 +336,53 @@ pub(super) fn render_vocab_detail_pane(
                     .text_color(theme.text_secondary)
                     .child(e.example_vi.clone()),
             );
+        }
+        // Quick-lookup Kanji chips inside example sentence (excluding headword Kanji).
+        let ex_kanji: Vec<String> = {
+            let mut seen = std::collections::HashSet::new();
+            let mut list = Vec::new();
+            for ch in e.example_jp.chars() {
+                if kotojp_core::japanese::is_kanji_char(ch)
+                    && !e.kanji.contains(ch)
+                    && seen.insert(ch)
+                {
+                    list.push(ch.to_string());
+                    if list.len() >= 8 {
+                        break;
+                    }
+                }
+            }
+            list
+        };
+        if !ex_kanji.is_empty() {
+            let mut k_row = div()
+                .pt(px(4.0))
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(px(5.0))
+                .child(
+                    div()
+                        .font_family(FONT_UI_FAMILY)
+                        .text_size(px(11.0))
+                        .text_color(theme.text_muted)
+                        .child("Kanji trong câu:"),
+                );
+            for (idx, kch) in ex_kanji.into_iter().enumerate() {
+                let q = kch.clone();
+                k_row = k_row.child(
+                    koto_chip(("dict-ex-kanji", idx), None, kch, false, theme).on_click(
+                        cx.listener(move |this, _, window, cx| {
+                            this.state.search_query = q.clone();
+                            this.state.reload_dict_lookup();
+                            this.sync_inputs_from_state(window, cx);
+                            cx.notify();
+                        }),
+                    ),
+                );
+            }
+            ex_card = ex_card.child(k_row);
         }
         scroll = scroll.child(ex_card);
     }

@@ -106,6 +106,20 @@ pub(super) fn render_backup_card(
                         this.state.export_anki_tsv_via(this.platform.as_ref());
                         cx.notify();
                     })),
+                )
+                .child(
+                    koto_button(
+                        "stats-import-anki",
+                        Some(icons::UPLOAD),
+                        "Nhập thẻ Anki (.tsv)",
+                        ButtonVariant::Secondary,
+                        36.0,
+                        theme,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.state.import_anki_tsv_via(this.platform.as_ref());
+                        cx.notify();
+                    })),
                 ),
         )
         .child(

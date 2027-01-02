@@ -33,6 +33,18 @@ class UpdateVerifierTest {
         )
         assertTrue(
             UpdateVerifier.isAllowedHttpsUrl(
+                "https://release-assets.githubusercontent.com/github-production-release-asset/1495820924/c6071320-2e9a-4646-a8bb-49f691622943?sp=r&sv=2018-11-09&rsct=application%2Fvnd.android.package-archive&sig=K65xf4v%2FPAEYu41zQ%3D&response-content-type=application%2Fvnd.android.package-archive",
+                repo
+            )
+        )
+        assertTrue(
+            UpdateVerifier.isAllowedHttpsUrl(
+                "https://github-releases.githubusercontent.com/1495820924/abc?response-content-type=application%2Foctet-stream&sig=ab%2Fcd%3D",
+                repo
+            )
+        )
+        assertTrue(
+            UpdateVerifier.isAllowedHttpsUrl(
                 "https://raw.githubusercontent.com/HoangPhuc-P/Koto-JP/updater-metadata/latest/manifest.json",
                 repo
             )

@@ -553,6 +553,42 @@ pub fn koto_pitch_accent(reading: &str, downstep: i32, theme: &KotoTheme) -> Div
         );
     }
 
+    // Trailing particle slot (が) so Heiban [0] and Odaka [N] are clearly distinguishable.
+    let particle_high = downstep == 0;
+    contour = contour.child(
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(
+                div()
+                    .w_full()
+                    .h(px(10.0))
+                    .flex()
+                    .flex_row()
+                    .items_end()
+                    .child(
+                        div()
+                            .flex_1()
+                            .h(px(if particle_high { 3.0 } else { 1.5 }))
+                            .bg(if particle_high {
+                                theme.accent
+                            } else {
+                                theme.border
+                            })
+                            .mb(px(if particle_high { 6.0 } else { 0.0 })),
+                    ),
+            )
+            .child(
+                div()
+                    .px(px(2.0))
+                    .font_family(FONT_JP_FAMILY)
+                    .text_size(px(13.0))
+                    .text_color(theme.text_muted)
+                    .child("が"),
+            ),
+    );
+
     div()
         .flex()
         .flex_row()

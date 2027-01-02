@@ -9,6 +9,28 @@ Mọi thay đổi đáng chú ý của **KotoJP** đều được ghi lại tạ
 
 ---
 
+## [4.6.0] - 2027-01-02
+
+### Khôi phục tự cập nhật trên cả 4 hệ điều hành (P0)
+- **Android (`UpdateVerifier.kt`, `GithubAppUpdater.kt`):** Khắc phục triệt để lỗi **`"Từ chối chuyển hướng tới địa chỉ không an toàn."`** bằng cách chỉ kiểm tra `%2e`/`%2f`/`%5c` trên `uri.rawPath` (thay vì toàn bộ URL gồm cả query redirect `302` của GitHub CDN vốn luôn chứa `%2F`), bổ sung `github-releases.githubusercontent.com` vào allowlist, đảo thứ tự ưu tiên tải `manifest.json` từ nhánh `updater-metadata` và ghi log chẩn đoán khi từ chối chuyển hướng. Thêm unit test hồi quy URL `302` thật.
+- **Windows (`apppc-rs/src/updater/`):** Sửa lỗi rollback âm thầm do truyền nhầm SHA-256 của `.zip` vào bước kiểm tra `KotoJP.exe` trong `apply-update.ps1`. Bổ sung `exe_sha256` vào `manifest.json` (`--windows-exe` trong `sign-release-manifest.py`), đối chiếu SHA-256 của `KotoJP.exe` sau giải nén và ghi lỗi vào `update-apply.log` trước khi rollback.
+- **macOS (`release.yml`, `updater/mod.rs`):** Thêm bước cross-compile `aarch64-apple-darwin` + `x86_64-apple-darwin` và gộp `lipo -create` thành **Universal DMG (`arch: "universal"`)** trên `macos-15-intel` (kèm fallback an toàn sang `x64` với `dist/macos-arch.txt`). Cập nhật bộ chọn gói macOS để Apple Silicon chấp nhận `universal`/`arm64`.
+- **iOS (`GithubAppUpdater.swift`, `KotoViewModel+Updater.swift`):** Bổ sung trình kiểm tra cập nhật Ed25519 dùng `CryptoKit` cho iOS kèm nút mở **AltStore / SideStore / GitHub Release**; cập nhật `release.yml` truyền `--ios-ipa` khi ký manifest và `bump-version.py` đồng bộ repo/khóa công khai sang Swift.
+
+### Lõi học tập & UniFFI (`kotojp-core`)
+- **Hoàn tác SRS an toàn cho đồng bộ LWW 2 chiều:** Sửa `undo_last_review` bảo toàn `is_mastered`/`mastered_updated_at` và ghi tombstone đơn điệu (`updated_at = now_unix_ms().max(cur_updated_at + 1)`), kết hợp sắp xếp lại `srs_progress_key = (updated_at, reps, last_review, s_norm)` trong `backup/import.rs`. Mở rộng `UndoTarget` hỗ trợ Undo cho cả **Kanji SRS** và **Ngữ pháp SRS**.
+- **Chuẩn hóa chấm điểm Gõ đáp án:** Xuất hàm `check_typing_answer(user_input, expected_kanji, expected_hiragana)` (hỗ trợ ngoặc chú thích, nhiều nghĩa, Katakana↔Hiragana, Romaji fallback) và nối thống nhất vào Desktop, Android và iOS.
+- **Nhập thẻ Anki (`.tsv`):** Xuất `KotoJpCore::import_anki_tsv(tsv_content)` (giới hạn 16 MB / 10.000 dòng, khử trùng lặp `(kanji, hiragana)`, chèn vào `lesson = 0`) và nối nút **Nhập thẻ Anki (`.tsv`)** trên cả 3 nền tảng.
+- **Loại bỏ panic rủi ro:** Gỡ `.unwrap()` tại `kotojp-ui/src/state/kana_grammar.rs` và `sharedCore!!` tại `KotoCoreInitializer.kt`.
+
+### Nội dung, Giao diện & Kiểm thử
+- **Mở rộng Đọc hiểu Dokkai (100 → 120 bài, 317 câu trắc nghiệm):** Bổ sung 20 bài đọc gốc `CC-BY-SA 4.0` (`N3: +4`, `N2: +8`, `N1: +8`), kiểm chứng nghiêm ngặt qua `scripts/build-reading-pack.py` (`data/reading_n5_n1.json.gz`: `120,5 KB`, cập nhật `READING_PACK_VERSION`). Giữ nguyên `data/vocab_data.json.gz` (chỉ có 1 mục cơ bản rõ ràng `n1_2448` `乗り換え`) để bảo toàn toàn bộ phạm vi 238 bài và mã băm nguồn gốc SHA-256.
+- **Tách riêng màn hình Cài đặt & Đồng bộ trên cả 3 nền tảng:** Giữ nguyên 5 tab học tập chính; chuyển Cài đặt, Đồng bộ/Sao lưu, Anki Import/Export, Cập nhật và Giới thiệu/Giấy phép vào nút bánh răng **⚙️** (`Sidebar` trên Desktop, `TopAppBar` trên Android `SettingsSyncScreen.kt`, toolbar trên iOS `SettingsSyncView.swift`).
+- **Cải thiện UX:** Rút gọn placeholder tìm kiếm Từ điển, giảm chip lịch sử inline từ 5 → 3, bổ sung trợ từ mờ `が` ở `koto_pitch_accent`, hiển thị số từ mới còn lại khi `due == 0` ở màn hình Hôm nay, thêm `example_romaji` và chip **`Kanji trong câu`** bấm được ở Từ điển.
+- **Kiểm thử & tách mô-đun:** Tách `kotojp-core/tests/core_tests.rs` thành 4 tệp theo miền (`common/mod.rs`, `srs_fsrs_tests.rs`, `backup_sync_tests.rs`, `dict_kanji_tests.rs`, `exam_reading_tests.rs` — tổng 64 test). Thêm `KotoJpInstrumentedSmokeTest.kt` cho Android và mở rộng `KotoJPTests.swift` cho iOS.
+
+---
+
 ## [4.5.0] - 2027-01-02
 
 ### Tính năng mới & Mở rộng nội dung

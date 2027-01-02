@@ -426,6 +426,17 @@ try {
     }
     Remove-Item -LiteralPath $NewExe -Force -ErrorAction SilentlyContinue
 } catch {
+    $errMsg = "$(Get-Date -Format o) ERROR: $($_.Exception.Message)`r`n"
+    try {
+        $targetDir = Split-Path -Parent $TargetExe
+        $logPath = Join-Path $targetDir "update-apply.log"
+        Add-Content -LiteralPath $logPath -Value $errMsg -Encoding UTF8 -ErrorAction Stop
+    } catch {
+        try {
+            $fallbackLog = Join-Path $env:TEMP "kotojp-update-apply.log"
+            Add-Content -LiteralPath $fallbackLog -Value $errMsg -Encoding UTF8 -ErrorAction SilentlyContinue
+        } catch {}
+    }
     for ($i = $copiedCompanions.Count - 1; $i -ge 0; $i--) {
         $rec = $copiedCompanions[$i]
         try {

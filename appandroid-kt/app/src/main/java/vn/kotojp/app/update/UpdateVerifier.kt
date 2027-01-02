@@ -10,17 +10,14 @@ object UpdateVerifier {
         "github.com",
         "raw.githubusercontent.com",
         "objects.githubusercontent.com",
-        "release-assets.githubusercontent.com"
+        "release-assets.githubusercontent.com",
+        "github-releases.githubusercontent.com"
     )
 
     fun isAllowedHttpsUrl(urlStr: String, repo: String): Boolean {
         return try {
             val trimmed = urlStr.trim()
             if (trimmed.isEmpty() || trimmed.contains('\\')) return false
-            val lowerRaw = trimmed.lowercase()
-            if (lowerRaw.contains("%2e") || lowerRaw.contains("%2f") || lowerRaw.contains("%5c")) {
-                return false
-            }
             val uri = URI(trimmed)
             if (!uri.scheme.equals("https", ignoreCase = true)) return false
             if (!uri.rawUserInfo.isNullOrEmpty() || !uri.userInfo.isNullOrEmpty()) return false

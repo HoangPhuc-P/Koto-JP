@@ -471,6 +471,11 @@ int32_t uniffi_kotojp_core_fn_method_kotojpcore_grammar_count(void*_Nonnull ptr,
 int32_t uniffi_kotojp_core_fn_method_kotojpcore_grammar_due_count(void*_Nonnull ptr, RustBuffer jlpt_level, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KOTOJP_CORE_FN_METHOD_KOTOJPCORE_IMPORT_ANKI_TSV
+#define UNIFFI_FFIDEF_UNIFFI_KOTOJP_CORE_FN_METHOD_KOTOJPCORE_IMPORT_ANKI_TSV
+RustBuffer uniffi_kotojp_core_fn_method_kotojpcore_import_anki_tsv(void*_Nonnull ptr, RustBuffer tsv_content, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KOTOJP_CORE_FN_METHOD_KOTOJPCORE_IMPORT_BACKUP_JSON
 #define UNIFFI_FFIDEF_UNIFFI_KOTOJP_CORE_FN_METHOD_KOTOJPCORE_IMPORT_BACKUP_JSON
 RustBuffer uniffi_kotojp_core_fn_method_kotojpcore_import_backup_json(void*_Nonnull ptr, RustBuffer json_str, RustCallStatus *_Nonnull out_status
@@ -649,6 +654,11 @@ RustBuffer uniffi_kotojp_core_fn_method_kotojpcore_undo_last_review(void*_Nonnul
 #ifndef UNIFFI_FFIDEF_UNIFFI_KOTOJP_CORE_FN_METHOD_KOTOJPCORE_VOCAB_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_KOTOJP_CORE_FN_METHOD_KOTOJPCORE_VOCAB_COUNT
 int32_t uniffi_kotojp_core_fn_method_kotojpcore_vocab_count(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KOTOJP_CORE_FN_FUNC_CHECK_TYPING_ANSWER
+#define UNIFFI_FFIDEF_UNIFFI_KOTOJP_CORE_FN_FUNC_CHECK_TYPING_ANSWER
+int8_t uniffi_kotojp_core_fn_func_check_typing_answer(RustBuffer user_input, RustBuffer expected_kanji, RustBuffer expected_hiragana, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KOTOJP_CORE_FN_FUNC_CONJUGATE_WORD
@@ -1002,6 +1012,12 @@ void ffi_kotojp_core_rust_future_free_void(uint64_t handle
 void ffi_kotojp_core_rust_future_complete_void(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KOTOJP_CORE_CHECKSUM_FUNC_CHECK_TYPING_ANSWER
+#define UNIFFI_FFIDEF_UNIFFI_KOTOJP_CORE_CHECKSUM_FUNC_CHECK_TYPING_ANSWER
+uint16_t uniffi_kotojp_core_checksum_func_check_typing_answer(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KOTOJP_CORE_CHECKSUM_FUNC_CONJUGATE_WORD
 #define UNIFFI_FFIDEF_UNIFFI_KOTOJP_CORE_CHECKSUM_FUNC_CONJUGATE_WORD
 uint16_t uniffi_kotojp_core_checksum_func_conjugate_word(void
@@ -1323,6 +1339,12 @@ uint16_t uniffi_kotojp_core_checksum_method_kotojpcore_grammar_count(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KOTOJP_CORE_CHECKSUM_METHOD_KOTOJPCORE_GRAMMAR_DUE_COUNT
 #define UNIFFI_FFIDEF_UNIFFI_KOTOJP_CORE_CHECKSUM_METHOD_KOTOJPCORE_GRAMMAR_DUE_COUNT
 uint16_t uniffi_kotojp_core_checksum_method_kotojpcore_grammar_due_count(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KOTOJP_CORE_CHECKSUM_METHOD_KOTOJPCORE_IMPORT_ANKI_TSV
+#define UNIFFI_FFIDEF_UNIFFI_KOTOJP_CORE_CHECKSUM_METHOD_KOTOJPCORE_IMPORT_ANKI_TSV
+uint16_t uniffi_kotojp_core_checksum_method_kotojpcore_import_anki_tsv(void
     
 );
 #endif

@@ -91,15 +91,46 @@ impl Drop for BulkImportGuard<'_> {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct UndoEntry {
-    pub(crate) vocab_id: String,
-    pub(crate) prev_card: Option<SrsCardRecord>,
-    pub(crate) log_id: String,
+pub(crate) struct KanjiUndoSnapshot {
+    pub(crate) state: i32,
+    pub(crate) stability: f64,
+    pub(crate) difficulty: f64,
+    pub(crate) due_at: i64,
+    pub(crate) last_review: i64,
+    pub(crate) reps: i32,
+    pub(crate) lapses: i32,
+    pub(crate) is_mastered: bool,
+    pub(crate) best_stroke_score: i32,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct GrammarUndoSnapshot {
+    pub(crate) card: SrsCardRecord,
+    pub(crate) prev_progress: Option<(bool, i64)>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum UndoTarget {
+    Vocab {
+        vocab_id: String,
+        prev_card: Option<SrsCardRecord>,
+        log_id: String,
+    },
+    Kanji {
+        kanji_char: String,
+        prev_state: Option<KanjiUndoSnapshot>,
+        log_row_id: i64,
+    },
+    Grammar {
+        grammar_id: String,
+        prev_state: Option<GrammarUndoSnapshot>,
+        log_id: String,
+    },
 }
 
 pub struct Database {
     pub(crate) conn: Connection,
-    pub(crate) undo_stack: Vec<UndoEntry>,
+    pub(crate) undo_stack: Vec<UndoTarget>,
 }
 
 impl Database {

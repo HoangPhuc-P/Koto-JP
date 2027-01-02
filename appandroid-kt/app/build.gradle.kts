@@ -64,8 +64,9 @@ android {
         applicationId = "vn.kotojp.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "4.5.0"
+        versionCode = 20
+        versionName = "4.6.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "GITHUB_REPO", "\"${escapeBuildConfigString(embeddedGithubRepo)}\"")
         buildConfigField("String", "UPDATE_PUBLIC_KEY", "\"${escapeBuildConfigString(embeddedUpdatePublicKey)}\"")
@@ -236,4 +237,9 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+
+    androidTestImplementation(composeBom)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

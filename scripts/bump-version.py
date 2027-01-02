@@ -25,6 +25,7 @@ WIN_ISS = REPO_ROOT / "packaging" / "windows" / "KotoJP.iss"
 PKG_WIN_ZIP = REPO_ROOT / "scripts" / "package-windows-zip.py"
 PKG_MAC_DMG = REPO_ROOT / "scripts" / "package-macos-dmg.sh"
 TOKENS_JSON = REPO_ROOT / "shared-design" / "tokens.json"
+IOS_UPDATER_SWIFT = REPO_ROOT / "appios-swift" / "Sources" / "Services" / "GithubAppUpdater.swift"
 
 SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 
@@ -178,6 +179,15 @@ def check_sync(tag: str | None = None) -> int:
 
     if not str(info["config_repo"]).strip() or "/" not in str(info["config_repo"]):
         errors.append(f"Invalid github_repo in release.config.json: {info['config_repo']}")
+
+    if IOS_UPDATER_SWIFT.is_file():
+        swift_txt = IOS_UPDATER_SWIFT.read_text(encoding="utf-8")
+        repo_m = re.search(r'static let githubRepo = "([^"]+)"', swift_txt)
+        pk_m = re.search(r'static let updatePublicKeyB64 = "([^"]+)"', swift_txt)
+        if not repo_m or repo_m.group(1) != str(info["config_repo"]):
+            errors.append("iOS GithubAppUpdater.swift githubRepo does not match release.config.json")
+        if not pk_m or pk_m.group(1) != pubkey:
+            errors.append("iOS GithubAppUpdater.swift updatePublicKeyB64 does not match release.config.json")
 
     if tag:
         clean_tag = re.sub(r"^[vV]", "", tag.strip())
@@ -383,6 +393,20 @@ def apply_version(new_version: str, new_code: int) -> None:
         )
         if tokens_updated != tokens_txt:
             TOKENS_JSON.write_text(tokens_updated, encoding="utf-8", newline="\n")
+    if IOS_UPDATER_SWIFT.is_file():
+        swift_txt = IOS_UPDATER_SWIFT.read_text(encoding="utf-8")
+        swift_updated = re.sub(
+            r'(static let githubRepo = ")[^"]+(")',
+            rf'\g<1>{cfg["github_repo"]}\g<2>',
+            swift_txt,
+        )
+        swift_updated = re.sub(
+            r'(static let updatePublicKeyB64 = ")[^"]+(")',
+            rf'\g<1>{cfg["update_public_key_ed25519"]}\g<2>',
+            swift_updated,
+        )
+        if swift_updated != swift_txt:
+            IOS_UPDATER_SWIFT.write_text(swift_updated, encoding="utf-8", newline="\n")
 
 
 def main() -> int:

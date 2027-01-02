@@ -1,6 +1,6 @@
 use super::{
     map_srs_card_row, map_vocab_row, normalize_jlpt_filter, now_unix_ms, now_unix_sec,
-    parse_ymd_to_days, Database, UndoEntry, LEECH_MIN_LAPSES, MAX_UNDO_STACK,
+    parse_ymd_to_days, Database, UndoTarget, LEECH_MIN_LAPSES, MAX_UNDO_STACK,
 };
 use crate::error::KotoJpError;
 use crate::fsrs;
@@ -104,116 +104,275 @@ impl Database {
         self.undo_stack.clear();
     }
 
-    /// Revert the most recent flashcard review, deleting its log row and restoring
-    /// the prior SRS state while preserving any subsequent favorite toggle.
+    /// Revert the most recent flashcard, kanji, or grammar review, deleting its log row
+    /// and restoring the prior SRS state with a strictly monotonic `updated_at` so LWW
+    /// cloud/LAN sync never resurrects an undone review. Preserves favorite & mastered toggles.
     pub fn undo_last_review(&mut self) -> Result<Option<String>, KotoJpError> {
         let Some(entry) = self.undo_stack.pop() else {
             return Ok(None);
         };
 
         let tx = self.conn.unchecked_transaction()?;
-        tx.execute(
-            "DELETE FROM review_logs WHERE id = ?1",
-            params![entry.log_id],
-        )?;
+        let undone_id = match entry {
+            UndoTarget::Vocab {
+                vocab_id,
+                prev_card,
+                log_id,
+            } => {
+                tx.execute("DELETE FROM review_logs WHERE id = ?1", params![log_id])?;
 
-        let (cur_fav, cur_fav_ts, cur_mastered, cur_mastered_ts): (i32, i64, i32, i64) = tx
-            .query_row(
-                "SELECT COALESCE(is_favorite, 0), COALESCE(favorite_updated_at, 0),
-                        COALESCE(is_mastered, 0), COALESCE(mastered_updated_at, 0)
-                 FROM srs_cards WHERE vocab_id = ?1",
-                params![entry.vocab_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-            )
-            .optional()?
-            .unwrap_or((0, 0, 0, 0));
+                let (cur_fav, cur_fav_ts, cur_mastered, cur_mastered_ts, cur_updated_at): (
+                    i32,
+                    i64,
+                    i32,
+                    i64,
+                    i64,
+                ) = tx
+                    .query_row(
+                        "SELECT COALESCE(is_favorite, 0), COALESCE(favorite_updated_at, 0),
+                                COALESCE(is_mastered, 0), COALESCE(mastered_updated_at, 0),
+                                COALESCE(updated_at, 0)
+                         FROM srs_cards WHERE vocab_id = ?1",
+                        params![vocab_id],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                    )
+                    .optional()?
+                    .unwrap_or((0, 0, 0, 0, 0));
 
-        match entry.prev_card {
-            Some(prev)
-                if !(prev.state == 0
-                    && prev.reps == 0
-                    && prev.lapses == 0
-                    && prev.due_at == 0
-                    && prev.last_review == 0
-                    && prev.updated_at == 0
-                    && cur_fav == 0
-                    && cur_fav_ts == 0
-                    && cur_mastered == 0
-                    && cur_mastered_ts == 0) =>
-            {
-                tx.execute(
-                    "INSERT INTO srs_cards
-                     (vocab_id, state, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, due_at, last_review, is_favorite, is_mastered, updated_at, favorite_updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-                     ON CONFLICT(vocab_id) DO UPDATE SET
-                       state = excluded.state,
-                       stability = excluded.stability,
-                       difficulty = excluded.difficulty,
-                       elapsed_days = excluded.elapsed_days,
-                       scheduled_days = excluded.scheduled_days,
-                       reps = excluded.reps,
-                       lapses = excluded.lapses,
-                       due_at = excluded.due_at,
-                       last_review = excluded.last_review,
-                       is_favorite = excluded.is_favorite,
-                       is_mastered = excluded.is_mastered,
-                       updated_at = excluded.updated_at,
-                       favorite_updated_at = excluded.favorite_updated_at",
-                    params![
-                        prev.vocab_id,
-                        prev.state,
-                        prev.stability,
-                        prev.difficulty,
-                        prev.elapsed_days,
-                        prev.scheduled_days,
-                        prev.reps,
-                        prev.lapses,
-                        prev.due_at,
-                        prev.last_review,
-                        cur_fav,
-                        if prev.is_mastered { 1 } else { 0 },
-                        prev.updated_at,
-                        cur_fav_ts,
-                    ],
-                )?;
-            }
-            _ => {
-                if cur_fav == 0 && cur_mastered == 0 {
-                    tx.execute(
-                        "DELETE FROM srs_cards WHERE vocab_id = ?1",
-                        params![entry.vocab_id],
-                    )?;
-                } else {
-                    tx.execute(
-                        "UPDATE srs_cards SET
-                           state = 0,
-                           stability = 0.0,
-                           difficulty = 0.0,
-                           elapsed_days = 0,
-                           scheduled_days = 0,
-                           reps = 0,
-                           lapses = 0,
-                           due_at = 0,
-                           last_review = 0,
-                           updated_at = 0,
-                           is_favorite = ?2,
-                           favorite_updated_at = ?3,
-                           is_mastered = ?4,
-                           mastered_updated_at = ?5
-                         WHERE vocab_id = ?1",
-                        params![
-                            entry.vocab_id,
-                            cur_fav,
-                            cur_fav_ts,
-                            cur_mastered,
-                            cur_mastered_ts
-                        ],
-                    )?;
+                // Monotonic timestamp strictly greater than the undone review so LWW sync keeps the undo.
+                let undo_ts = now_unix_ms().max(cur_updated_at.saturating_add(1));
+
+                match prev_card {
+                    Some(prev) => {
+                        tx.execute(
+                            "INSERT INTO srs_cards
+                             (vocab_id, state, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, due_at, last_review, is_favorite, is_mastered, updated_at, favorite_updated_at, mastered_updated_at)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                             ON CONFLICT(vocab_id) DO UPDATE SET
+                               state = excluded.state,
+                               stability = excluded.stability,
+                               difficulty = excluded.difficulty,
+                               elapsed_days = excluded.elapsed_days,
+                               scheduled_days = excluded.scheduled_days,
+                               reps = excluded.reps,
+                               lapses = excluded.lapses,
+                               due_at = excluded.due_at,
+                               last_review = excluded.last_review,
+                               is_favorite = excluded.is_favorite,
+                               is_mastered = excluded.is_mastered,
+                               updated_at = excluded.updated_at,
+                               favorite_updated_at = excluded.favorite_updated_at,
+                               mastered_updated_at = excluded.mastered_updated_at",
+                            params![
+                                prev.vocab_id,
+                                prev.state,
+                                prev.stability,
+                                prev.difficulty,
+                                prev.elapsed_days,
+                                prev.scheduled_days,
+                                prev.reps,
+                                prev.lapses,
+                                prev.due_at,
+                                prev.last_review,
+                                cur_fav,
+                                cur_mastered,
+                                undo_ts,
+                                cur_fav_ts,
+                                cur_mastered_ts,
+                            ],
+                        )?;
+                    }
+                    None => {
+                        // Tombstone via monotonic updated_at instead of DELETE so sync doesn't resurrect.
+                        tx.execute(
+                            "INSERT INTO srs_cards
+                             (vocab_id, state, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, due_at, last_review, is_favorite, is_mastered, updated_at, favorite_updated_at, mastered_updated_at)
+                             VALUES (?1, 0, 0.0, 0.0, 0, 0, 0, 0, 0, 0, ?2, ?3, ?4, ?5, ?6)
+                             ON CONFLICT(vocab_id) DO UPDATE SET
+                               state = 0,
+                               stability = 0.0,
+                               difficulty = 0.0,
+                               elapsed_days = 0,
+                               scheduled_days = 0,
+                               reps = 0,
+                               lapses = 0,
+                               due_at = 0,
+                               last_review = 0,
+                               is_favorite = excluded.is_favorite,
+                               is_mastered = excluded.is_mastered,
+                               updated_at = excluded.updated_at,
+                               favorite_updated_at = excluded.favorite_updated_at,
+                               mastered_updated_at = excluded.mastered_updated_at",
+                            params![
+                                vocab_id,
+                                cur_fav,
+                                cur_mastered,
+                                undo_ts,
+                                cur_fav_ts,
+                                cur_mastered_ts
+                            ],
+                        )?;
+                    }
                 }
+                vocab_id
             }
-        }
+            UndoTarget::Kanji {
+                kanji_char,
+                prev_state,
+                log_row_id,
+            } => {
+                tx.execute(
+                    "DELETE FROM kanji_review_logs WHERE id = ?1",
+                    params![log_row_id],
+                )?;
+                let cur_updated_at: i64 = tx
+                    .query_row(
+                        "SELECT COALESCE(updated_at, 0) FROM kanji_srs WHERE kanji_char = ?1",
+                        params![kanji_char],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .unwrap_or(0);
+                let undo_ts = now_unix_ms().max(cur_updated_at.saturating_add(1));
+                match prev_state {
+                    Some(prev) => {
+                        tx.execute(
+                            "INSERT INTO kanji_srs
+                             (kanji_char, state, stability, difficulty, due_at, last_review, reps, lapses, is_mastered, best_stroke_score, updated_at)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                             ON CONFLICT(kanji_char) DO UPDATE SET
+                               state = excluded.state,
+                               stability = excluded.stability,
+                               difficulty = excluded.difficulty,
+                               due_at = excluded.due_at,
+                               last_review = excluded.last_review,
+                               reps = excluded.reps,
+                               lapses = excluded.lapses,
+                               is_mastered = excluded.is_mastered,
+                               best_stroke_score = excluded.best_stroke_score,
+                               updated_at = excluded.updated_at",
+                            params![
+                                kanji_char,
+                                prev.state,
+                                prev.stability,
+                                prev.difficulty,
+                                prev.due_at,
+                                prev.last_review,
+                                prev.reps,
+                                prev.lapses,
+                                if prev.is_mastered { 1 } else { 0 },
+                                prev.best_stroke_score,
+                                undo_ts,
+                            ],
+                        )?;
+                    }
+                    None => {
+                        tx.execute(
+                            "INSERT INTO kanji_srs
+                             (kanji_char, state, stability, difficulty, due_at, last_review, reps, lapses, is_mastered, best_stroke_score, updated_at)
+                             VALUES (?1, 0, 0.0, 0.0, 0, 0, 0, 0, 0, 0, ?2)
+                             ON CONFLICT(kanji_char) DO UPDATE SET
+                               state = 0,
+                               stability = 0.0,
+                               difficulty = 0.0,
+                               due_at = 0,
+                               last_review = 0,
+                               reps = 0,
+                               lapses = 0,
+                               is_mastered = 0,
+                               best_stroke_score = 0,
+                               updated_at = excluded.updated_at",
+                            params![kanji_char, undo_ts],
+                        )?;
+                    }
+                }
+                kanji_char
+            }
+            UndoTarget::Grammar {
+                grammar_id,
+                prev_state,
+                log_id,
+            } => {
+                tx.execute(
+                    "DELETE FROM grammar_review_logs WHERE id = ?1",
+                    params![log_id],
+                )?;
+                let cur_updated_at: i64 = tx
+                    .query_row(
+                        "SELECT COALESCE(updated_at, 0) FROM grammar_srs WHERE grammar_id = ?1",
+                        params![grammar_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .unwrap_or(0);
+                let undo_ts = now_unix_ms().max(cur_updated_at.saturating_add(1));
+                match prev_state {
+                    Some(prev) => {
+                        tx.execute(
+                            "INSERT INTO grammar_srs
+                             (grammar_id, state, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, due_at, last_review, updated_at)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                             ON CONFLICT(grammar_id) DO UPDATE SET
+                               state = excluded.state,
+                               stability = excluded.stability,
+                               difficulty = excluded.difficulty,
+                               elapsed_days = excluded.elapsed_days,
+                               scheduled_days = excluded.scheduled_days,
+                               reps = excluded.reps,
+                               lapses = excluded.lapses,
+                               due_at = excluded.due_at,
+                               last_review = excluded.last_review,
+                               updated_at = excluded.updated_at",
+                            params![
+                                grammar_id,
+                                prev.card.state,
+                                prev.card.stability,
+                                prev.card.difficulty,
+                                prev.card.elapsed_days,
+                                prev.card.scheduled_days,
+                                prev.card.reps,
+                                prev.card.lapses,
+                                prev.card.due_at,
+                                prev.card.last_review,
+                                undo_ts,
+                            ],
+                        )?;
+                        if let Some((was_mastered, _)) = prev.prev_progress {
+                            tx.execute(
+                                "INSERT INTO grammar_progress (grammar_id, is_mastered, updated_at)
+                                 VALUES (?1, ?2, ?3)
+                                 ON CONFLICT(grammar_id) DO UPDATE SET
+                                   is_mastered = excluded.is_mastered,
+                                   updated_at = excluded.updated_at",
+                                params![grammar_id, if was_mastered { 1 } else { 0 }, undo_ts],
+                            )?;
+                        }
+                    }
+                    None => {
+                        tx.execute(
+                            "INSERT INTO grammar_srs
+                             (grammar_id, state, stability, difficulty, elapsed_days, scheduled_days, reps, lapses, due_at, last_review, updated_at)
+                             VALUES (?1, 0, 0.0, 0.0, 0, 0, 0, 0, 0, 0, ?2)
+                             ON CONFLICT(grammar_id) DO UPDATE SET
+                               state = 0,
+                               stability = 0.0,
+                               difficulty = 0.0,
+                               elapsed_days = 0,
+                               scheduled_days = 0,
+                               reps = 0,
+                               lapses = 0,
+                               due_at = 0,
+                               last_review = 0,
+                               updated_at = excluded.updated_at",
+                            params![grammar_id, undo_ts],
+                        )?;
+                    }
+                }
+                grammar_id
+            }
+        };
         tx.commit()?;
-        Ok(Some(entry.vocab_id))
+        Ok(Some(undone_id))
     }
 
     fn submit_review_with_mode(
@@ -306,7 +465,7 @@ impl Database {
             if self.undo_stack.len() >= MAX_UNDO_STACK {
                 self.undo_stack.remove(0);
             }
-            self.undo_stack.push(UndoEntry {
+            self.undo_stack.push(UndoTarget::Vocab {
                 vocab_id: vocab_id.to_string(),
                 prev_card,
                 log_id,

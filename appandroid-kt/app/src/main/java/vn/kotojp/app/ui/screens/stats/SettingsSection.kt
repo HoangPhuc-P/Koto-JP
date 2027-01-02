@@ -93,11 +93,9 @@ internal val STATS_GOAL_OPTIONS = listOf(10, 20, 30)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SettingsAndLeechCards(
+internal fun SettingsCard(
     state: UiState,
     vm: KotoJpViewModel,
-    onPracticeLeeches: () -> Unit,
-    onOpenWordInDict: (String) -> Unit,
     onShowTimePicker: () -> Unit,
     onRequestNotifPermission: () -> Unit
 ) {
@@ -230,7 +228,16 @@ internal fun SettingsAndLeechCards(
             }
         }
     }
+}
 
+@Composable
+internal fun LeechWordsCard(
+    state: UiState,
+    vm: KotoJpViewModel,
+    onPracticeLeeches: () -> Unit,
+    onOpenWordInDict: (String) -> Unit
+) {
+    val kotoColors = LocalKotoColors.current
     // 3. Leech Words (tappable to jump into Dictionary + speak button)
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

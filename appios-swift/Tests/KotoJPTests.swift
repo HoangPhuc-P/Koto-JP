@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 import Foundation
 @testable import KotoJP
 
@@ -387,5 +388,76 @@ final class KotoJPTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(ratio(0xFFFFFF, 0x4F46E5), 5.5)
         XCTAssertGreaterThanOrEqual(ratio(0x818CF8, 0x111827), 5.5)
         XCTAssertGreaterThanOrEqual(ratio(0xFB7185, 0x111827), 5.5)
+    }
+
+    // MARK: - v4.6.0 Signed iOS Updater Tests
+
+    func testUpdateVerifierAllowsRealGithubRedirectWithEncodedQuery() {
+        let repo = "HoangPhuc-P/Koto-JP"
+        XCTAssertTrue(UpdateVerifier.isAllowedHttpsUrl("https://api.github.com/repos/\(repo)/releases/latest", repo: repo))
+        XCTAssertTrue(UpdateVerifier.isAllowedHttpsUrl("https://raw.githubusercontent.com/\(repo)/updater-metadata/latest/manifest.json", repo: repo))
+        XCTAssertTrue(UpdateVerifier.isAllowedHttpsUrl(
+            "https://release-assets.githubusercontent.com/github-production-release-asset/1495820924/abc?rsct=application%2Foctet-stream&sig=K65xf4v%2FPAEYu41zQ%3D",
+            repo: repo
+        ))
+        XCTAssertTrue(UpdateVerifier.isAllowedHttpsUrl(
+            "https://github-releases.githubusercontent.com/1495820924/abc?response-content-type=application%2Foctet-stream",
+            repo: repo
+        ))
+        // Path traversal remains strictly rejected
+        XCTAssertFalse(UpdateVerifier.isAllowedHttpsUrl("https://github.com/\(repo)/releases/download/v4.6.0/sub%2fevil.ipa", repo: repo))
+        XCTAssertFalse(UpdateVerifier.isAllowedHttpsUrl("https://github.com/\(repo)/releases/download/v4.6.0/%2e%2e/evil.ipa", repo: repo))
+        XCTAssertFalse(UpdateVerifier.isAllowedHttpsUrl("http://github.com/\(repo)/releases/download/v4.6.0/app.ipa", repo: repo))
+        XCTAssertFalse(UpdateVerifier.isAllowedHttpsUrl("https://evil.example.com/app.ipa", repo: repo))
+    }
+
+    func testUpdateVerifierEd25519AndAntiDowngrade() {
+        let priv = Curve25519.Signing.PrivateKey()
+        let pubB64 = priv.publicKey.rawRepresentation.base64EncodedString()
+        let payload = Data("{\"version\":\"4.6.0\"}".utf8)
+        let sig = try! priv.signature(for: payload)
+        let sigB64 = sig.base64EncodedString()
+
+        XCTAssertTrue(UpdateVerifier.verifyEd25519Signature(message: payload, signatureB64: sigB64, publicKeyB64: pubB64))
+        XCTAssertFalse(UpdateVerifier.verifyEd25519Signature(message: Data("{\"version\":\"4.6.1\"}".utf8), signatureB64: sigB64, publicKeyB64: pubB64))
+        XCTAssertFalse(UpdateVerifier.verifyEd25519Signature(message: payload, signatureB64: "bad-sig", publicKeyB64: pubB64))
+
+        XCTAssertTrue(UpdateVerifier.isValidUpgrade(remoteVersion: "4.6.0", remoteBuild: 20, currentVersion: "4.5.0", currentBuild: 19))
+        XCTAssertTrue(UpdateVerifier.isValidUpgrade(remoteVersion: "4.6.0", remoteBuild: 21, currentVersion: "4.6.0", currentBuild: 20))
+        XCTAssertFalse(UpdateVerifier.isValidUpgrade(remoteVersion: "4.6.0", remoteBuild: 20, currentVersion: "4.6.0", currentBuild: 20))
+        XCTAssertFalse(UpdateVerifier.isValidUpgrade(remoteVersion: "4.5.0", remoteBuild: 19, currentVersion: "4.6.0", currentBuild: 20))
+    }
+
+    // MARK: - v4.6.0 Direct UniFFI Core Integration Tests
+
+    func testUniFFITypingMatcherAndAnkiImportAndUndo() throws {
+        XCTAssertTrue(checkTypingAnswer(userInput: "ほうりつをまもる", expectedKanji: "法律〔法〕を守る", expectedHiragana: "ほうりつ〔ほう〕をまもる"))
+        XCTAssertTrue(checkTypingAnswer(userInput: "きそく", expectedKanji: "規則〔ルール〕", expectedHiragana: "きそく〔ルール〕"))
+        XCTAssertTrue(checkTypingAnswer(userInput: "しまちむら", expectedKanji: "市・町・村", expectedHiragana: "し・ちょう・そん / し・まち・むら"))
+        XCTAssertFalse(checkTypingAnswer(userInput: "ちがう", expectedKanji: "規則〔ルール〕", expectedHiragana: "きそく〔ルール〕"))
+
+        let core = try KotoJpCore.open(dbPath: ":memory:")
+        let tsv = "Kanji\tHiragana\tRomaji\tHanViet\tMeaningVi\tExampleJp\tExampleVi\tTags\n" +
+                  "猫\tねこ\tneko\tMIÊU\tcon mèo\t猫が好き。\tTôi thích mèo.\tKotoJP JLPT_N5\n"
+        let res = try core.importAnkiTsv(tsvContent: tsv)
+        XCTAssertEqual(res.cardsMerged, 1)
+        XCTAssertEqual(res.cardsUpdated, 1)
+
+        let cards = try core.getCustomVocabCards(limit: 10)
+        XCTAssertEqual(cards.count, 1)
+        _ = try core.submitReview(vocabId: cards[0].id, rating: .good, durationMs: 800)
+        XCTAssertTrue(core.canUndoReview())
+        let undoneId = try core.undoLastReview()
+        XCTAssertEqual(undoneId, cards[0].id)
+    }
+
+    @MainActor
+    func testViewModelInitialDefaultsAndFilters() {
+        let vm = KotoViewModel()
+        XCTAssertEqual(vm.selectedTab, .home)
+        XCTAssertEqual(vm.dictJlptFilter, "ALL")
+        vm.courseSegment = .kanji
+        XCTAssertEqual(vm.courseSegment, .kanji)
+        XCTAssertEqual(vm.updateState, .idle)
     }
 }

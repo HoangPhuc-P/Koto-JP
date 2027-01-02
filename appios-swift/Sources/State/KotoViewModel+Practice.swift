@@ -242,9 +242,8 @@ extension KotoViewModel {
         let targetRomaji = card.romaji.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
         let matched = (!raw.isEmpty) && (
-            kana == targetHira ||
-            raw == targetHira ||
-            (!targetKanji.isEmpty && raw == targetKanji) ||
+            checkTypingAnswer(userInput: kana, expectedKanji: targetKanji, expectedHiragana: targetHira) ||
+            checkTypingAnswer(userInput: raw, expectedKanji: targetKanji, expectedHiragana: targetHira) ||
             (!targetRomaji.isEmpty && raw.lowercased() == targetRomaji)
         )
         typingSubmitted = true

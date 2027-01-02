@@ -290,6 +290,33 @@ internal class SyncBackupController(
         ui.update { it.copy(backupStatus = message, backupIsError = isError) }
     }
 
+    fun importAnkiTsv(tsvContent: String) {
+        val r = repoProvider() ?: return
+        scope.launch(ioDispatcher) {
+            try {
+                val res = r.importAnkiTsv(tsvContent)
+                    ?: throw IllegalStateException("Chưa khởi tạo cơ sở dữ liệu.")
+                refreshStatsAndSearch(r)
+                ui.update {
+                    it.copy(
+                        backupStatus = "Đã nhập ${res.cardsUpdated}/${res.cardsMerged} từ từ tệp Anki (.tsv) vào Từ của tôi!",
+                        backupIsError = false
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reportError("importAnkiTsv", null, e)
+                ui.update {
+                    it.copy(
+                        backupStatus = "Lỗi nhập tệp Anki: ${e.message ?: "không rõ lỗi"}",
+                        backupIsError = true
+                    )
+                }
+            }
+        }
+    }
+
     fun importBackupJson(json: String) {
         val r = repoProvider() ?: return
         scope.launch(ioDispatcher) {

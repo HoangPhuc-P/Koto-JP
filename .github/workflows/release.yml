@@ -179,6 +179,7 @@ jobs:
           path: |
             dist/KotoJP-windows-x64.zip
             dist/KotoJP-windows-x64-setup.exe
+            dist/KotoJP.exe
 
   build-macos:
     name: Build macOS Desktop (DMG)
@@ -191,15 +192,30 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: Run tests & build release binary
+      - name: Run tests & build release binary (Universal arm64+x64 when possible)
         run: |
+          mkdir -p dist
           cargo test --workspace
-          cargo build -p kotojp-desktop --release
+          cargo build -p kotojp-desktop --release --target x86_64-apple-darwin
+          X64_BIN="target/x86_64-apple-darwin/release/kotojp-desktop"
+          if cargo build -p kotojp-desktop --release --target aarch64-apple-darwin; then
+            ARM_BIN="target/aarch64-apple-darwin/release/kotojp-desktop"
+            lipo -create "$X64_BIN" "$ARM_BIN" -output dist/kotojp-desktop-packaged
+            lipo -info dist/kotojp-desktop-packaged
+            echo "universal" > dist/macos-arch.txt
+          else
+            echo "::warning::Cross-compiling aarch64-apple-darwin failed on macos-15-intel; falling back to x64 binary."
+            cp "$X64_BIN" dist/kotojp-desktop-packaged
+            echo "x64" > dist/macos-arch.txt
+          fi
+          chmod +x dist/kotojp-desktop-packaged
       - name: Self-test release binary
         run: |
           out="${RUNNER_TEMP}/selftest.txt"
-          ./target/release/kotojp-desktop --self-test --self-test-out "$out"
+          ./dist/kotojp-desktop-packaged --self-test --self-test-out "$out"
           cat "$out"
           rm -f "$out"
       - name: Package, optionally sign & notarize KotoJP-macos.dmg
@@ -213,16 +229,17 @@ jobs:
           RELEASE_VERSION: ${{ needs.validate-release.outputs.version }}
           ANDROID_CODE: ${{ needs.validate-release.outputs.android_code }}
         run: |
-          mkdir -p dist
           bash scripts/package-macos-dmg.sh \
-            --bin target/release/kotojp-desktop \
+            --bin dist/kotojp-desktop-packaged \
             --out dist/KotoJP-macos.dmg \
             --version "$RELEASE_VERSION" \
             --build "$ANDROID_CODE"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: kotojp-macos-dmg
-          path: dist/KotoJP-macos.dmg
+          path: |
+            dist/KotoJP-macos.dmg
+            dist/macos-arch.txt
 
   build-android:
     name: Build Signed Android APK
@@ -421,8 +438,17 @@ jobs:
         run: |
           if [ -n "$UPDATE_SIGNING_PRIVATE_KEY" ]; then
             EXTRA_ARGS=()
+            [ -f artifacts/kotojp-windows-x64/KotoJP.exe ] && EXTRA_ARGS+=(--windows-exe artifacts/kotojp-windows-x64/KotoJP.exe)
             [ -f release-dist/KotoJP-windows-x64-setup.exe ] && EXTRA_ARGS+=(--windows-installer release-dist/KotoJP-windows-x64-setup.exe)
-            [ -f release-dist/KotoJP-macos.dmg ] && EXTRA_ARGS+=(--macos-dmg release-dist/KotoJP-macos.dmg --macos-arch x64)
+            if [ -f release-dist/KotoJP-macos.dmg ]; then
+              MACOS_ARCH="$(tr -d '[:space:]' < artifacts/kotojp-macos-dmg/macos-arch.txt 2>/dev/null || echo x64)"
+              case "$MACOS_ARCH" in
+                universal|arm64|x64) ;;
+                *) MACOS_ARCH="x64" ;;
+              esac
+              EXTRA_ARGS+=(--macos-dmg release-dist/KotoJP-macos.dmg --macos-arch "$MACOS_ARCH")
+            fi
+            [ -f release-dist/KotoJP-ios-unsigned.ipa ] && EXTRA_ARGS+=(--ios-ipa release-dist/KotoJP-ios-unsigned.ipa)
             python scripts/sign-release-manifest.py sign \
               --repo "$GITHUB_REPO" \
               --version "$RELEASE_VERSION" \

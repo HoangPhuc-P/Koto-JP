@@ -99,6 +99,7 @@ internal fun SyncBackupUpdateAndAboutCards(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onExportAnki: () -> Unit,
+    onImportAnki: () -> Unit,
     onPickAutoBackupFolder: () -> Unit,
     onStartUpdate: () -> Unit,
     onShowAboutLegal: () -> Unit,
@@ -152,7 +153,6 @@ internal fun SyncBackupUpdateAndAboutCards(
             }
             OutlinedButton(
                 onClick = {
-                    val suffix = state.targetJlptLevel.lowercase(Locale.ROOT)
                     onExportAnki()
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
@@ -161,6 +161,15 @@ internal fun SyncBackupUpdateAndAboutCards(
                 Icon(painterResource(R.drawable.ic_ui_download), contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Xuất thẻ sang Anki (.tsv)", fontSize = 12.5.sp, maxLines = 1, softWrap = false)
+            }
+            OutlinedButton(
+                onClick = onImportAnki,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(painterResource(R.drawable.ic_ui_upload), contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Nhập thẻ Anki (.tsv)", fontSize = 12.5.sp, maxLines = 1, softWrap = false)
             }
             HorizontalDivider()
             Text("Đồng bộ 2 chiều qua thư mục Cloud (Drive / OneDrive / Máy)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)

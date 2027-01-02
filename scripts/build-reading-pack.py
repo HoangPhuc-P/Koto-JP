@@ -23,8 +23,8 @@ SRC_PATH = DATA_DIR / "sources" / "reading_n5_n1.json"
 OUT_PATH = DATA_DIR / "reading_n5_n1.json.gz"
 
 EXPECTED_LEVELS = ("N5", "N4", "N3", "N2", "N1")
-EXPECTED_PER_LEVEL = 20
-EXPECTED_TOTAL = 100
+EXPECTED_COUNTS = {"N5": 20, "N4": 20, "N3": 24, "N2": 28, "N1": 28}
+EXPECTED_TOTAL = 120
 
 
 def nfc_deep(obj):
@@ -81,8 +81,8 @@ def verify_pack() -> int:
         title_jp = p["titleJp"].strip()
         assert title_jp not in seen_titles, f"Duplicate titleJp '{title_jp}' in {pid}"
         seen_titles.add(title_jp)
-        # Enforce strict ruby alignment on expanded passages (read_*_11..20)
-        if pid.endswith(tuple(f"_{n:02d}" for n in range(11, 21))):
+        # Enforce strict ruby alignment on expanded passages (read_*_11..28)
+        if pid.endswith(tuple(f"_{n:02d}" for n in range(11, 29))):
             stripped = re.sub(r"\[[^\]]+\]", "", p["passageFurigana"])
             assert stripped == p["passageJp"], f"Furigana mismatch in {pid}"
         kv = p.get("keyVocab")
@@ -90,8 +90,8 @@ def verify_pack() -> int:
             f"Invalid keyVocab in {pid}: {kv}"
         )
         qs = p.get("questions")
-        assert isinstance(qs, list) and 2 <= len(qs) <= 3, (
-            f"Expected 2-3 questions in {pid}, got {len(qs) if qs else 0}"
+        assert isinstance(qs, list) and 2 <= len(qs) <= 4, (
+            f"Expected 2-4 questions in {pid}, got {len(qs) if qs else 0}"
         )
         for qi, q in enumerate(qs):
             for qf in ("questionJp", "questionVi", "explanationVi"):
@@ -108,15 +108,16 @@ def verify_pack() -> int:
 
     # Verify all 50 legacy IDs preserved verbatim
     for lvl in EXPECTED_LEVELS:
-        assert counts.get(lvl, 0) == EXPECTED_PER_LEVEL, (
-            f"Expected {EXPECTED_PER_LEVEL} passages for {lvl}, got {counts}"
+        exp_n = EXPECTED_COUNTS[lvl]
+        assert counts.get(lvl, 0) == exp_n, (
+            f"Expected {exp_n} passages for {lvl}, got {counts}"
         )
         for i in range(1, 11):
             legacy_id = f"read_{lvl.lower()}_{i:02d}"
             assert legacy_id in seen_ids, f"Missing legacy reading id: {legacy_id}"
 
-    assert total_q >= 250, f"Expected >= 250 questions, got {total_q}"
-    assert size_kb <= 200.0, f"Reading pack too big: {size_kb:.1f} KB"
+    assert total_q >= 310, f"Expected >= 310 questions, got {total_q}"
+    assert size_kb <= 250.0, f"Reading pack too big: {size_kb:.1f} KB"
 
     print(
         f"[VERIFY] reading_n5_n1.json.gz: {len(data)} passages, {total_q} questions "

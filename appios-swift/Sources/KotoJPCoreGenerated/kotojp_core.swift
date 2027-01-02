@@ -630,6 +630,8 @@ public protocol KotoJpCoreProtocol : AnyObject {
     
     func grammarDueCount(jlptLevel: String) throws  -> Int32
     
+    func importAnkiTsv(tsvContent: String) throws  -> BackupImportResult
+    
     func importBackupJson(jsonStr: String) throws  -> BackupImportResult
     
     func importDictionaryPackGzip(gzBytes: Data) throws  -> Int32
@@ -1099,6 +1101,14 @@ open func grammarDueCount(jlptLevel: String)throws  -> Int32 {
     return try  FfiConverterInt32.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
     uniffi_kotojp_core_fn_method_kotojpcore_grammar_due_count(self.uniffiClonePointer(),
         FfiConverterString.lower(jlptLevel),$0
+    )
+})
+}
+    
+open func importAnkiTsv(tsvContent: String)throws  -> BackupImportResult {
+    return try  FfiConverterTypeBackupImportResult.lift(try rustCallWithError(FfiConverterTypeKotoJpError.lift) {
+    uniffi_kotojp_core_fn_method_kotojpcore_import_anki_tsv(self.uniffiClonePointer(),
+        FfiConverterString.lower(tsvContent),$0
     )
 })
 }
@@ -6273,6 +6283,15 @@ fileprivate struct FfiConverterSequenceTypeVocabEntry: FfiConverterRustBuffer {
         return seq
     }
 }
+public func checkTypingAnswer(userInput: String, expectedKanji: String, expectedHiragana: String) -> Bool {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_kotojp_core_fn_func_check_typing_answer(
+        FfiConverterString.lower(userInput),
+        FfiConverterString.lower(expectedKanji),
+        FfiConverterString.lower(expectedHiragana),$0
+    )
+})
+}
 public func conjugateWord(surface: String, reading: String, posTags: String) -> [ConjugationRow] {
     return try!  FfiConverterSequenceTypeConjugationRow.lift(try! rustCall() {
     uniffi_kotojp_core_fn_func_conjugate_word(
@@ -6379,6 +6398,9 @@ private var initializationResult: InitializationResult = {
     let scaffolding_contract_version = ffi_kotojp_core_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
+    }
+    if (uniffi_kotojp_core_checksum_func_check_typing_answer() != 22694) {
+        return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_func_conjugate_word() != 35305) {
         return InitializationResult.apiChecksumMismatch
@@ -6540,6 +6562,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_grammar_due_count() != 61340) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_kotojp_core_checksum_method_kotojpcore_import_anki_tsv() != 59686) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_kotojp_core_checksum_method_kotojpcore_import_backup_json() != 2892) {

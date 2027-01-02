@@ -202,4 +202,27 @@ extension KotoViewModel {
             return nil
         }
     }
+
+    func importAnkiTsv(from url: URL) async {
+        guard let repo = repository else { return }
+        let maxBytes = 16 * 1024 * 1024
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed { url.stopAccessingSecurityScopedResource() }
+        }
+        do {
+            let text = try await Task.detached(priority: .userInitiated) { () throws -> String in
+                let raw = try Data(contentsOf: url)
+                guard raw.count <= maxBytes, let s = String(data: raw, encoding: .utf8) else {
+                    throw CloudFolderSyncError.ioFailure("Tệp Anki TSV không hợp lệ hoặc vượt quá 16 MB.")
+                }
+                return s
+            }.value
+            let res = try await repo.importAnkiTsv(tsvContent: text)
+            await refreshAllData()
+            showToast("Đã nhập \(res.cardsUpdated)/\(res.cardsMerged) từ Anki vào Từ của tôi!")
+        } catch {
+            showToast("Lỗi nhập tệp Anki: \(error.localizedDescription)")
+        }
+    }
 }

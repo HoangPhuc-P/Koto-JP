@@ -451,10 +451,14 @@ struct HomeView: View {
                 Task { await vm.startTargetDailyReview() }
             }
 
+            let kanjiNew = vm.activeLevelProgress.map { max(0, $0.kanjiTotal - $0.kanjiMastered) } ?? 0
+            let grammarNew = vm.activeLevelProgress.map { max(0, $0.grammarTotal - $0.grammarMastered) } ?? 0
             checklistRow(
                 done: kanjiDone,
                 title: "Ôn & tập viết Kanji \(levelLabel)",
-                subtitle: p.kanjiDue > 0 ? "Còn \(p.kanjiDue) chữ đến hạn · đã ôn \(p.kanjiReviewedToday)" : "Đã ôn \(p.kanjiReviewedToday) chữ hôm nay",
+                subtitle: p.kanjiDue > 0
+                    ? "Còn \(p.kanjiDue) chữ đến hạn · đã ôn \(p.kanjiReviewedToday)"
+                    : (kanjiNew > 0 ? "0 đến hạn · \(kanjiNew) chữ mới sẵn sàng học" : "Đã ôn \(p.kanjiReviewedToday) chữ hôm nay"),
                 actionTitle: "Viết",
                 palette: palette
             ) {
@@ -464,7 +468,9 @@ struct HomeView: View {
             checklistRow(
                 done: grammarDone,
                 title: "Ôn ngữ pháp SRS",
-                subtitle: p.grammarDue > 0 ? "Còn \(p.grammarDue) mẫu đến hạn" : "Đã ôn \(p.grammarReviewedToday) mẫu hôm nay",
+                subtitle: p.grammarDue > 0
+                    ? "Còn \(p.grammarDue) mẫu đến hạn"
+                    : (grammarNew > 0 ? "0 đến hạn · \(grammarNew) mẫu mới sẵn sàng học" : "Đã ôn \(p.grammarReviewedToday) mẫu hôm nay"),
                 actionTitle: "Mở",
                 palette: palette
             ) {
