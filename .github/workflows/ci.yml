@@ -117,8 +117,8 @@ jobs:
 
   desktop-macos:
     name: macOS Desktop (clippy, test, release self-test)
-    # macOS 15 arm64 runner (fallback: macos-14 if macos-15 queue is unavailable).
-    runs-on: macos-15
+    # macOS 14 arm64 runner (fallback from macos-15 queue saturation).
+    runs-on: macos-14
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -207,8 +207,8 @@ jobs:
 
   ios-swift:
     name: iOS App (XCFramework, XcodeGen & Simulator Tests)
-    # macOS 15 arm64 runner (fallback: macos-14 if macos-15 queue is unavailable).
-    runs-on: macos-15
+    # macOS 14 arm64 runner (fallback from macos-15 queue saturation).
+    runs-on: macos-14
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
