@@ -201,7 +201,7 @@ internal class SyncBackupController(
         val cloudSyncEncrypted = r.getSetting("cloud_sync_encrypted").let { it == "true" || it == "1" }
         val masteredGrammar = r.listMasteredGrammarIds().toSet()
         val grammarDue = r.grammarDueCount(activeGrammarLevelProvider())
-        val readingPassages = r.listReadingPassages("", 100)
+        val readingPassages = r.listReadingPassages("", 200)
         val examHistory = r.getExamHistory("", 20)
         val canUndo = r.canUndoReview()
         ui.update {

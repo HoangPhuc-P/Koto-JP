@@ -183,8 +183,8 @@ jobs:
   build-macos:
     name: Build macOS Desktop (DMG)
     needs: validate-release
-    # macOS 26 arm64 runner (primary Apple Silicon pool).
-    runs-on: macos-26
+    # macOS 15 Intel runner (bypasses arm64 queue saturation; migrate to macos-26 before Nov 2027).
+    runs-on: macos-15-intel
     timeout-minutes: 50
     env:
       KOTOJP_GITHUB_REPO: ${{ github.repository }}
@@ -306,8 +306,8 @@ jobs:
   build-ios:
     name: Build iOS XCFramework & Unsigned IPA
     needs: validate-release
-    # macOS 26 arm64 runner (primary Apple Silicon pool).
-    runs-on: macos-26
+    # macOS 15 Intel runner (bypasses arm64 queue saturation; migrate to macos-26 before Nov 2027).
+    runs-on: macos-15-intel
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -422,7 +422,7 @@ jobs:
           if [ -n "$UPDATE_SIGNING_PRIVATE_KEY" ]; then
             EXTRA_ARGS=()
             [ -f release-dist/KotoJP-windows-x64-setup.exe ] && EXTRA_ARGS+=(--windows-installer release-dist/KotoJP-windows-x64-setup.exe)
-            [ -f release-dist/KotoJP-macos.dmg ] && EXTRA_ARGS+=(--macos-dmg release-dist/KotoJP-macos.dmg)
+            [ -f release-dist/KotoJP-macos.dmg ] && EXTRA_ARGS+=(--macos-dmg release-dist/KotoJP-macos.dmg --macos-arch x64)
             python scripts/sign-release-manifest.py sign \
               --repo "$GITHUB_REPO" \
               --version "$RELEASE_VERSION" \

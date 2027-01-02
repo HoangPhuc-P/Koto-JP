@@ -1,5 +1,6 @@
 pub(crate) mod codec;
-mod merge;
+mod export;
+mod import;
 
 use super::Database;
 use crate::error::KotoJpError;

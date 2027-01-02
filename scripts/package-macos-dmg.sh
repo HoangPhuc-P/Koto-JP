@@ -64,12 +64,12 @@ if [[ -z "$VERSION" || -z "$BUILD_NUMBER" ]]; then
     read -r CFG_VER CFG_BUILD < <(python3 -c '
 import json, sys
 cfg = json.load(open(sys.argv[1], encoding="utf-8"))
-print(cfg.get("version", "4.4.1"), cfg.get("android_version_code", 15))
+print(cfg.get("version", "4.5.0"), cfg.get("android_version_code", 15))
 ' "$CFG_JSON")
     VERSION="${VERSION:-$CFG_VER}"
     BUILD_NUMBER="${BUILD_NUMBER:-$CFG_BUILD}"
   else
-    VERSION="${VERSION:-4.4.1}"
+    VERSION="${VERSION:-4.5.0}"
     BUILD_NUMBER="${BUILD_NUMBER:-15}"
   fi
 fi

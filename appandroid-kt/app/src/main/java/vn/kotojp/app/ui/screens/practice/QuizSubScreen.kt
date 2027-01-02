@@ -208,7 +208,9 @@ internal fun QuizSubScreen(state: UiState, vm: KotoJpViewModel) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp)
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(RoundedCornerShape(999.dp)),
+                color = kotoColors.accentText,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant
             )
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

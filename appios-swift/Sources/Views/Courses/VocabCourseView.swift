@@ -107,6 +107,7 @@ struct VocabCourseView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(palette.primaryButton)
                 }
             }
         }
@@ -203,6 +204,7 @@ private struct LessonWordsSheetView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(palette.primaryButton)
 
                     Button {
                         dismiss()

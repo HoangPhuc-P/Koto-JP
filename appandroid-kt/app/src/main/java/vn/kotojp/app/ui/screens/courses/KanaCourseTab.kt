@@ -181,7 +181,7 @@ internal fun KanaCourseTab(
                                         containerColor = if (isSel) MaterialTheme.colorScheme.primaryContainer
                                         else MaterialTheme.colorScheme.surface
                                     ),
-                                    border = if (isSel) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else kotoCardBorder(),
+                                    border = if (isSel) BorderStroke(1.5.dp, LocalKotoColors.current.accentText) else kotoCardBorder(),
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
                                     Column(

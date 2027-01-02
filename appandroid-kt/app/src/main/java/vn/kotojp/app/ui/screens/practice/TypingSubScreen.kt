@@ -162,7 +162,9 @@ internal fun TypingSubScreen(
         }
         LinearProgressIndicator(
             progress = { idx.toFloat() / cards.size.coerceAtLeast(1).toFloat() },
-            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp))
+            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
+            color = LocalKotoColors.current.accentText,
+            trackColor = MaterialTheme.colorScheme.surfaceVariant
         )
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

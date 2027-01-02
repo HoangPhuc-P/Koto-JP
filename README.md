@@ -32,7 +32,7 @@ KotoJP được thiết kế riêng cho **người Việt tự học tiếng Nh�
 - **7.115 từ vựng N5–N1** chia thành **238 bài học song ngữ Nhật–Việt**, đầy đủ phiên âm Romaji và ghi chú thuần Việt.
 - **23.000 mục từ điển Việt–Nhật**, 100% có nghĩa tiếng Việt và câu ví dụ song ngữ sạch, kèm biểu đồ cao độ giọng đọc (Pitch Accent) và nguồn gốc từ mượn.
 - **2.136 chữ Kanji Jōyō** gắn nhãn đầy đủ N5–N1, 100% âm Hán Việt chuẩn hóa, xem thứ tự nét, **tập viết chấm điểm trực tiếp** và ôn lặp lại ngắt quãng.
-- **450 mẫu ngữ pháp N5–N1** (100% có câu hỏi điền chỗ trống) & **50 bài đọc hiểu Dokkai** (112 câu trắc nghiệm kèm giải thích tiếng Việt).
+- **450 mẫu ngữ pháp N5–N1** (100% có câu hỏi điền chỗ trống) & **100 bài đọc hiểu Dokkai** (20 bài/cấp, 256 câu trắc nghiệm kèm giải thích tiếng Việt).
 - **142 chữ cái Hiragana & Katakana** có mẹo nhớ tiếng Việt, phát âm và bài trắc nghiệm nhanh.
 
 ### Giao diện thực tế
@@ -71,7 +71,7 @@ Mỗi bản phát hành theo thẻ Git được dựng tự động trên GitHub
 | **1. Hôm nay** | Bài kiểm tra xếp lớp 2 phút, nút chuyển nhanh `N5..N1`, **thẻ tiến độ theo đúng cấp mục tiêu** (Từ vựng, Kanji, Ngữ pháp, Đọc hiểu, Điểm thi thử cao nhất), lộ trình 3 bước mỗi ngày (chỉ hiện bước chữ cái khi chọn người mới), khiên bảo vệ chuỗi học (tối đa 3), nhắc ôn từ hay quên và 3 bài học đề xuất |
 | **2. Tra cứu** | 23.000 mục từ điển (100% có nghĩa Việt và câu ví dụ Nhật–Việt, không còn dòng mẫu rỗng) + 7.115 từ giáo trình + 2.136 chữ Kanji Jōyō có **tập viết KanjiVG chấm điểm trực tiếp**, bộ lọc JLPT, **tự tách thể động từ/tính từ**, biểu đồ cao độ giọng đọc (Pitch Accent), bảng chia 10 thể và nút **`+ Thêm vào SRS`** |
 | **3. Luyện tập** | **Thẻ ghi nhớ** (Hoàn tác, trộn thẻ, ghi chú cá nhân), **Trắc nghiệm 4 chế độ** (nghe tốc độ `0.75x/1.0x`, nghe lại, ẩn/hiện chữ, điền chỗ trống), **Gõ đáp án** (tự chuyển Romaji → Hiragana ngay khi gõ) và **Thi thử JLPT 4 phần** (kho câu hỏi riêng theo từng cấp, chế độ nhanh 20 câu / đầy đủ 40 câu, đồng hồ đếm ngược, phần **`Nghe hiểu · TTS (聴解)`**, lưu lịch sử thi thử và thêm câu sai vào ôn tập) |
-| **4. Khóa học** | **Từ vựng** (238 bài song ngữ Nhật–Việt + mục **Từ của tôi**), **Kanji N5–N1** (ôn lặp lại ngắt quãng FSRS v5 kèm bảng tập viết KanjiVG), **Ngữ pháp** (450 mẫu kèm ôn FSRS v5 và bài tập điền chỗ trống 100%), **Đọc hiểu Dokkai** (50 bài đọc / 112 câu hỏi trắc nghiệm) và **Bảng chữ cái** (Hiragana/Katakana kèm bài trắc nghiệm nhanh) |
+| **4. Khóa học** | **Từ vựng** (238 bài song ngữ Nhật–Việt + mục **Từ của tôi**), **Kanji N5–N1** (ôn lặp lại ngắt quãng FSRS v5 kèm bảng tập viết KanjiVG), **Ngữ pháp** (450 mẫu kèm ôn FSRS v5 và bài tập điền chỗ trống 100%), **Đọc hiểu Dokkai** (100 bài đọc / 256 câu hỏi trắc nghiệm) và **Bảng chữ cái** (Hiragana/Katakana kèm bài trắc nghiệm nhanh) |
 | **5. Thống kê** | **Bản đồ làm chủ JLPT N5 → N1** (5 hàng × 5 trụ cột), **Lịch sử Thi thử**, biểu đồ chuyên cần 30 ngày, dự báo ôn tập 14 ngày, thanh mức độ thành thạo, danh sách từ hay quên, mục **Cài đặt học tập & SRS nâng cao** (thu gọn), tùy chọn giọng đọc **VOICEVOX nội bộ (`127.0.0.1:50021`)**, **Đồng bộ 2 chiều thư mục đám mây** (`.kotojp`/`.kotojp.enc`), **Đồng bộ nhanh QR Wi-Fi**, **Xuất thẻ Anki (`.tsv`)** và mục **Giấy phép & Quyền riêng tư** |
 
 ---
@@ -135,7 +135,7 @@ Xem chi tiết từng mô-đun tại [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md
 
 | Đường dẫn | Mô tả |
 | :--- | :--- |
-| `data/*.json.gz` | Các gói dữ liệu offline chuẩn (`CC-BY-SA 4.0`, kèm tệp kiểm chứng `*.provenance.json`): `vocab_data` (770,9 KB), `dict_core` (2.715,8 KB), `kanji_joyo` (927,3 KB), `grammar_n5_n1` (70,3 KB), `reading_n5_n1` (41,9 KB) và lớp phủ dữ liệu biên dịch `cleanroom_vi_overrides` (1.070,9 KB, không đưa vào APK Android) |
+| `data/*.json.gz` | Các gói dữ liệu offline chuẩn (`CC-BY-SA 4.0`, kèm tệp kiểm chứng `*.provenance.json`): `vocab_data` (770,9 KB), `dict_core` (2.715,8 KB), `kanji_joyo` (927,3 KB), `grammar_n5_n1` (70,3 KB), `reading_n5_n1` (85,6 KB) và lớp phủ dữ liệu biên dịch `cleanroom_vi_overrides` (1.070,9 KB, không đưa vào APK Android) |
 | `LICENSES/` | Toàn văn 5 giấy phép bên thứ ba bắt buộc (`CC-BY-SA-4.0.txt`, `OFL-1.1.txt`, `Apache-2.0.txt`, `MPL-2.0.txt`, `BSD-3-Clause.txt`) |
 | `kotojp-core/` | Lõi Rust dùng chung cho cả 4 nền tảng (SQLite FTS5, FSRS v5 cho từ vựng/ngữ pháp/Kanji, thi thử, đọc hiểu, đồng bộ mã hóa, xuất Anki, UniFFI) |
 | `kotojp-ui/` | Giao diện desktop thuần Rust **GPUI 0.3** (`gpui-component`), đã chia nhỏ các màn hình `screens/courses/`, cửa sổ tra nhanh và bộ kiểm thử E2E |
@@ -146,7 +146,7 @@ Xem chi tiết từng mô-đun tại [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md
 | `shared-design/` | Biến thiết kế (`tokens.json`), logo `app-icon.svg`, `icons/app-icon.png`, 32 icon vector và script `generate_icons.py` |
 | `scripts/` | Công cụ offline biên dịch gói dữ liệu, đồng bộ phiên bản (`bump-version.py`), đóng gói Windows/macOS và ký số manifest |
 | `docs/` | Kiến trúc kỹ thuật, hướng dẫn ký số/phát hành và hướng dẫn sử dụng chi tiết cho người Việt |
-| `release.config.json` | Nguồn sự thật duy nhất cho kho GitHub, phiên bản (`4.4.0`), mã build/`versionCode` (`17`) và khóa công khai Ed25519 |
+| `release.config.json` | Nguồn sự thật duy nhất cho kho GitHub, phiên bản (`4.5.0`), mã build/`versionCode` (`19`) và khóa công khai Ed25519 |
 
 <details>
 <summary><b>Tự biên dịch từ mã nguồn (Building from Source)</b></summary>

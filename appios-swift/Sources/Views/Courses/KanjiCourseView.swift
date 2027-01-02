@@ -303,6 +303,7 @@ private struct KanjiPracticeSheetView: View {
                                 .multilineTextAlignment(.center)
                             Button("Đóng") { dismiss() }
                                 .buttonStyle(.borderedProminent)
+                                .tint(palette.primaryButton)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 48)

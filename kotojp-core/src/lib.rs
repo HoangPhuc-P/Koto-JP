@@ -31,7 +31,7 @@ pub const DICT_PACK_VERSION: &str = "2027-01-01-cleanroom-vi-23k-kvg-v44";
 /// Offline Vietnamese JLPT N5–N1 grammar pack version.
 pub const GRAMMAR_PACK_VERSION: &str = "2027-01-01-grammar-vi-450-v44";
 /// Offline Vietnamese JLPT N5–N1 reading comprehension (Dokkai) pack version.
-pub const READING_PACK_VERSION: &str = "2026-12-27-reading-vi-50-v42";
+pub const READING_PACK_VERSION: &str = "2027-01-02-reading-vi-100-v45";
 
 #[uniffi::export]
 pub fn vocab_dataset_version() -> String {
@@ -87,7 +87,7 @@ Phạm vi giấy phép:
 - trungnt2910/KanjiDictVN (`kanjidic_vn`) — Giấy phép MIT.
 
 3. Nội dung biên soạn gốc bởi KotoJP & Chỉnh sửa phái sinh (CC-BY-SA 4.0)
-- Gói nghĩa & câu ví dụ tiếng Việt `kotojp-cleanroom` (`data/cleanroom_vi_overrides.json.gz`, 14.176 mục từ), 450 mẫu ngữ pháp và 50 bài đọc hiểu Dokkai (N5–N1) cùng toàn bộ gói tổng hợp `data/*.json.gz` được phát hành theo giấy phép CC-BY-SA 4.0 để tương thích ShareAlike với dữ liệu gốc.
+- Gói nghĩa & câu ví dụ tiếng Việt `kotojp-cleanroom` (`data/cleanroom_vi_overrides.json.gz`, 14.176 mục từ), 450 mẫu ngữ pháp và 100 bài đọc hiểu Dokkai (N5–N1) cùng toàn bộ gói tổng hợp `data/*.json.gz` được phát hành theo giấy phép CC-BY-SA 4.0 để tương thích ShareAlike với dữ liệu gốc.
 - Các chỉnh sửa thực hiện (theo CC-BY-SA 4.0 §3(a)(1)(C)): lọc 23.000 mục từ phổ biến N5–N1, chuẩn hóa Unicode NFC, khử trùng lặp hoa/thường, ghép nghĩa tiếng Việt/ví dụ JP–VI/Hán Việt/Pitch Accent và nén gzip kèm sidecar SHA-256.
 - Gói từ điển mặc định (23.000 mục từ) đạt độ phủ 100% nghĩa tiếng Việt và 100% câu ví dụ JP–VI hoàn toàn từ các nguồn giấy phép rõ ràng (chế độ `--strict-open-license` hiện là mặc định; không còn nguồn có điều khoản không rõ ràng)."#,
         version = env!("CARGO_PKG_VERSION")

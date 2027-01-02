@@ -839,6 +839,7 @@ private struct PlacementTestSheetView: View {
                                 currentIndex += 1
                             }
                             .buttonStyle(.borderedProminent)
+                            .tint(palette.primaryButton)
                             .disabled(selectedIndices.count <= currentIndex || selectedIndices[currentIndex] < 0)
                         } else {
                             Button("Xem kết quả") {
@@ -847,6 +848,7 @@ private struct PlacementTestSheetView: View {
                                 }
                             }
                             .buttonStyle(.borderedProminent)
+                            .tint(palette.primaryButton)
                             .disabled(selectedIndices.count <= currentIndex || selectedIndices[currentIndex] < 0)
                         }
                     }

@@ -5,7 +5,7 @@
 ;   KotoJP-windows-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
 
 #ifndef AppVersion
-  #define AppVersion "4.4.1"
+  #define AppVersion "4.5.0"
 #endif
 #ifndef SourceExe
   #define SourceExe "..\..\dist\KotoJP.exe"

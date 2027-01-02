@@ -30,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -59,6 +60,7 @@ import vn.kotojp.app.ui.screens.HomeScreen
 import vn.kotojp.app.ui.screens.practice.PracticeScreen
 import vn.kotojp.app.ui.screens.StatsScreen
 import vn.kotojp.app.ui.theme.KotoTheme
+import vn.kotojp.app.ui.theme.LocalKotoColors
 
 private data class NavTabItem(val label: String, val iconRes: Int, val idx: Int)
 
@@ -170,7 +172,7 @@ class MainActivity : ComponentActivity() {
                     }
                     !state.ready -> {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
+                            CircularProgressIndicator(color = LocalKotoColors.current.accentText)
                         }
                     }
                     else -> {
@@ -227,17 +229,29 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                     colors = TopAppBarDefaults.topAppBarColors(
-                                        containerColor = MaterialTheme.colorScheme.background
+                                        containerColor = MaterialTheme.colorScheme.background,
+                                        titleContentColor = MaterialTheme.colorScheme.onBackground,
+                                        actionIconContentColor = MaterialTheme.colorScheme.onBackground
                                     )
                                 )
                             },
                             bottomBar = {
                                 if (!imeVisible) {
-                                    NavigationBar {
+                                    NavigationBar(
+                                        containerColor = MaterialTheme.colorScheme.surface,
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    ) {
                                         NAV_ITEMS.forEach { item ->
                                             NavigationBarItem(
                                                 selected = currentTab == item.idx,
                                                 onClick = { currentTab = item.idx },
+                                                colors = NavigationBarItemDefaults.colors(
+                                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    selectedTextColor = LocalKotoColors.current.accentText,
+                                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                                ),
                                                 icon = {
                                                     Icon(
                                                         painterResource(item.iconRes),

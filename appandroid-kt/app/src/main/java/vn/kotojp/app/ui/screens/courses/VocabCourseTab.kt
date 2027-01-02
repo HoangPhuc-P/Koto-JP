@@ -114,7 +114,9 @@ internal fun VocabCourseTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(RoundedCornerShape(999.dp)),
+                        color = kotoColors.accentText,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),

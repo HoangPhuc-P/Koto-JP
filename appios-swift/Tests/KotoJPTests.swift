@@ -366,4 +366,25 @@ final class KotoJPTests: XCTestCase {
         XCTAssertEqual(TargetJlptOption.n3.coreLevelFilter, "N3")
         XCTAssertEqual(TargetJlptOption.all.coreLevelFilter, "")
     }
+
+    func testWcagLightAndDarkPaletteContrast() {
+        func luminance(_ hex: UInt32) -> Double {
+            func lin(_ c: Double) -> Double { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+            let r = lin(Double((hex >> 16) & 0xFF) / 255.0)
+            let g = lin(Double((hex >> 8) & 0xFF) / 255.0)
+            let b = lin(Double(hex & 0xFF) / 255.0)
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        func ratio(_ a: UInt32, _ b: UInt32) -> Double {
+            let l1 = luminance(a), l2 = luminance(b)
+            return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+        }
+        XCTAssertGreaterThanOrEqual(ratio(0x090E1A, 0xFFFFFF), 7.0)
+        XCTAssertGreaterThanOrEqual(ratio(0xFFFFFF, 0x111827), 7.0)
+        XCTAssertGreaterThanOrEqual(ratio(0xCBD5E1, 0x111827), 7.0)
+        XCTAssertGreaterThanOrEqual(ratio(0xFFFFFF, 0x4338CA), 5.5)
+        XCTAssertGreaterThanOrEqual(ratio(0xFFFFFF, 0x4F46E5), 5.5)
+        XCTAssertGreaterThanOrEqual(ratio(0x818CF8, 0x111827), 5.5)
+        XCTAssertGreaterThanOrEqual(ratio(0xFB7185, 0x111827), 5.5)
+    }
 }

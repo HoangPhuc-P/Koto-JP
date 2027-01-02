@@ -138,6 +138,8 @@ fn koto_button_inner(
 
     if truncate_label {
         el = el.min_w(px(0.0)).overflow_hidden().justify_start();
+    } else {
+        el = el.flex_shrink_0();
     }
 
     if let Some(ico) = icon {
@@ -214,6 +216,7 @@ pub fn koto_chip(
         .px(px(12.0))
         .flex()
         .flex_row()
+        .flex_shrink_0()
         .items_center()
         .gap(px(6.0))
         .rounded(px(999.0))

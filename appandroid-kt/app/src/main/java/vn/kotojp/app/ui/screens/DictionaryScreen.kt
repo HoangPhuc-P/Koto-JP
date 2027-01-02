@@ -592,6 +592,7 @@ private fun PitchAccentRow(reading: String, downstep: Int) {
         out
     }
     if (morae.isEmpty()) return
+    val kotoColors = LocalKotoColors.current
     val label = when {
         downstep == 0 -> "Bằng (Heiban) [0]"
         downstep == 1 -> "Đầu cao (Atamadaka) [1]"
@@ -614,17 +615,17 @@ private fun PitchAccentRow(reading: String, downstep: Int) {
                             modifier = Modifier
                                 .width(18.dp)
                                 .height(if (isHigh) 2.5.dp else 1.5.dp)
-                                .background(if (isHigh) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant)
+                                .background(if (isHigh) kotoColors.accentSecondary else kotoColors.borderStrong.copy(alpha = 0.45f))
                         )
                         if (hasDrop) {
-                            Box(modifier = Modifier.width(2.dp).height(8.dp).background(MaterialTheme.colorScheme.secondary))
+                            Box(modifier = Modifier.width(2.dp).height(8.dp).background(kotoColors.accentSecondary))
                         }
                     }
                     Text(
                         m,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isHigh) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface
+                        color = if (isHigh) kotoColors.accentSecondary else MaterialTheme.colorScheme.onSurface
                     )
                 }
             }

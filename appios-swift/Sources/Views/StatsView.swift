@@ -588,6 +588,7 @@ struct StatsView: View {
                             .padding(.vertical, 8)
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(palette.primaryButton)
                     .disabled(vm.cloudSyncFolderName == nil || vm.isCloudSyncing)
                 }
 

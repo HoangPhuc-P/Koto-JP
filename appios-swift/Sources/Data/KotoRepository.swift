@@ -376,7 +376,7 @@ actor KotoRepository {
         try core.readingCount()
     }
 
-    func listReadingPassages(jlptLevel: String = "", limit: Int32 = 100) throws -> [ReadingPassageSummary] {
+    func listReadingPassages(jlptLevel: String = "", limit: Int32 = 200) throws -> [ReadingPassageSummary] {
         try core.listReadingPassages(jlptLevel: jlptLevel, limit: limit)
     }
 

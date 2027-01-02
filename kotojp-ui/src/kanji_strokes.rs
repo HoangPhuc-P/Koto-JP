@@ -353,7 +353,7 @@ pub fn render_kanji_stroke_diagram(
         None
     };
 
-    let guide_color = theme.border;
+    let guide_color = theme.border_strong.opacity(0.55);
     let done_color = theme.text_primary;
     let active_color = theme.accent;
     let pad = 8.0_f32;

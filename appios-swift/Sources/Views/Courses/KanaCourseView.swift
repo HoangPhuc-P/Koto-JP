@@ -39,6 +39,7 @@ struct KanaCourseView: View {
                         .font(.caption.weight(.bold))
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(palette.primaryButton)
                 .controlSize(.small)
             }
             .padding(.horizontal, 16)
@@ -218,6 +219,7 @@ private struct KanaMiniQuizSheetView: View {
                             selected = nil
                         }
                         .buttonStyle(.borderedProminent)
+                        .tint(palette.primaryButton)
                     }
                     Spacer()
                 } else {
@@ -232,6 +234,7 @@ private struct KanaMiniQuizSheetView: View {
                         buildQuiz()
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(palette.primaryButton)
                     Spacer()
                 }
             }

@@ -1,12 +1,12 @@
 {
     "##": "Release pipeline placeholder hash — release.yml replaces architecture.64bit.hash with the real SHA-256 of KotoJP-windows-x64.zip before publishing to release-meta/scoop/kotojp.json.",
-    "version": "4.4.1",
+    "version": "4.5.0",
     "description": "Offline JLPT N5-N1 Japanese learning studio and Vietnamese-Japanese dictionary.",
     "homepage": "https://github.com/HoangPhuc-P/Koto-JP",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v4.4.1/KotoJP-windows-x64.zip",
+            "url": "https://github.com/HoangPhuc-P/Koto-JP/releases/download/v4.5.0/KotoJP-windows-x64.zip",
             "hash": "0000000000000000000000000000000000000000000000000000000000000000"
         }
     },

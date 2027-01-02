@@ -147,7 +147,7 @@ impl KotoUiState {
         let lvl = self.courses_level_filter.unwrap_or("");
         self.reading_summaries = self
             .core
-            .list_reading_passages(lvl.to_string(), 100)
+            .list_reading_passages(lvl.to_string(), 200)
             .unwrap_or_default();
     }
 

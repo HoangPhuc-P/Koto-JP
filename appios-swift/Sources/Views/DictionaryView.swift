@@ -639,6 +639,7 @@ struct DictDetailSheetView: View {
                     Task { await vm.saveUserNote(vocabId: targetId, note: noteText) }
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(palette.primaryButton)
                 .controlSize(.small)
             }
         }

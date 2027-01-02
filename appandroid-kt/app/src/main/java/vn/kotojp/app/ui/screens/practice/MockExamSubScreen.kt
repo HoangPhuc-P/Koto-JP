@@ -195,7 +195,9 @@ internal fun MockExamSubScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(6.dp)
-                                        .clip(RoundedCornerShape(999.dp))
+                                        .clip(RoundedCornerShape(999.dp)),
+                                    color = if (sec.passedSection) kotoColors.goodColor else kotoColors.againColor,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant
                                 )
                             }
                         }
@@ -280,7 +282,9 @@ internal fun MockExamSubScreen(
                     }
                     LinearProgressIndicator(
                         progress = { (currentIdx + 1).toFloat() / activeSession.questions.size.coerceAtLeast(1).toFloat() },
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp))
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
+                        color = kotoColors.accentText,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
                     )
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

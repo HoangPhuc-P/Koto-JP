@@ -259,7 +259,7 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
         val grammarEntries = r.searchGrammar("", "", 500)
         val masteredGrammarIds = r.listMasteredGrammarIds().toSet()
         val grammarDueCount = r.grammarDueCount("")
-        val readingPassages = r.listReadingPassages("", 100)
+        val readingPassages = r.listReadingPassages("", 200)
         val examHistory = r.getExamHistory("", 20)
         val kanaHiragana = r.listKanaChart("hiragana")
         val kanaKatakana = r.listKanaChart("katakana")
@@ -359,7 +359,7 @@ class KotoJpViewModel : AndroidViewModel, TextToSpeech.OnInitListener {
                 maturity = r.getCardMaturityStats(),
                 leechWords = r.getLeechWords(30),
                 grammarDueCount = r.grammarDueCount(content.activeGrammarLevelFilter),
-                readingPassages = r.listReadingPassages("", 100),
+                readingPassages = r.listReadingPassages("", 200),
                 examHistory = r.getExamHistory("", 20)
             )
         }

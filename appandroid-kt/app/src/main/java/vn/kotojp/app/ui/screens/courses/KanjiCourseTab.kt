@@ -129,7 +129,9 @@ internal fun KanjiCourseTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(6.dp)
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(RoundedCornerShape(999.dp)),
+                    color = kotoColors.accentText,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
                 )
             }
         }
@@ -157,7 +159,7 @@ internal fun KanjiCourseTab(
                 ) { item ->
                     val border = when {
                         item.isMastered -> BorderStroke(1.5.dp, kotoColors.goodColor)
-                        item.reps > 0 -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                        item.reps > 0 -> BorderStroke(1.dp, LocalKotoColors.current.accentText)
                         else -> kotoCardBorder()
                     }
                     Card(

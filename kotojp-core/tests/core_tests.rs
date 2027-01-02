@@ -1614,7 +1614,7 @@ fn test_v5_consumer_syncable_settings_and_pack_versions() {
     );
     assert_eq!(
         kotojp_core::reading_pack_version(),
-        "2026-12-27-reading-vi-50-v42"
+        "2027-01-02-reading-vi-100-v45"
     );
 
     // KotoJpCore UniFFI facade smoke test
@@ -2500,10 +2500,10 @@ fn real_v42_packs_grammar_450_reading_50_and_exam() {
     assert_eq!(db.import_vocab_json_gzip(VOCAB_GZ).unwrap(), 7115);
     assert_eq!(db.import_dictionary_pack_gzip(DICT_GZ).unwrap(), 23_000);
     assert_eq!(db.import_grammar_pack_gzip(GRAMMAR_GZ).unwrap(), 450);
-    assert_eq!(db.import_reading_pack_gzip(READING_GZ).unwrap(), 50);
+    assert_eq!(db.import_reading_pack_gzip(READING_GZ).unwrap(), 100);
 
     assert_eq!(db.grammar_count().unwrap(), 450);
-    assert_eq!(db.reading_count().unwrap(), 50);
+    assert_eq!(db.reading_count().unwrap(), 100);
 
     // Verify per-level grammar counts: {N5:80, N4:85, N3:105, N2:100, N1:80}
     for (lvl, expected) in [("N5", 80), ("N4", 85), ("N3", 105), ("N2", 100), ("N1", 80)] {
@@ -2515,11 +2515,11 @@ fn real_v42_packs_grammar_450_reading_50_and_exam() {
         assert_eq!(fb.len(), 20, "expected 20 grammar fill_blank Qs for {lvl}");
     }
 
-    // Verify per-level reading passages: 10 per level, >=110 questions total
+    // Verify per-level reading passages: 20 per level, >=250 questions total
     let mut total_questions = 0i32;
     for lvl in ["N5", "N4", "N3", "N2", "N1"] {
         let list = db.list_reading_passages(lvl, 50).unwrap();
-        assert_eq!(list.len(), 10, "expected 10 reading passages for {lvl}");
+        assert_eq!(list.len(), 20, "expected 20 reading passages for {lvl}");
         for s in &list {
             let detail = db.get_reading_passage(&s.id).unwrap().unwrap();
             assert!(!detail.passage_jp.trim().is_empty());
@@ -2533,8 +2533,8 @@ fn real_v42_packs_grammar_450_reading_50_and_exam() {
         }
     }
     assert!(
-        total_questions >= 110,
-        "expected >=110 Dokkai questions across N5-N1, got {total_questions}"
+        total_questions >= 250,
+        "expected >=250 Dokkai questions across N5-N1, got {total_questions}"
     );
 
     // Verify JLPT Mock Exam quick (20 Qs) & full (40 Qs) across all 5 levels
@@ -3166,7 +3166,7 @@ fn level_progress_summary_and_daily_plan_for_level() {
             "expected grammar_total > 0 for {}",
             s.level
         );
-        assert_eq!(s.reading_total, 10, "expected 10 readings for {}", s.level);
+        assert_eq!(s.reading_total, 20, "expected 20 readings for {}", s.level);
     }
 
     let n5 = &all[0];

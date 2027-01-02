@@ -9,17 +9,24 @@ Mọi thay đổi đáng chú ý của **KotoJP** đều được ghi lại tạ
 
 ---
 
-## [4.4.1] - 2027-01-02
+## [4.5.0] - 2027-01-02
 
-### Cải tiến & Sửa lỗi
-- **Sửa lỗi CI macOS & iOS (`7/7` jobs xanh):**
-  - Sửa cảnh báo `clippy::needless-return` trên macOS tại `apppc-rs/src/updater/mod.rs`.
-  - Bổ sung cờ `--no-format` vào `uniffi-bindgen generate` trong `appios-swift/scripts/build-xcframework.sh` để Swift bindings đồng nhất byte-for-byte trên Windows, Linux và macOS (không bị `swiftformat` của runner định dạng lệch).
-- **Tự động hóa `Security Audit` & làm gọn trang GitHub Release:**
-  - Bổ sung trigger `push` vào `.github/workflows/security.yml` khi thay đổi `Cargo.lock`, `**/Cargo.toml` hoặc `.github/workflows/**`.
-  - Gộp 5 tệp manifest trình quản lý gói (`winget/*.yaml`, `scoop/kotojp.json`, `homebrew/kotojp.rb`) thành 1 tệp nén duy nhất **`KotoJP-package-manifests.zip`** trên trang GitHub Release.
-  - Tự động hiển thị liên kết tải trực tiếp **`KotoJP-ios-unsigned.ipa`** trong bảng tải về nhanh khi bản dựng iOS sẵn sàng.
-- **Ảnh chụp màn hình thực tế trong `README.md`:** Bổ sung bộ ảnh chụp màn hình Desktop (Sáng & Tối) tại `docs/screenshots/` giúp người học hình dung nhanh giao diện trước khi tải về.
+### Tính năng mới & Mở rộng nội dung
+- **Mở rộng kho Đọc hiểu Dokkai gấp đôi (50 → 100 bài, 256 câu trắc nghiệm):** Bổ sung 50 bài đọc hiểu gốc sạch bản quyền (`CC-BY-SA 4.0`, +10 bài/cấp N5–N1: email công sở, thông báo, hội thoại, đoạn văn ngắn/trung bình và bài nghị luận N2–N1). Tổng **100 bài đọc (20 bài/cấp N5–N1)** và **256 câu hỏi trắc nghiệm** có giải thích tiếng Việt, **100%** khớp Furigana nội dòng, chuẩn Unicode NFC (`data/reading_n5_n1.json.gz`: `85,6 KB`). Nâng giới hạn tải danh sách đọc hiểu trên cả 4 nền tảng từ `100` lên `200`.
+- **Tách dữ liệu bài học tĩnh khỏi mã Python (`.py` → `data/sources/*.json`):** Đưa toàn bộ 450 mẫu ngữ pháp và 100 bài đọc hiểu Dokkai ra `data/sources/grammar_n5_n1.json` và `data/sources/reading_n5_n1.json`. Rút gọn `scripts/build-grammar-pack.py` (giữ nguyên SHA-256 đầu ra byte-for-byte) và `scripts/build-reading-pack.py` chỉ còn kiểm tra, chuẩn hóa NFC và đóng gói.
+- **Ảnh chụp màn hình thực tế trong `README.md`:** Bổ sung bộ ảnh chụp Desktop (Sáng & Tối) tại `docs/screenshots/` để người học xem trước giao diện ngay trên GitHub.
+
+### Sửa lỗi & Cải tiến chất lượng
+- **Sửa triệt để lỗi vỡ layout & độ tương phản Dark/Light trên cả 3 nền tảng (Desktop, Android, iOS):**
+  - **Desktop (`kotojp-ui`):** Thêm `flex_shrink_0()` cho `koto_chip` / `koto_button`, thêm `flex_1().min_w(0)` cho cột nhãn bên trái trong `stats/settings.rs` (sửa triệt để nút `"Đang tắt"` ở dòng **VOICEVOX** bị cắt cạnh phải), bọc `flex_wrap()` trên các tiêu đề hẹp, tăng độ rõ nét khung hướng dẫn nét KanjiVG ở chế độ Tối và mở rộng kiểm thử WCAG 2.1 trong `theme.rs`.
+  - **Android (`appandroid-kt`):** Bổ sung `accentSecondary` (`#BE123C` Sáng / `#FB7185` Tối — ~6,8:1 trên `#111827`); thay thế toàn bộ chỗ dùng `colorScheme.primary`/`secondary` làm chữ, icon, nét vẽ KanjiVG, biểu đồ Pitch Accent, Forecast, `LinearProgressIndicator` và viền bằng `kotoColors.accentText` / `accentSecondary`; cấu hình tường minh màu `TopAppBar` & `NavigationBar`; sửa layout điện thoại hẹp `360dp` (dãy chip `N5..N1`, `FlowRow` cho bản đồ làm chủ và cột `weight(1f)` ở cài đặt). Thêm unit test WCAG 2.1 trong `KotoJpUnitTest.kt`.
+  - **iOS (`appios-swift`):** Gắn tường minh `.tint(palette.primaryButton)` cho toàn bộ **20/20** nút `.buttonStyle(.borderedProminent)` (khắc phục lỗi tương phản trắng trên `#818CF8` 2,98:1 ở chế độ Tối), tăng độ rõ nét khung vẽ KanjiVG và thêm unit test WCAG 2.1 trong `KotoJPTests.swift`.
+- **Chia nhỏ toàn bộ 9 tệp mã nguồn > 1.000 dòng:** Đưa 100% tệp mã nguồn production (`*.rs`, `*.kt`, `*.swift`, trừ test/file sinh tự động) về dưới **1.000 dòng** (`backup/{export,import}.rs`, `dict/{mod,lookup,kanji_mine}.rs`, `stats/{mod,overview,mastery_map,settings,sync_backup}.rs`, `home/{mod,hero,progress}.rs`, `state/{mod,kana_grammar,settings}.rs`, `app/{mod,render}.rs`, Android `ui/screens/stats/*`, iOS `KotoViewModel+*.swift` & `Views/Practice/*`).
+- **Tối ưu CI/CD, `Security Audit` & Release:**
+  - Sửa cảnh báo `clippy::needless-return` trên macOS tại `apppc-rs/src/updater/mod.rs` và bổ sung cờ `--no-format` vào `uniffi-bindgen generate` trong `appios-swift/scripts/build-xcframework.sh`.
+  - Chuyển runner Apple CI/Release sang **`macos-15-intel`** để vượt qua tình trạng quá tải hàng đợi arm64 trên GitHub Actions.
+  - Bổ sung trigger `push` vào `.github/workflows/security.yml` (`Cargo.lock`, `**/Cargo.toml`, `.github/workflows/**`).
+  - Gộp 5 tệp manifest trình quản lý gói (`winget`, `scoop`, `homebrew`) vào 1 tệp nén **`KotoJP-package-manifests.zip`** và liên kết trực tiếp `KotoJP-ios-unsigned.ipa` trên trang GitHub Release khi bản dựng khả dụng.
 
 ---
 

@@ -1,5 +1,6 @@
 package vn.kotojp.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -423,11 +424,14 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(RoundedCornerShape(999.dp)),
+                        color = kotoColors.accentText,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
                     )
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
                             "Kanji ${lp.kanjiMastered}/${lp.kanjiTotal}",
@@ -453,20 +457,27 @@ fun HomeScreen(
                     quickLevels.forEach { lvl ->
                         val active = state.targetJlptLevel == lvl ||
                             (state.targetJlptLevel !in quickLevels && lvl == (lp?.level ?: "N5"))
-                        FilterChip(
-                            selected = active,
+                        Surface(
                             onClick = { onSetTargetLevel(lvl) },
-                            label = {
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (active) MaterialTheme.colorScheme.primary else kotoColors.borderStrong
+                            ),
+                            modifier = Modifier.weight(1f).heightIn(min = 36.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
                                 Text(
                                     lvl,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
+                                    color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     softWrap = false
                                 )
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
+                            }
+                        }
                     }
                 }
             }
@@ -608,7 +619,9 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(5.dp)
-                                    .clip(RoundedCornerShape(999.dp))
+                                    .clip(RoundedCornerShape(999.dp)),
+                                color = kotoColors.accentText,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
                             )
                         }
                         OutlinedButton(
@@ -761,7 +774,9 @@ private fun PlacementTestSheet(
                     val chosen = answers.getOrElse(idx) { -1 }
                     LinearProgressIndicator(
                         progress = { (idx + 1).toFloat() / questions.size.coerceAtLeast(1).toFloat() },
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp))
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
+                        color = LocalKotoColors.current.accentText,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
                     )
                     Text("Câu ${idx + 1}/${questions.size}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(q.prompt, fontSize = 18.sp, fontWeight = FontWeight.Bold)

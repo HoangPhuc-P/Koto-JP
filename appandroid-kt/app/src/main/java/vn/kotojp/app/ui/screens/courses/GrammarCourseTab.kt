@@ -120,7 +120,9 @@ internal fun GrammarCourseTab(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp)
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(RoundedCornerShape(999.dp)),
+                color = kotoColors.accentText,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(

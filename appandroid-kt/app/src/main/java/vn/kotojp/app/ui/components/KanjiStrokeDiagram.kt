@@ -121,10 +121,10 @@ fun KanjiStrokeDiagram(
     }
 
     val kotoColors = LocalKotoColors.current
-    val guideColor = MaterialTheme.colorScheme.outlineVariant
+    val guideColor = kotoColors.borderStrong.copy(alpha = 0.5f)
     val doneColor = MaterialTheme.colorScheme.onSurface
-    val activeColor = MaterialTheme.colorScheme.secondary
-    val inkColor = MaterialTheme.colorScheme.primary
+    val activeColor = kotoColors.accentSecondary
+    val inkColor = kotoColors.accentText
     val padDp = 10f
     val innerDp = (sizeDp - padDp * 2f).coerceAtLeast(24f)
     val density = LocalDensity.current.density
@@ -164,7 +164,7 @@ fun KanjiStrokeDiagram(
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(
                     if (practiceMode) 1.5.dp else 1.dp,
-                    if (practiceMode) MaterialTheme.colorScheme.primary else guideColor
+                    if (practiceMode) kotoColors.accentText else guideColor
                 ),
                 modifier = Modifier.size(sizeDp.dp)
             ) {
@@ -402,7 +402,7 @@ fun KanjiStrokeDiagram(
                         val color = when {
                             ev.accepted -> kotoColors.goodColor
                             !ev.directionOk -> kotoColors.againColor
-                            else -> MaterialTheme.colorScheme.secondary
+                            else -> kotoColors.accentSecondary
                         }
                         Text(
                             text = "${ev.score}đ · ${ev.feedbackVi}",

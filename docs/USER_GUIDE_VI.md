@@ -62,7 +62,7 @@ Có bộ lọc **JLPT** (`Tất cả / N5–N1`) và **danh sách bài học nh�
 1. **Từ vựng:** **238 bài học song ngữ Nhật–Việt** từ N5 đến N1 + bộ **Từ của tôi**.
 2. **Kanji N5–N1:** Lọc đủ **2.136 chữ** theo cấp độ (`N5: 79, N4: 166, N3: 367, N2: 367, N1: 1.157`), thanh tiến độ riêng, tập viết **KanjiVG chấm điểm trực tiếp** và nút **`Ôn Kanji (SRS)`** (4 mức chấm FSRS v5, lưu điểm nét cao nhất).
 3. **Ngữ pháp:** **450 mẫu ngữ pháp N5–N1** với tìm kiếm trực tiếp, **`Ôn Ngữ pháp (SRS)`** (4 mức chấm FSRS v5), đánh dấu `Đã thuộc` và **Bài tập Ngữ pháp** (**450/450** hỗ trợ điền chỗ trống).
-4. **Đọc hiểu (Dokkai):** **50 bài đọc** (10 bài/cấp N5–N1) kèm bật/tắt Furigana, bật/tắt Dịch nghĩa, từ vựng trọng tâm và **112 câu trắc nghiệm** có giải thích tiếng Việt.
+4. **Đọc hiểu (Dokkai):** **100 bài đọc** (20 bài/cấp N5–N1) kèm bật/tắt Furigana, bật/tắt Dịch nghĩa, từ vựng trọng tâm và **256 câu trắc nghiệm** có giải thích tiếng Việt.
 5. **Bảng chữ cái:** Biểu đồ **Hiragana & Katakana** tương tác có mẹo nhớ tiếng Việt, phát âm và **bài trắc nghiệm nhanh**.
 
 ### 5. Thống kê, VOICEVOX nội bộ, Đồng bộ đám mây 2 chiều & Giấy phép

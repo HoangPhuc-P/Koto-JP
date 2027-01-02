@@ -219,7 +219,9 @@ internal fun FlashcardSubScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(6.dp)
-                .clip(RoundedCornerShape(999.dp))
+                .clip(RoundedCornerShape(999.dp)),
+            color = kotoColors.accentText,
+            trackColor = MaterialTheme.colorScheme.surfaceVariant
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -292,7 +294,7 @@ internal fun FlashcardSubScreen(
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 },
             shape = RoundedCornerShape(22.dp),
-            border = if (flipped) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else kotoCardBorder(),
+            border = if (flipped) BorderStroke(1.5.dp, LocalKotoColors.current.accentText) else kotoCardBorder(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Box(

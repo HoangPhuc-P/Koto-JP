@@ -7,8 +7,8 @@ Toàn bộ mã nguồn gốc trong kho lưu trữ này được phát hành theo
 
 ## 1. Nội dung gốc do KotoJP biên soạn (CC-BY-SA 4.0)
 
-- **Gói ngữ pháp JLPT N5–N1 (`data/grammar_n5_n1.json.gz`)** — Biên dịch bằng `scripts/build-grammar-pack.py`. Gồm 450 mẫu ngữ pháp JLPT giải thích tiếng Việt (N5: 80, N4: 85, N3: 105, N2: 100, N1: 80) kèm ví dụ song ngữ Nhật–Việt và 450/450 (100,0%) câu điền chỗ trống `blankPromptJp`.
-- **Gói đọc hiểu Dokkai JLPT N5–N1 (`data/reading_n5_n1.json.gz`)** — Biên dịch bằng `scripts/build-reading-pack.py`. Gồm 50 bài đọc hiểu gốc (10 bài/cấp N5–N1) có Furigana nội dòng, bản dịch tiếng Việt, danh sách từ vựng trọng tâm và 112 câu hỏi trắc nghiệm kèm giải thích tiếng Việt.
+- **Gói ngữ pháp JLPT N5–N1 (`data/grammar_n5_n1.json.gz`)** — Nguồn JSON tại `data/sources/grammar_n5_n1.json`, biên dịch bằng `scripts/build-grammar-pack.py`. Gồm 450 mẫu ngữ pháp JLPT giải thích tiếng Việt (N5: 80, N4: 85, N3: 105, N2: 100, N1: 80) kèm ví dụ song ngữ Nhật–Việt và 450/450 (100,0%) câu điền chỗ trống `blankPromptJp`.
+- **Gói đọc hiểu Dokkai JLPT N5–N1 (`data/reading_n5_n1.json.gz`)** — Nguồn JSON tại `data/sources/reading_n5_n1.json`, biên dịch bằng `scripts/build-reading-pack.py`. Gồm 100 bài đọc hiểu gốc (20 bài/cấp N5–N1) có Furigana nội dòng, bản dịch tiếng Việt, danh sách từ vựng trọng tâm và 256 câu hỏi trắc nghiệm kèm giải thích tiếng Việt.
 - **Lớp phủ từ điển tiếng Việt sạch bản quyền (`data/cleanroom_vi_overrides.json.gz`, 1.070,9 KB, provenance `"kotojp-cleanroom"`)** — Gồm 14.176 mục từ điển tiếng Việt do KotoJP tự biên soạn (14.091 `meaningVi` và 14.176 cặp ví dụ Nhật–Việt; hợp nhất mặc định vào gói 23.000 mục `data/dict_core.json.gz`, không đóng gói vào APK Android) nhằm đạt 100% nghĩa Việt và 100% ví dụ song ngữ không chứa nguồn giấy phép mập mờ.
 - **Phần lõi giáo trình N3 tuyển chọn (807 mục trong `data/vocab_data.json.gz`)** — 20 bài học N3 giữ nguyên ID ổn định và đã viết lại sạch phần ghi chú tiếng Việt.
 
@@ -16,7 +16,7 @@ Toàn bộ mã nguồn gốc trong kho lưu trữ này được phát hành theo
 - `data/vocab_data.json.gz` (**770.9 KB**, 7,115 entries / 238 bài song ngữ / 100% `exampleRomaji` / 0 placeholders): `curated_n3`: 807, `meiiie/Tatoeba`: 6,308; `hanvietMap` (10,008): `kanjidic_vn`: 7,471, `neko_kanji`: 2,373, `hanviet_overrides`: 164.
 - `data/dict_core.json.gz` (**2,715.8 KB**, 23,000 entries / 0 placeholders): `meaningVi` (`kotojp-cleanroom`: 14,091, `vocab_data`: 7,230, `meiiie/Tatoeba`: 1,679); `exampleJpVi` (`kotojp-cleanroom`: 14,176, `vocab_data`: 7,118, `meiiie/Tatoeba`: 1,705, `grammar_n5_n1`: 1); 18,068 Kanjium pitch accents; 452 Gairaigo origins.
 - `data/kanji_joyo.json.gz` (**927.3 KB**, 2,136 Jōyō Kanji): `hanviet` (`neko_kanji`: 1,903, `hanviet_overrides`: 164, `kanjidic_vn`: 69); `meaningVi` (`orme-jp`: 2,136); `strokePaths` (`kanjivg`: 2,136); nhãn JLPT **2,136/2,136** (`N5`: 79, `N4`: 166, `N3`: 367, `N2`: 367, `N1`: 1,157).
-- `data/grammar_n5_n1.json.gz` (**70.3 KB**, 450 mẫu ngữ pháp, **450/450** `blankPromptJp`) & `data/reading_n5_n1.json.gz` (**41.9 KB**, 50 bài đọc / 112 câu trắc nghiệm).
+- `data/grammar_n5_n1.json.gz` (**70.3 KB**, 450 mẫu ngữ pháp, **450/450** `blankPromptJp`) & `data/reading_n5_n1.json.gz` (**85.6 KB**, 100 bài đọc / 256 câu trắc nghiệm).
 - Tổng dung lượng 3 gói `vocab_data` + `dict_core` + `kanji_joyo`: **4.31 MB**.
 
 ---

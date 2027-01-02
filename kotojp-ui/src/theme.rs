@@ -451,6 +451,16 @@ mod tests {
             ("D easy pill", dark_hex::EASY_FG, dark_hex::EASY_BG),
             ("D n5 pill", dark_hex::N5_FG, dark_hex::N5_BG),
             ("D n4 pill", dark_hex::N4_FG, dark_hex::N4_BG),
+            ("L n2 pill", light_hex::N2_FG, light_hex::N2_BG),
+            ("L n1 pill", light_hex::N1_FG, light_hex::N1_BG),
+            ("D n2 pill", dark_hex::N2_FG, dark_hex::N2_BG),
+            ("D n1 pill", dark_hex::N1_FG, dark_hex::N1_BG),
+            ("L hero title A", 0xFFFFFF, 0x312E81),
+            ("L hero title B", 0xFFFFFF, 0x4F46E5),
+            ("L hero sub B", 0xEEF2FF, 0x4F46E5),
+            ("D hero title A", 0xFFFFFF, 0x1E1B4B),
+            ("D hero title B", 0xFFFFFF, 0x4338CA),
+            ("D hero sub B", 0xEEF2FF, 0x4338CA),
         ];
         for (name, fg, bg) in interactive_text_pairs {
             let ratio = contrast_ratio(fg, bg);

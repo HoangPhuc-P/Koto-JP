@@ -117,8 +117,8 @@ jobs:
 
   desktop-macos:
     name: macOS Desktop (clippy, test, release self-test)
-    # macOS 26 arm64 runner (primary Apple Silicon pool).
-    runs-on: macos-26
+    # macOS 15 Intel runner (bypasses arm64 queue saturation; migrate to macos-26 before Nov 2027).
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -207,8 +207,8 @@ jobs:
 
   ios-swift:
     name: iOS App (XCFramework, XcodeGen & Simulator Tests)
-    # macOS 26 arm64 runner (primary Apple Silicon pool).
-    runs-on: macos-26
+    # macOS 15 Intel runner (bypasses arm64 queue saturation; migrate to macos-26 before Nov 2027).
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

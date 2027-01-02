@@ -318,7 +318,7 @@ struct KanjiStrokeView: View {
         HStack(alignment: .center, spacing: 14) {
             ZStack(alignment: .topLeading) {
                 Canvas { context, size in
-                    let guideColor = palette.border
+                    let guideColor = palette.borderStrong.opacity(0.55)
                     let dashStyle = StrokeStyle(lineWidth: 1, dash: [5, 5])
 
                     var vLine = Path()
@@ -442,7 +442,7 @@ struct KanjiStrokeView: View {
         HStack(alignment: .center, spacing: 14) {
             ZStack(alignment: .topLeading) {
                 Canvas { context, size in
-                    let guideColor = palette.border
+                    let guideColor = palette.borderStrong.opacity(0.55)
                     let dashStyle = StrokeStyle(lineWidth: 1, dash: [5, 5])
 
                     var vLine = Path()

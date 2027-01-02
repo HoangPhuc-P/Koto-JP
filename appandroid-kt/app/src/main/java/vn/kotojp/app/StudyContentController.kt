@@ -286,7 +286,7 @@ internal class StudyContentController(
         val r = repoProvider() ?: return
         scope.launch(ioDispatcher) {
             try {
-                val list = r.listReadingPassages(jlptLevel, 100)
+                val list = r.listReadingPassages(jlptLevel, 200)
                 ui.update { it.copy(readingPassages = list) }
             } catch (e: CancellationException) {
                 throw e
@@ -304,7 +304,7 @@ internal class StudyContentController(
         scope.launch(ioDispatcher) {
             try {
                 r.submitReadingResult(readingId, score, total)
-                val updated = r.listReadingPassages("", 100)
+                val updated = r.listReadingPassages("", 200)
                 ui.update { it.copy(readingPassages = updated) }
                 refreshStatsOnly(r)
                 triggerAutoBackup(r)

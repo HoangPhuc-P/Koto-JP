@@ -332,6 +332,7 @@ private struct GrammarQuizSheetView: View {
                             selected = nil
                         }
                         .buttonStyle(.borderedProminent)
+                        .tint(palette.primaryButton)
                     }
                     Spacer()
                 } else {
@@ -351,6 +352,7 @@ private struct GrammarQuizSheetView: View {
                         }
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(palette.primaryButton)
                     Spacer()
                 }
             }
@@ -498,6 +500,7 @@ private struct GrammarSrsSheetView: View {
                         Task { await loadDeck() }
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(palette.primaryButton)
                     Spacer()
                 }
             }

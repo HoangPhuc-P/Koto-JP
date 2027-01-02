@@ -35,7 +35,7 @@ KotoJP áp dụng kiến trúc **dùng chung lõi, giao diện bản địa** (1
 - `data/kanji_joyo.json.gz` (**927.3 KB**, 949,525 B, sha256 `83364736981f...`) — **2.136 Kanji Jōyō**, `100.0%` nghĩa Việt `orme-jp`, `100.0%` Hán Việt nguồn mở MIT, **2.136/2.136** nét vẽ KanjiVG, **2.136/2.136** gắn nhãn JLPT hợp lệ (`N5`: 79, `N4`: 166, `N3`: 367, `N2`: 367, `N1`: 1.157).
 - `data/cleanroom_vi_overrides.json.gz` (**1,070.9 KB**, 1,096,599 B) — Lớp phủ `kotojp-cleanroom` dùng lúc biên dịch (`14.176` mục; loại khỏi tài nguyên runtime APK Android).
 - `data/grammar_n5_n1.json.gz` (**70.3 KB**, 72,036 B) — **450 mẫu ngữ pháp N5–N1** (`N5: 80, N4: 85, N3: 105, N2: 100, N1: 80`), **450/450 (100.0%) `blankPromptJp`**.
-- `data/reading_n5_n1.json.gz` (**41.9 KB**, 42,882 B) — **50 bài đọc hiểu Dokkai** (10 bài/cấp N5–N1) và **112 câu hỏi trắc nghiệm**.
+- `data/reading_n5_n1.json.gz` (**85.6 KB**, 87,700 B) — **100 bài đọc hiểu Dokkai** (20 bài/cấp N5–N1) và **256 câu hỏi trắc nghiệm**.
 - Tổng 3 gói `vocab_data` + `dict_core` + `kanji_joyo`: **4.31 MB** (`4,519,894 B`). Toàn văn giấy phép được lưu tại `LICENSES/` và đóng gói kèm bản phát hành.
 
 ---
